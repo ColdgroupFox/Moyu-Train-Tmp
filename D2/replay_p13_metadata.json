@@ -1,0 +1,708 @@
+{
+  "moves": {
+    "1042": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "极光十字",
+      "power": "120",
+      "ppMax": 5,
+      "property": 18,
+      "speed": 8
+    },
+    "1087": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "灵域风暴",
+      "power": "100",
+      "ppMax": 10,
+      "property": 14,
+      "speed": 8
+    },
+    "1097": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "光之守护",
+      "power": "--",
+      "ppMax": 5,
+      "property": 18,
+      "speed": 15
+    },
+    "1111": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "水漾震撼",
+      "power": "120",
+      "ppMax": 5,
+      "property": 3,
+      "speed": 10
+    },
+    "1147": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "净化",
+      "power": "80",
+      "ppMax": 5,
+      "property": 3,
+      "speed": 9
+    },
+    "1183": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "蔚蓝龙息",
+      "power": "100",
+      "ppMax": 5,
+      "property": 15,
+      "speed": 9
+    },
+    "1252": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "干扰",
+      "power": "100",
+      "ppMax": 5,
+      "property": 11,
+      "speed": 11
+    },
+    "1259": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "暗影突袭",
+      "power": "100",
+      "ppMax": 10,
+      "property": 8,
+      "speed": 10
+    },
+    "13": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "撒娇",
+      "power": "--",
+      "ppMax": 20,
+      "property": 1,
+      "speed": 8
+    },
+    "1357": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "恩怨",
+      "power": "75",
+      "ppMax": 10,
+      "property": 3,
+      "speed": 9
+    },
+    "1358": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "强袭",
+      "power": "100",
+      "ppMax": 10,
+      "property": 3,
+      "speed": 9
+    },
+    "1423": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "极寒冰棺",
+      "power": "100",
+      "ppMax": 25,
+      "property": 6,
+      "speed": 9
+    },
+    "1427": {
+      "attackType": 2,
+      "damageType": 3,
+      "name": "破茧杀戮",
+      "power": "--",
+      "ppMax": 20,
+      "property": 7,
+      "speed": 8
+    },
+    "1433": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "虚诱掩杀",
+      "power": "80",
+      "ppMax": 6,
+      "property": 7,
+      "speed": 12
+    },
+    "1486": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "突袭",
+      "power": "110",
+      "ppMax": 15,
+      "property": 7,
+      "speed": 9
+    },
+    "1525": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "破魔圣光箭",
+      "power": "120",
+      "ppMax": 20,
+      "property": 18,
+      "speed": 9
+    },
+    "1554": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "倾城",
+      "power": "125",
+      "ppMax": 12,
+      "property": 11,
+      "speed": 9
+    },
+    "1657": {
+      "attackType": 2,
+      "damageType": 3,
+      "name": "惜玉",
+      "power": "--",
+      "ppMax": 15,
+      "property": 7,
+      "speed": 11
+    },
+    "167": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "肘击",
+      "power": "100",
+      "ppMax": 10,
+      "property": 7,
+      "speed": 8
+    },
+    "1698": {
+      "attackType": 2,
+      "damageType": 3,
+      "name": "金秋路霸",
+      "power": "--",
+      "ppMax": 8,
+      "property": 7,
+      "speed": 8
+    },
+    "1710": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "春暖花开",
+      "power": "--",
+      "ppMax": 4,
+      "property": 5,
+      "speed": 12
+    },
+    "1721": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "龙渊降临",
+      "power": "100",
+      "ppMax": 6,
+      "property": 15,
+      "speed": 10
+    },
+    "1743": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "水月倒影",
+      "power": "--",
+      "ppMax": 4,
+      "property": 3,
+      "speed": 12
+    },
+    "1744": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "繁星之轮",
+      "power": "120",
+      "ppMax": 12,
+      "property": 3,
+      "speed": 11
+    },
+    "1818": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "花苞屏障",
+      "power": "--",
+      "ppMax": 4,
+      "property": 5,
+      "speed": 11
+    },
+    "1819": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "缠绕之根",
+      "power": "110",
+      "ppMax": 10,
+      "property": 5,
+      "speed": 10
+    },
+    "1820": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "藤蔓瞬击",
+      "power": "120",
+      "ppMax": 15,
+      "property": 5,
+      "speed": 11
+    },
+    "1903": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "潮汐之怒",
+      "power": "80",
+      "ppMax": 10,
+      "property": 3,
+      "speed": 10
+    },
+    "1908": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "魔神现世",
+      "power": "--",
+      "ppMax": 5,
+      "property": 16,
+      "speed": 15
+    },
+    "1909": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "魔刃噬魂",
+      "power": "100",
+      "ppMax": 10,
+      "property": 7,
+      "speed": 11
+    },
+    "1944": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "碧海承风",
+      "power": "--",
+      "ppMax": 4,
+      "property": 3,
+      "speed": 12
+    },
+    "1945": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "坚螯当击",
+      "power": "120",
+      "ppMax": 12,
+      "property": 3,
+      "speed": 11
+    },
+    "1946": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "铁甲扬波",
+      "power": "--",
+      "ppMax": 4,
+      "property": 3,
+      "speed": 12
+    },
+    "1947": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "覆浪沉渊",
+      "power": "100",
+      "ppMax": 8,
+      "property": 3,
+      "speed": 10
+    },
+    "2125": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "灵水甘露",
+      "power": "100",
+      "ppMax": 6,
+      "property": 3,
+      "speed": 8
+    },
+    "2126": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "狂澜海啸",
+      "power": "120",
+      "ppMax": 10,
+      "property": 3,
+      "speed": 8
+    },
+    "2153": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "地心引力",
+      "power": "100",
+      "ppMax": 8,
+      "property": 11,
+      "speed": 8
+    },
+    "2157": {
+      "attackType": 2,
+      "damageType": 2,
+      "name": "玉兔伴身",
+      "power": "100",
+      "ppMax": 8,
+      "property": 11,
+      "speed": 8
+    },
+    "218": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "回天",
+      "power": "--",
+      "ppMax": 10,
+      "property": 12,
+      "speed": 8
+    },
+    "2275": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "青琼异火",
+      "power": "100",
+      "ppMax": 8,
+      "property": 2,
+      "speed": 10
+    },
+    "2412": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "戕钺御体",
+      "power": "--",
+      "ppMax": 4,
+      "property": 7,
+      "speed": 14
+    },
+    "2610": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "武器专精",
+      "power": "120",
+      "ppMax": 11,
+      "property": 7,
+      "speed": 8
+    },
+    "2988": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "枫雪之花",
+      "power": "--",
+      "ppMax": 8,
+      "property": 6,
+      "speed": 13
+    },
+    "2989": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "孤霜耀光",
+      "power": "--",
+      "ppMax": 10,
+      "property": 6,
+      "speed": 10
+    },
+    "2992": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "极寒风暴",
+      "power": "120",
+      "ppMax": 10,
+      "property": 6,
+      "speed": 9
+    },
+    "303": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "烈焰冲锋",
+      "power": "120",
+      "ppMax": 15,
+      "property": 2,
+      "speed": 8
+    },
+    "316": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "泡沫力量",
+      "power": "65",
+      "ppMax": 20,
+      "property": 3,
+      "speed": 8
+    },
+    "318": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "螃蟹拳",
+      "power": "90",
+      "ppMax": 10,
+      "property": 3,
+      "speed": 8
+    },
+    "3303": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "导体感应",
+      "power": "--",
+      "ppMax": 6,
+      "property": 7,
+      "speed": 14
+    },
+    "3304": {
+      "attackType": 2,
+      "damageType": 3,
+      "name": "超磁凝缩",
+      "power": "--",
+      "ppMax": 10,
+      "property": 4,
+      "speed": 10
+    },
+    "3305": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "袒臂挥拳",
+      "power": "100",
+      "ppMax": 10,
+      "property": 7,
+      "speed": 9
+    },
+    "392": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "魔法盾",
+      "power": "--",
+      "ppMax": 20,
+      "property": 11,
+      "speed": 8
+    },
+    "399": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "知己知彼",
+      "power": "90",
+      "ppMax": 15,
+      "property": 11,
+      "speed": 15
+    },
+    "434": {
+      "attackType": 2,
+      "damageType": 1,
+      "name": "狂咬",
+      "power": "60",
+      "ppMax": 25,
+      "property": 16,
+      "speed": 8
+    },
+    "437": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "黑洞",
+      "power": "--",
+      "ppMax": 10,
+      "property": 16,
+      "speed": 8
+    },
+    "442": {
+      "attackType": 1,
+      "damageType": 1,
+      "name": "小丑礼物",
+      "power": "50",
+      "ppMax": 10,
+      "property": 16,
+      "speed": 8
+    },
+    "537": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "清水魂伤",
+      "power": "100",
+      "ppMax": 10,
+      "property": 3,
+      "speed": 8
+    },
+    "630": {
+      "attackType": 1,
+      "damageType": 3,
+      "name": "被四整除",
+      "power": "--",
+      "ppMax": 10,
+      "property": 1,
+      "speed": 1
+    },
+    "893": {
+      "attackType": 1,
+      "damageType": 2,
+      "name": "狂焰切裂",
+      "power": "100",
+      "ppMax": 5,
+      "property": 2,
+      "speed": 8
+    }
+  },
+  "species": {
+    "113": {
+      "features": [
+        1
+      ],
+      "name": "瞌睡王",
+      "stats": {
+        "atk": 160,
+        "def": 100,
+        "hp": 150,
+        "ma": 95,
+        "md": 65,
+        "spd": 100
+      }
+    },
+    "2268": {
+      "features": [
+        11,
+        3
+      ],
+      "name": "苍流",
+      "stats": {
+        "atk": 137,
+        "def": 142,
+        "hp": 146,
+        "ma": 124,
+        "md": 127,
+        "spd": 130
+      }
+    },
+    "2393": {
+      "features": [
+        3
+      ],
+      "name": "提亚",
+      "stats": {
+        "atk": 77,
+        "def": 130,
+        "hp": 145,
+        "ma": 143,
+        "md": 138,
+        "spd": 124
+      }
+    },
+    "2445": {
+      "features": [
+        5
+      ],
+      "name": "赫拉",
+      "stats": {
+        "atk": 145,
+        "def": 130,
+        "hp": 155,
+        "ma": 105,
+        "md": 120,
+        "spd": 130
+      }
+    },
+    "2531": {
+      "features": [
+        7,
+        16
+      ],
+      "name": "魔神武王",
+      "stats": {
+        "atk": 145,
+        "def": 142,
+        "hp": 147,
+        "ma": 118,
+        "md": 138,
+        "spd": 138
+      }
+    },
+    "2532": {
+      "features": [
+        3
+      ],
+      "name": "海拉比",
+      "stats": {
+        "atk": 82,
+        "def": 118,
+        "hp": 138,
+        "ma": 122,
+        "md": 121,
+        "spd": 115
+      }
+    },
+    "2535": {
+      "features": [
+        3
+      ],
+      "name": "敖潜",
+      "stats": {
+        "atk": 142,
+        "def": 124,
+        "hp": 163,
+        "ma": 61,
+        "md": 130,
+        "spd": 130
+      }
+    },
+    "2577": {
+      "features": [
+        3
+      ],
+      "name": "清水女皇",
+      "stats": {
+        "atk": 92,
+        "def": 137,
+        "hp": 147,
+        "ma": 141,
+        "md": 133,
+        "spd": 113
+      }
+    },
+    "2644": {
+      "features": [
+        11
+      ],
+      "name": "泽米娅",
+      "stats": {
+        "atk": 81,
+        "def": 125,
+        "hp": 141,
+        "ma": 133,
+        "md": 121,
+        "spd": 118
+      }
+    },
+    "2718": {
+      "features": [
+        2
+      ],
+      "name": "青琼灵犬",
+      "stats": {
+        "atk": 134,
+        "def": 128,
+        "hp": 175,
+        "ma": 101,
+        "md": 126,
+        "spd": 115
+      }
+    },
+    "3074": {
+      "features": [
+        6
+      ],
+      "name": "枫雪傲霜",
+      "stats": {
+        "atk": 88,
+        "def": 129,
+        "hp": 141,
+        "ma": 148,
+        "md": 127,
+        "spd": 116
+      }
+    },
+    "3187": {
+      "features": [
+        7,
+        4
+      ],
+      "name": "耆望磁鹿",
+      "stats": {
+        "atk": 147,
+        "def": 135,
+        "hp": 163,
+        "ma": 70,
+        "md": 135,
+        "spd": 133
+      }
+    }
+  }
+}

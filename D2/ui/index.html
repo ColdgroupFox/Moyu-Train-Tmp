@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RocoLab · 洛克对战实验室</title><link rel="icon" href="lab.svg"><link rel="stylesheet" href="style.css"></head>
+<body><header><div class="wrap line">
+<div class="brand"><img src="lab.svg" alt="">洛克对战实验室<span id="ver">D2.26</span></div>
+<nav><button id="battlePage">双边对战</button><button id="setupPage">阵容配置</button></nav>
+<div class="line tools"><button id="aiMirrorBtn" type="button" title="一键载入16费镜像阵容并由AI托管乙方">🤖 16费人机</button><button id="aiToggleBtn" type="button" title="切换乙方由训练好的AI自动出招">AI乙方: 关</button><button id="importMoyuBtn" type="button" title="从摸鱼录像 .zip 或 .evidence.json 一键导入6宠真实面板与配招">📥 导入摸鱼阵容</button><button id="fxToggle" type="button" title="切换回合结算飘字与动作演出">演出: 开</button><button id="save">导出存档</button><button id="load">导入</button><button id="help" aria-label="使用说明">?</button></div>
+</div></header>
+<main class="wrap" id="main">正在加载本地数据库…</main>
+<input type="file" id="file" accept=".json" hidden><input type="file" id="moyuFile" accept=".zip,.json,.jsonl" hidden>
+<dialog id="modal"><div id="inside"></div><form method="dialog"><button class="primary">关闭</button></form></dialog>
+<div id="toast" role="status"></div><div id="skillTip" class="skill-tip" hidden></div><script src="sprites.js"></script><script src="advanced.js"></script><script src="app.js"></script></body></html>

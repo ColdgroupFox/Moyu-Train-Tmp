@@ -1,0 +1,10646 @@
+{
+ "source": {
+  "sourceVersion": "60450",
+  "sourceSha256": "6AE39DD0121219F2ABC241577C154BCD82D93398689154C4E597318CB51822CE",
+  "generatedAt": "2026-12-10T16:23:12Z"
+ },
+ "hashes": {
+  "spirit_skills.json": "7E640BB1A76EACB0AC159DE5C3D95C85DF00A313082385EFFAE023AF7D48C685",
+  "spirits.json": "A33846D33850CD3ED8DC1AD6FA0520C69473B6E3B36FCAE7433F7B5BC5191264",
+  "talents.json": "175E8C3AA088D1EB8B73F0C4C19477E800EC5C6788F9C0C6CE2A13C968FADB52"
+ },
+ "skills": [
+  {
+   "id": 86,
+   "name": "死亡之音",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 185,
+   "name": "神秘力量",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 216,
+   "name": "虫洞壁垒",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 264,
+   "name": "毒菱陷阱",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 20,
+   "speed": 8
+  },
+  {
+   "id": 344,
+   "name": "叶之风暴",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "140",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 358,
+   "name": "光合作用",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 394,
+   "name": "冥想",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 20,
+   "speed": 8
+  },
+  {
+   "id": 399,
+   "name": "知己知彼",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 15,
+   "speed": 15
+  },
+  {
+   "id": 405,
+   "name": "催眠",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 20,
+   "speed": 8
+  },
+  {
+   "id": 444,
+   "name": "临行留念",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 445,
+   "name": "阴谋",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 20,
+   "speed": 8
+  },
+  {
+   "id": 500,
+   "name": "恶魔之盾",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 507,
+   "name": "聚能电斩",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "150",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 614,
+   "name": "冰天雪地",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 629,
+   "name": "黑暗震荡",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "160",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 962,
+   "name": "聚能光照",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 963,
+   "name": "光影斩杀",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 5,
+   "speed": 10
+  },
+  {
+   "id": 1102,
+   "name": "焚天强袭",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 1112,
+   "name": "吞月之力",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 5,
+   "speed": 10
+  },
+  {
+   "id": 1132,
+   "name": "堕落治疗",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1147,
+   "name": "净化",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 5,
+   "speed": 9
+  },
+  {
+   "id": 1153,
+   "name": "幻想编织",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 1177,
+   "name": "深渊魔能",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 1194,
+   "name": "护体石肤",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 1198,
+   "name": "F088重炮",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "255",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1213,
+   "name": "洞察打击",
+   "property": 20,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 7,
+   "speed": 7
+  },
+  {
+   "id": 1255,
+   "name": "伤逝",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "150",
+   "ppMax": 1,
+   "speed": 10
+  },
+  {
+   "id": 1284,
+   "name": "借尸还魂",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 15
+  },
+  {
+   "id": 1285,
+   "name": "不灭之炎",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 12
+  },
+  {
+   "id": 1305,
+   "name": "电磁风暴",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 1310,
+   "name": "迷之微笑",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1313,
+   "name": "火眼金睛",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1324,
+   "name": "斗转星移",
+   "property": 1,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 13
+  },
+  {
+   "id": 1326,
+   "name": "泄洪",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "65",
+   "ppMax": 20,
+   "speed": 9
+  },
+  {
+   "id": 1342,
+   "name": "超人射线",
+   "property": 1,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1355,
+   "name": "鹰眼术",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 1357,
+   "name": "恩怨",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "75",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1369,
+   "name": "怪我咯",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 15
+  },
+  {
+   "id": 1386,
+   "name": "飞燕凌波",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 12
+  },
+  {
+   "id": 1394,
+   "name": "远见明察",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1397,
+   "name": "扫尾",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1400,
+   "name": "忏悔",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 9
+  },
+  {
+   "id": 1401,
+   "name": "绝境祷言",
+   "property": 13,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1409,
+   "name": "神罚",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 5,
+   "speed": 9
+  },
+  {
+   "id": 1410,
+   "name": "吸风饮露",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 7
+  },
+  {
+   "id": 1420,
+   "name": "石化之眼",
+   "property": 13,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 20,
+   "speed": 9
+  },
+  {
+   "id": 1426,
+   "name": "瞬间萌化",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 11
+  },
+  {
+   "id": 1429,
+   "name": "天魔解体",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1431,
+   "name": "磁场增幅",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1438,
+   "name": "虚弱无力",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 9
+  },
+  {
+   "id": 1440,
+   "name": "船锚风暴",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 1442,
+   "name": "互相伤害",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1444,
+   "name": "一发入魂",
+   "property": 14,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1447,
+   "name": "暴动",
+   "property": 19,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1448,
+   "name": "狂乱",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 1451,
+   "name": "反间",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 1452,
+   "name": "内讧",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 15,
+   "speed": 9
+  },
+  {
+   "id": 1455,
+   "name": "寒冰裁决",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 20,
+   "speed": 9
+  },
+  {
+   "id": 1464,
+   "name": "黄金冲击",
+   "property": 10,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1466,
+   "name": "驱邪咒缚",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1480,
+   "name": "笨鸟先飞",
+   "property": 19,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 15,
+   "speed": 12
+  },
+  {
+   "id": 1481,
+   "name": "浴火重生",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 7
+  },
+  {
+   "id": 1492,
+   "name": "幽冥刻印",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "60",
+   "ppMax": 20,
+   "speed": 10
+  },
+  {
+   "id": 1516,
+   "name": "落日弓",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 1522,
+   "name": "Dc06圣裁",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "30",
+   "ppMax": 5,
+   "speed": 11
+  },
+  {
+   "id": 1537,
+   "name": "神火计",
+   "property": 19,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 1539,
+   "name": "秘法洪流",
+   "property": 1,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 1540,
+   "name": "苍龙追月",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 1550,
+   "name": "铁索横江",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 1565,
+   "name": "化羽归尘",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 13
+  },
+  {
+   "id": 1571,
+   "name": "黑炎铁壁",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 1580,
+   "name": "雪隐",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1581,
+   "name": "纯白",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 1582,
+   "name": "寒冰",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 7
+  },
+  {
+   "id": 1583,
+   "name": "凝霜",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1584,
+   "name": "真龙水晶",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 1585,
+   "name": "御龙斩击",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 15,
+   "speed": 11
+  },
+  {
+   "id": 1586,
+   "name": "龙鳞战甲",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1587,
+   "name": "灭却战吼",
+   "property": 15,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1588,
+   "name": "横扫千军",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "135",
+   "ppMax": 25,
+   "speed": 9
+  },
+  {
+   "id": 1589,
+   "name": "魂噬龙息",
+   "property": 15,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1604,
+   "name": "太初觉醒",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 15
+  },
+  {
+   "id": 1605,
+   "name": "时光倒流",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 11
+  },
+  {
+   "id": 1606,
+   "name": "绝对时间",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 9
+  },
+  {
+   "id": 1607,
+   "name": "寒武纪元",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1608,
+   "name": "预见未来",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 1611,
+   "name": "羽刃旋风",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1632,
+   "name": "玉殒",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 1636,
+   "name": "南柯一梦",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 1
+  },
+  {
+   "id": 1637,
+   "name": "镜花水月",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1638,
+   "name": "白与黑",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 15
+  },
+  {
+   "id": 1639,
+   "name": "魔与道",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1640,
+   "name": "因与果",
+   "property": 1,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 1647,
+   "name": "钢铁战嚎",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1650,
+   "name": "残焰幻影",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 1679,
+   "name": "圣耀星翼",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1680,
+   "name": "冰火之歌",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 8
+  },
+  {
+   "id": 1681,
+   "name": "疾风角剑",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 6,
+   "speed": 8
+  },
+  {
+   "id": 1700,
+   "name": "幻化重影",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1708,
+   "name": "凛冬之怒",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "150",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 1710,
+   "name": "春暖花开",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1711,
+   "name": "万物复苏",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 10
+  },
+  {
+   "id": 1725,
+   "name": "爆裂碎击",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1726,
+   "name": "魂逝龙息",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1727,
+   "name": "噬魂杀戮",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 1728,
+   "name": "血饮狂刀",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 1729,
+   "name": "绝杀",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1730,
+   "name": "尬舞",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1731,
+   "name": "最炫风",
+   "property": 7,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "130",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 1732,
+   "name": "白羽虎啸",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1733,
+   "name": "战伐杀戮",
+   "property": 8,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "135",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1734,
+   "name": "金铠破阵",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 1735,
+   "name": "自然之力",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1740,
+   "name": "岁暮天寒",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 1742,
+   "name": "大雪纷飞",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1743,
+   "name": "水月倒影",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1744,
+   "name": "繁星之轮",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 1748,
+   "name": "希望之光",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1749,
+   "name": "柔如彩虹",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1750,
+   "name": "圣光祝福",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 1751,
+   "name": "永恒思念",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1753,
+   "name": "幻光千影",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 12
+  },
+  {
+   "id": 1754,
+   "name": "光风霁月",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 1755,
+   "name": "针刺爆斩",
+   "property": 20,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1756,
+   "name": "森罗幻界",
+   "property": 20,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1757,
+   "name": "御临天征",
+   "property": 20,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 8
+  },
+  {
+   "id": 1758,
+   "name": "千叶缭乱",
+   "property": 20,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1759,
+   "name": "踏云逐月",
+   "property": 20,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 1760,
+   "name": "万毒鸩羽",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 15
+  },
+  {
+   "id": 1761,
+   "name": "寂灭封印",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1762,
+   "name": "幻魅之瞳",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 1763,
+   "name": "娑罗蔓羽",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 14
+  },
+  {
+   "id": 1764,
+   "name": "暗天蚀日",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 1768,
+   "name": "泰山压顶",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 1769,
+   "name": "王者之威",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1770,
+   "name": "怒冲凌霄",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1771,
+   "name": "决胜千里",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 8
+  },
+  {
+   "id": 1772,
+   "name": "绝境逢生",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 4
+  },
+  {
+   "id": 1786,
+   "name": "颠覆信仰",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 1795,
+   "name": "静默打击",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 1798,
+   "name": "长吟永慕",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1805,
+   "name": "舞火流风",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1806,
+   "name": "长虹逐日",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 1807,
+   "name": "剑胆琴心",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 1808,
+   "name": "天地同寿",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1809,
+   "name": "魂歌",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 1826,
+   "name": "三尾横扫",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 1827,
+   "name": "圣灵滋养",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 13
+  },
+  {
+   "id": 1828,
+   "name": "白狐御守",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 1838,
+   "name": "磐岩坚壁",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 2,
+   "speed": 15
+  },
+  {
+   "id": 1839,
+   "name": "裂石摧坚",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 13
+  },
+  {
+   "id": 1840,
+   "name": "金石鸣音",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1841,
+   "name": "破云穿空",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 1842,
+   "name": "孤壑分疆",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 1855,
+   "name": "水光幻镜",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1858,
+   "name": "智慧领悟",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 13
+  },
+  {
+   "id": 1869,
+   "name": "碧海灵韵",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1870,
+   "name": "清歌润雨",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 1871,
+   "name": "竹影凝弦",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 11
+  },
+  {
+   "id": 1872,
+   "name": "舞月追云",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1877,
+   "name": "自然之友",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1880,
+   "name": "召唤草灵",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 1894,
+   "name": "超凡醒悟",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 15
+  },
+  {
+   "id": 1895,
+   "name": "绿蔓青藤",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 1896,
+   "name": "嗜血萝藤",
+   "property": 20,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 15,
+   "speed": 9
+  },
+  {
+   "id": 1897,
+   "name": "松萝幻梦",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1912,
+   "name": "暗流鱼阵",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 1916,
+   "name": "因势而动",
+   "property": 11,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 1921,
+   "name": "唤雨断章",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "105",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 1930,
+   "name": "破防重锤",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 20,
+   "speed": 10
+  },
+  {
+   "id": 1948,
+   "name": "香气弥漫",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 1952,
+   "name": "圆月佑",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 14
+  },
+  {
+   "id": 1953,
+   "name": "半月黯",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "115",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 1954,
+   "name": "新月升",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 1955,
+   "name": "暗月绝",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 1978,
+   "name": "冥主独裁",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 1991,
+   "name": "沉默消寂",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 14
+  },
+  {
+   "id": 1992,
+   "name": "猎血诅咒",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 20,
+   "speed": 9
+  },
+  {
+   "id": 1993,
+   "name": "古堡回响",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 1994,
+   "name": "战栗威压",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2004,
+   "name": "魔尾焰",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 13
+  },
+  {
+   "id": 2005,
+   "name": "引风舞",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 15,
+   "speed": 11
+  },
+  {
+   "id": 2006,
+   "name": "云铃彻",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2022,
+   "name": "拏云翻霄",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 2023,
+   "name": "秉甲飞羽",
+   "property": 10,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2024,
+   "name": "覆翼蔽空",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 9,
+   "speed": 7
+  },
+  {
+   "id": 2034,
+   "name": "星月吟",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2035,
+   "name": "紫岩壁垒",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "75",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 2036,
+   "name": "荒川大葬",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2037,
+   "name": "混天沌地",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 2038,
+   "name": "地动山摇",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 9
+  },
+  {
+   "id": 2039,
+   "name": "耀阳颂",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 15
+  },
+  {
+   "id": 2040,
+   "name": "圣辉地焰",
+   "property": 9,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2041,
+   "name": "地爆天星",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 2042,
+   "name": "势崩江河",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2043,
+   "name": "轻雷霁光",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 2044,
+   "name": "罅云揽星",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 2045,
+   "name": "青霜流虹",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 2050,
+   "name": "智械飞矛",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2058,
+   "name": "林木青翠",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2070,
+   "name": "如意",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 15
+  },
+  {
+   "id": 2071,
+   "name": "安康",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2072,
+   "name": "和气",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 2073,
+   "name": "顺心",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 14
+  },
+  {
+   "id": 2074,
+   "name": "祸福",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 2088,
+   "name": "夕过境迁",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 11
+  },
+  {
+   "id": 2096,
+   "name": "雪浪琼觞",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2097,
+   "name": "涸泽引泉",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 2098,
+   "name": "沉璧翠微",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 8
+  },
+  {
+   "id": 2099,
+   "name": "水镜青云",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2103,
+   "name": "云涛晓雾",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 15
+  },
+  {
+   "id": 2104,
+   "name": "曦光霁曙",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 15
+  },
+  {
+   "id": 2105,
+   "name": "流辉",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2106,
+   "name": "灼霞",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 8
+  },
+  {
+   "id": 2134,
+   "name": "大品天仙决",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 15
+  },
+  {
+   "id": 2135,
+   "name": "七十二变",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 6,
+   "speed": 11
+  },
+  {
+   "id": 2136,
+   "name": "法天象地",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2137,
+   "name": "救命毫毛",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 12
+  },
+  {
+   "id": 2150,
+   "name": "九天揽月",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 9,
+   "speed": 8
+  },
+  {
+   "id": 2151,
+   "name": "幻火月象",
+   "property": 19,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 9,
+   "speed": 10
+  },
+  {
+   "id": 2152,
+   "name": "月影圣火",
+   "property": 19,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 9,
+   "speed": 10
+  },
+  {
+   "id": 2165,
+   "name": "千鸟穿空",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 2195,
+   "name": "电磁涡轮",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 2197,
+   "name": "萌龙爆弹",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2206,
+   "name": "扶摇苍穹",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 14
+  },
+  {
+   "id": 2207,
+   "name": "浮光跃金",
+   "property": 10,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2208,
+   "name": "青天绝云",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 2209,
+   "name": "吉光片羽",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2225,
+   "name": "龙星天象",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 2227,
+   "name": "怀霜临云",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2228,
+   "name": "燕侠高志",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2229,
+   "name": "含光擘影",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2230,
+   "name": "分蛟落雁",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2231,
+   "name": "霄练飞雪",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 11
+  },
+  {
+   "id": 2245,
+   "name": "碧天清晓",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2246,
+   "name": "湍玉漱石",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2247,
+   "name": "烟波长静",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 7
+  },
+  {
+   "id": 2248,
+   "name": "灵渊移星",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2254,
+   "name": "豪炎意志",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 2,
+   "speed": 15
+  },
+  {
+   "id": 2255,
+   "name": "星火燎原",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2256,
+   "name": "炽焰涤魂",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 15,
+   "speed": 11
+  },
+  {
+   "id": 2257,
+   "name": "飞星流火",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2277,
+   "name": "筮象",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 15
+  },
+  {
+   "id": 2278,
+   "name": "探赜",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2279,
+   "name": "断彖",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 8
+  },
+  {
+   "id": 2280,
+   "name": "卦辞",
+   "property": 9,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2321,
+   "name": "黑暗权能",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 2322,
+   "name": "冥刃汲魂",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 2323,
+   "name": "暗蝠风暴",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2330,
+   "name": "扶光东起",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 5,
+   "speed": 12
+  },
+  {
+   "id": 2331,
+   "name": "华景长明",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 15
+  },
+  {
+   "id": 2332,
+   "name": "红镜灼炎",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2333,
+   "name": "青霄丹霞",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2343,
+   "name": "丹成体筑",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2344,
+   "name": "丹能初现",
+   "property": 13,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2345,
+   "name": "赤云绯雾",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2346,
+   "name": "朱红烈焰",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 2348,
+   "name": "雷惊电绕",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 2349,
+   "name": "雷暴一击",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2365,
+   "name": "掠魂",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "75",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 2379,
+   "name": "玉凝",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 13
+  },
+  {
+   "id": 2380,
+   "name": "清辉",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 7,
+   "speed": 11
+  },
+  {
+   "id": 2381,
+   "name": "碧华",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 7,
+   "speed": 9
+  },
+  {
+   "id": 2385,
+   "name": "雪与冰心",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 14
+  },
+  {
+   "id": 2386,
+   "name": "凛如霜雪",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2387,
+   "name": "诡影娃娃",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2393,
+   "name": "镇狱之力",
+   "property": 19,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "55",
+   "ppMax": 1,
+   "speed": 11
+  },
+  {
+   "id": 2394,
+   "name": "无边业火",
+   "property": 19,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 1,
+   "speed": 13
+  },
+  {
+   "id": 2395,
+   "name": "焰刃",
+   "property": 19,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "45",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2396,
+   "name": "哀鸣四起",
+   "property": 19,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 2397,
+   "name": "无形铠甲",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 15
+  },
+  {
+   "id": 2398,
+   "name": "寒音萦绕",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2399,
+   "name": "恶灵呼啸",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2413,
+   "name": "知彼益己",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2414,
+   "name": "睁眉怒目",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2415,
+   "name": "震天龙吟",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 2419,
+   "name": "福盈门",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2420,
+   "name": "阖家欢",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 2421,
+   "name": "春满枝",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 8
+  },
+  {
+   "id": 2422,
+   "name": "步青云",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2429,
+   "name": "轮回阵",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2430,
+   "name": "凝灵击",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 20,
+   "speed": 10
+  },
+  {
+   "id": 2431,
+   "name": "堕魂咒",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 15,
+   "speed": 11
+  },
+  {
+   "id": 2432,
+   "name": "永夜临",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 20,
+   "speed": 6
+  },
+  {
+   "id": 2433,
+   "name": "壁立长云",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2434,
+   "name": "析界成微",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 8
+  },
+  {
+   "id": 2435,
+   "name": "烬灭响绝",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 12
+  },
+  {
+   "id": 2436,
+   "name": "天动地坼",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 9,
+   "speed": 8
+  },
+  {
+   "id": 2437,
+   "name": "沉彩飞光",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 2447,
+   "name": "才华",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 14
+  },
+  {
+   "id": 2448,
+   "name": "儒雅",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 2455,
+   "name": "鲸涛",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 2475,
+   "name": "搏虻之势",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 15,
+   "speed": 8
+  },
+  {
+   "id": 2477,
+   "name": "苏生绽放",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 2478,
+   "name": "金鳞明光",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 2479,
+   "name": "玄晖沐羽",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "135",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2481,
+   "name": "死亡凋零",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2482,
+   "name": "暗黑之眼",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 9,
+   "speed": 11
+  },
+  {
+   "id": 2483,
+   "name": "层岚风切",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2484,
+   "name": "蔽日长翎",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "105",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 2499,
+   "name": "星星拳",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 2502,
+   "name": "天星闪耀",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 9,
+   "speed": 9
+  },
+  {
+   "id": 2505,
+   "name": "风铃光羽",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 13
+  },
+  {
+   "id": 2541,
+   "name": "雷怒",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 7,
+   "speed": 9
+  },
+  {
+   "id": 2542,
+   "name": "岩雷崩",
+   "property": 13,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2548,
+   "name": "王牌投手",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 14
+  },
+  {
+   "id": 2549,
+   "name": "好球",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 7,
+   "speed": 11
+  },
+  {
+   "id": 2550,
+   "name": "完封",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 15,
+   "speed": 5
+  },
+  {
+   "id": 2551,
+   "name": "瑶光启明",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 2552,
+   "name": "星芒沉雾",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2553,
+   "name": "鸣振重渊",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 15,
+   "speed": 9
+  },
+  {
+   "id": 2564,
+   "name": "鸾凤舞镜",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 2565,
+   "name": "昏镜重明",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2566,
+   "name": "麟出凤鸣",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2567,
+   "name": "威凤一羽",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 2570,
+   "name": "行空驭气",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2571,
+   "name": "虹起烟霄",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 2572,
+   "name": "驰光绝景",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "70",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2573,
+   "name": "重明万方",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2590,
+   "name": "千古绝唱",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 2591,
+   "name": "鸿篇细作",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2592,
+   "name": "墨笔流芳",
+   "property": 13,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "105",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2593,
+   "name": "积羽沉舟",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "135",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 2598,
+   "name": "锦瑟",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 13
+  },
+  {
+   "id": 2599,
+   "name": "摇光",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 2600,
+   "name": "银心",
+   "property": 15,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 9,
+   "speed": 9
+  },
+  {
+   "id": 2622,
+   "name": "A101再生",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 2,
+   "speed": 15
+  },
+  {
+   "id": 2623,
+   "name": "吹星落雨",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2624,
+   "name": "金玉之锻",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 12
+  },
+  {
+   "id": 2625,
+   "name": "翳月沉雾",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "125",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2638,
+   "name": "电浆雨",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2639,
+   "name": "铦钢刃",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2640,
+   "name": "融毁光",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 2646,
+   "name": "黯月凝风",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2647,
+   "name": "怅语别吟",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 11
+  },
+  {
+   "id": 2648,
+   "name": "远信遗音",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2649,
+   "name": "鸩羽长锋",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "180",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 2667,
+   "name": "谐音诗歌",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 7,
+   "speed": 10
+  },
+  {
+   "id": 2668,
+   "name": "风烟尘晚",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 2669,
+   "name": "雾镜白涛",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2670,
+   "name": "萤光业焰",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2671,
+   "name": "寒云青凝",
+   "property": 6,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2672,
+   "name": "覆云摇岳",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 15
+  },
+  {
+   "id": 2673,
+   "name": "气焰凌天",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 2674,
+   "name": "庸惟虚灭",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 2675,
+   "name": "折锐摧矜",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2680,
+   "name": "冰灵柩",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 2682,
+   "name": "乾明四至",
+   "property": 19,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2683,
+   "name": "羲庭伏波",
+   "property": 19,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "75",
+   "ppMax": 10,
+   "speed": 12
+  },
+  {
+   "id": 2684,
+   "name": "若木凰仪",
+   "property": 19,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2685,
+   "name": "绛明天墟",
+   "property": 19,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 2686,
+   "name": "金灯烛夜",
+   "property": 19,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2690,
+   "name": "煌明天照",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 2710,
+   "name": "寂愁不寐",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2711,
+   "name": "堕魂冥焰",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2712,
+   "name": "漆骨生花",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2713,
+   "name": "呼星唤魅",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 2714,
+   "name": "绅士剑舞",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 12
+  },
+  {
+   "id": 2715,
+   "name": "王牌突刺",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2725,
+   "name": "仙萃之杖",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2732,
+   "name": "青霄松风",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 2733,
+   "name": "飞宇云浮",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 2734,
+   "name": "神意凌风",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2735,
+   "name": "乘风万里",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 2753,
+   "name": "平地花式",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2781,
+   "name": "韶光",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "140",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2782,
+   "name": "乱霞",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2783,
+   "name": "凝香",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 2796,
+   "name": "幽冥终章",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 2797,
+   "name": "亡灵续曲",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 12
+  },
+  {
+   "id": 2798,
+   "name": "恶魔典籍",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2799,
+   "name": "噬魂之镰",
+   "property": 14,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2809,
+   "name": "力透纸背",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 2855,
+   "name": "日月齐光",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 2856,
+   "name": "远举云中",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2857,
+   "name": "华采若英",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2858,
+   "name": "极横四海",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2864,
+   "name": "执明",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 15
+  },
+  {
+   "id": 2865,
+   "name": "元斗",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 2867,
+   "name": "黑暗料理",
+   "property": 11,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 2873,
+   "name": "天节",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2880,
+   "name": "唤雨术",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "65",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2882,
+   "name": "玄宫",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2891,
+   "name": "南陆祺光",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 15
+  },
+  {
+   "id": 2892,
+   "name": "丹羽燎空",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2893,
+   "name": "鹑火伏辰",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2894,
+   "name": "珠星垂影",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2897,
+   "name": "除岁余辉",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 2,
+   "speed": 15
+  },
+  {
+   "id": 2898,
+   "name": "东风意绪",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 2899,
+   "name": "火树燔动",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 15,
+   "speed": 11
+  },
+  {
+   "id": 2900,
+   "name": "锦里九枝",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2906,
+   "name": "乱花迷眼",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2939,
+   "name": "唤魂龙谕",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 2940,
+   "name": "圣怒逆鳞",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 2941,
+   "name": "衔烛移星",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2942,
+   "name": "踏绛龙行",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 2965,
+   "name": "武震寰宇",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 2969,
+   "name": "化险为夷",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2970,
+   "name": "杀戮律动",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 12
+  },
+  {
+   "id": 2971,
+   "name": "迅影狩猎",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 2985,
+   "name": "精准射击",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 2996,
+   "name": "展诗会舞",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 2997,
+   "name": "鸣钟蔽日",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 9,
+   "speed": 11
+  },
+  {
+   "id": 2998,
+   "name": "翾灵击雷",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 2999,
+   "name": "驰援北斗",
+   "property": 1,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3008,
+   "name": "独妙一枝",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3016,
+   "name": "叠嶂扶影",
+   "property": 21,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3022,
+   "name": "花舞千刃",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 9,
+   "speed": 9
+  },
+  {
+   "id": 3034,
+   "name": "三叉戟臂",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3035,
+   "name": "究极破坏炮",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3036,
+   "name": "巨角撞击",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3037,
+   "name": "勇气之盾",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3038,
+   "name": "龙兽克星",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3039,
+   "name": "盖亚能量炮",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "150",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3040,
+   "name": "战斗龙卷风",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "150",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3044,
+   "name": "霞姿月韵",
+   "property": 21,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3045,
+   "name": "渊云点墨",
+   "property": 21,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 3046,
+   "name": "天河夜转",
+   "property": 21,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3047,
+   "name": "飞星浮渡",
+   "property": 21,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3069,
+   "name": "瘴满雾",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3070,
+   "name": "萌生枝",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3071,
+   "name": "琪花瑶草",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3072,
+   "name": "毒草灵苗",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3110,
+   "name": "凯撒锐爪",
+   "property": 6,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3111,
+   "name": "妖狐火焰",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 3112,
+   "name": "钢铁守护",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3113,
+   "name": "加鲁鲁战斧",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3114,
+   "name": "绝对冷冻气",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3115,
+   "name": "慈悲交错冷库",
+   "property": 6,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3116,
+   "name": "鲍尔迪吹息",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3117,
+   "name": "断狱",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 15
+  },
+  {
+   "id": 3118,
+   "name": "慎刑",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 3,
+   "speed": 12
+  },
+  {
+   "id": 3119,
+   "name": "还仇",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "135",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3120,
+   "name": "晓谕",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3131,
+   "name": "烛天龙焰",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 9,
+   "speed": 9
+  },
+  {
+   "id": 3143,
+   "name": "觅迹寻踪",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3146,
+   "name": "屏障缔造",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3147,
+   "name": "力场庇护",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 3148,
+   "name": "能源倾泻",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3149,
+   "name": "程序入侵",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3150,
+   "name": "格式化进程",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3162,
+   "name": "云起雪飞",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3163,
+   "name": "乌夜啼",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3164,
+   "name": "幽兰",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3176,
+   "name": "赫然圣德",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3177,
+   "name": "震泽霜月",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3178,
+   "name": "青虹生风",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3179,
+   "name": "惮赫千里",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3180,
+   "name": "净水有生",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3181,
+   "name": "逆流",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 3182,
+   "name": "涟煞水刃",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3183,
+   "name": "灯引日换",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 8
+  },
+  {
+   "id": 3185,
+   "name": "朽化",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 3186,
+   "name": "涤瑕",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3187,
+   "name": "虹裳蜉羽",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 12
+  },
+  {
+   "id": 3188,
+   "name": "凌波弄影",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 9,
+   "speed": 8
+  },
+  {
+   "id": 3189,
+   "name": "跳珠撼玉",
+   "property": 12,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 11,
+   "speed": 10
+  },
+  {
+   "id": 3190,
+   "name": "应律和鸣",
+   "property": 12,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 13,
+   "speed": 9
+  },
+  {
+   "id": 3191,
+   "name": "积水成渊",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 13
+  },
+  {
+   "id": 3192,
+   "name": "夜涌狂澜",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3193,
+   "name": "沧溟凌空",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3194,
+   "name": "待势乘时",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3195,
+   "name": "幸运药剂",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3196,
+   "name": "回复药剂",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 15
+  },
+  {
+   "id": 3197,
+   "name": "伤害药剂",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3198,
+   "name": "异常药剂",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3199,
+   "name": "神秘药剂",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 1,
+   "speed": 12
+  },
+  {
+   "id": 3203,
+   "name": "致盲药剂",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3204,
+   "name": "强化药剂",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3210,
+   "name": "亡灵赐福",
+   "property": 14,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3225,
+   "name": "絷药援反",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "60",
+   "ppMax": 8,
+   "speed": 13
+  },
+  {
+   "id": 3226,
+   "name": "连云覆日",
+   "property": 9,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "70",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3228,
+   "name": "胁天怼灵",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "135",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3229,
+   "name": "披甲错戈",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3230,
+   "name": "凌阵躐敌",
+   "property": 9,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 12
+  },
+  {
+   "id": 3232,
+   "name": "泥泞牢笼",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3240,
+   "name": "虚实",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 15
+  },
+  {
+   "id": 3241,
+   "name": "奇正",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 15
+  },
+  {
+   "id": 3242,
+   "name": "不辨自清",
+   "property": 9,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 15,
+   "speed": 11
+  },
+  {
+   "id": 3243,
+   "name": "设伏",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 15,
+   "speed": 9
+  },
+  {
+   "id": 3244,
+   "name": "谋攻",
+   "property": 13,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 3248,
+   "name": "猎影秘术",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 5,
+   "speed": 11
+  },
+  {
+   "id": 3249,
+   "name": "蜃海秘技",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3250,
+   "name": "蜃影",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 5,
+   "speed": 11
+  },
+  {
+   "id": 3251,
+   "name": "炮弹装载",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3252,
+   "name": "精准连击",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3253,
+   "name": "炮无虚发",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3263,
+   "name": "春水淙淙",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3264,
+   "name": "夏木阴阴",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3265,
+   "name": "秋月朗朗",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3266,
+   "name": "冬雪霏霏",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3267,
+   "name": "山止川行",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3268,
+   "name": "气蕴沧溟",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3269,
+   "name": "腾蛟游龙",
+   "property": 15,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "135",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3270,
+   "name": "飞霰流虹",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3271,
+   "name": "沐日逐光",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3276,
+   "name": "孤爪一闪",
+   "property": 8,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3277,
+   "name": "蓄力冲锋",
+   "property": 8,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3278,
+   "name": "三重爪影",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3279,
+   "name": "锁敌之爪",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "60",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3297,
+   "name": "予夺生杀",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 9,
+   "speed": 10
+  },
+  {
+   "id": 3298,
+   "name": "玉烛调和",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3309,
+   "name": "举棋若定",
+   "property": 9,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3310,
+   "name": "棋布错峙",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3316,
+   "name": "缘梦初醒",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3323,
+   "name": "浮光映月",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3324,
+   "name": "瀚海重涛",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3349,
+   "name": "怀珠韫玉",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 15
+  },
+  {
+   "id": 3350,
+   "name": "致论精微",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3351,
+   "name": "刻笔鸣弦",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3352,
+   "name": "南雁思归",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3353,
+   "name": "流景逐君",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3378,
+   "name": "雪域誓约",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3379,
+   "name": "擎琼引雪",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3380,
+   "name": "云行月涌",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "115",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3381,
+   "name": "素晖疗魂",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3382,
+   "name": "霜华绽放",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "130",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3383,
+   "name": "震引明光",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 2,
+   "speed": 15
+  },
+  {
+   "id": 3384,
+   "name": "电戟破空",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 5,
+   "speed": 11
+  },
+  {
+   "id": 3385,
+   "name": "踆乌晰耀",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "115",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3386,
+   "name": "列缺摧峦",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3387,
+   "name": "星河逐电",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 12
+  },
+  {
+   "id": 3398,
+   "name": "煌荧灼天",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3399,
+   "name": "霞阳突",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3400,
+   "name": "聚点阳炎",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 11,
+   "speed": 10
+  },
+  {
+   "id": 3401,
+   "name": "赤焱环",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3402,
+   "name": "瀚海重波",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 15
+  },
+  {
+   "id": 3403,
+   "name": "浊云蜃影",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3404,
+   "name": "嘶风振碛",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3405,
+   "name": "平川开垒",
+   "property": 9,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3409,
+   "name": "飒沓流星",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3410,
+   "name": "络月羁金",
+   "property": 8,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 8,
+   "speed": 9
+  },
+  {
+   "id": 3438,
+   "name": "纳火斩勘",
+   "property": 2,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3439,
+   "name": "焰影逐日",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3440,
+   "name": "焚云炽翼",
+   "property": 10,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3441,
+   "name": "烜角穿魂",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3452,
+   "name": "吐羽吟风",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3453,
+   "name": "引商和弦",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3454,
+   "name": "流徵揄袂",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3455,
+   "name": "刻角明怀",
+   "property": 17,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3456,
+   "name": "含宫咀韵",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3459,
+   "name": "平阵掣电",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "65",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3460,
+   "name": "雷杼",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 5,
+   "speed": 10
+  },
+  {
+   "id": 3461,
+   "name": "擘山轰鼓",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3473,
+   "name": "幽糖幻影",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 14
+  },
+  {
+   "id": 3474,
+   "name": "甜圈怒吼",
+   "property": 14,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3475,
+   "name": "糖糖轰炸",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 11,
+   "speed": 8
+  },
+  {
+   "id": 3480,
+   "name": "玄林曦照",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3481,
+   "name": "绮光散蕤",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3482,
+   "name": "茸华锦簇",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3483,
+   "name": "朱颜似瑶",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3484,
+   "name": "萌态可掬",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 3485,
+   "name": "吸星大法",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "60",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3486,
+   "name": "天魔乱舞",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3487,
+   "name": "黑虎掏心",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3488,
+   "name": "黑心煞掌",
+   "property": 8,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3489,
+   "name": "瑰姿沐兰",
+   "property": 20,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3490,
+   "name": "星临苏物",
+   "property": 20,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 3491,
+   "name": "翠芽扶疏",
+   "property": 20,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3492,
+   "name": "含英游仙",
+   "property": 20,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3493,
+   "name": "皓彩泽芳",
+   "property": 20,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3494,
+   "name": "扬灵翩仙",
+   "property": 12,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3495,
+   "name": "飞龙激濑",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3496,
+   "name": "平波鹤唳",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3497,
+   "name": "浮影撷秀",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3498,
+   "name": "桂枻斫澜",
+   "property": 21,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "140",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3598,
+   "name": "永夜生",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "40",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3599,
+   "name": "暗殒灭",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 10
+  },
+  {
+   "id": 3600,
+   "name": "凋零术",
+   "property": 8,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 8
+  },
+  {
+   "id": 3601,
+   "name": "魔龙斩",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3602,
+   "name": "灵蛇噬",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "135",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3615,
+   "name": "妙舞凝睇",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 2,
+   "speed": 15
+  },
+  {
+   "id": 3616,
+   "name": "旋裳卷星",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3617,
+   "name": "莲步生花",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3618,
+   "name": "裁虹箑影",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 3619,
+   "name": "烬羽谢幕",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 15,
+   "speed": 10
+  },
+  {
+   "id": 3631,
+   "name": "霞明川静",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3632,
+   "name": "纤云飞星",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3633,
+   "name": "浪涌虹流",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3634,
+   "name": "腾雾游空",
+   "property": 10,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3635,
+   "name": "蒿风断流",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 8,
+   "speed": 8
+  },
+  {
+   "id": 3639,
+   "name": "幽影沉吟",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3640,
+   "name": "织梦迷魂",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3641,
+   "name": "华光缚灵",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3642,
+   "name": "游灵惊魂",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 4,
+   "speed": 11
+  },
+  {
+   "id": 3643,
+   "name": "隐刺",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3644,
+   "name": "祛毒",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3645,
+   "name": "裂戟",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3646,
+   "name": "理气",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3647,
+   "name": "狩猎本能",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 5,
+   "speed": 13
+  },
+  {
+   "id": 3648,
+   "name": "穿林箭",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 9,
+   "speed": 10
+  },
+  {
+   "id": 3649,
+   "name": "射石饮羽",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3650,
+   "name": "电荷跃迁",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3651,
+   "name": "极矩耦合",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3652,
+   "name": "荷旋互生",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3665,
+   "name": "假面之邀",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 15
+  },
+  {
+   "id": 3666,
+   "name": "虚言妄语",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 20,
+   "speed": 10
+  },
+  {
+   "id": 3667,
+   "name": "谎言剧幕",
+   "property": 17,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 16,
+   "speed": 15
+  },
+  {
+   "id": 3668,
+   "name": "傀儡诡步",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 15,
+   "speed": 12
+  },
+  {
+   "id": 3669,
+   "name": "堕落晨星",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3670,
+   "name": "腐化蛊惑",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3671,
+   "name": "炼狱铸权",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3672,
+   "name": "破魔明光",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "180",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3673,
+   "name": "振晷缓时",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3674,
+   "name": "千露绘影",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 12
+  },
+  {
+   "id": 3675,
+   "name": "羲轮悬斡",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3676,
+   "name": "物换星移",
+   "property": 1,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "95",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3677,
+   "name": "刻法调熵",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "115",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3678,
+   "name": "啸月呼星",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3679,
+   "name": "暮云伺隙",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3680,
+   "name": "砺爪撕乌",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3681,
+   "name": "暝行掠辰",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3682,
+   "name": "湮影坍缩",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3689,
+   "name": "协奏终章",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3690,
+   "name": "辉光时域",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3693,
+   "name": "该你上场了",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "140",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3694,
+   "name": "涤尘净心",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3695,
+   "name": "威光赫奕",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3696,
+   "name": "万象云何",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3697,
+   "name": "般若澄明",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3698,
+   "name": "一默如雷",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3699,
+   "name": "蹁若棄云",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3700,
+   "name": "迷境离合",
+   "property": 12,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 20,
+   "speed": 8
+  },
+  {
+   "id": 3701,
+   "name": "裁光匿影",
+   "property": 12,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3726,
+   "name": "借风",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3727,
+   "name": "空城",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3728,
+   "name": "观星",
+   "property": 15,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3729,
+   "name": "谋算",
+   "property": 2,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3735,
+   "name": "幻境隐耀",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3736,
+   "name": "花影寻仙",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3737,
+   "name": "翠海流虹",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3738,
+   "name": "群壑倏暝",
+   "property": 9,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3744,
+   "name": "丹青描风骨",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 15
+  },
+  {
+   "id": 3745,
+   "name": "飞白晕墨痕",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 8
+  },
+  {
+   "id": 3746,
+   "name": "砚海渡云笺",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3747,
+   "name": "毫素展松风",
+   "property": 13,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3748,
+   "name": "雕龙入画魂",
+   "property": 12,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 11
+  },
+  {
+   "id": 3754,
+   "name": "鸣音瑞禾",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3755,
+   "name": "号角怀丰",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3756,
+   "name": "五谷协奏",
+   "property": 5,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "125",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3766,
+   "name": "瓜田石阵",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 5,
+   "speed": 13
+  },
+  {
+   "id": 3767,
+   "name": "饭瓜流弹",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 11,
+   "speed": 10
+  },
+  {
+   "id": 3768,
+   "name": "柠檬吹雪",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 3769,
+   "name": "双筒碎冰",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3770,
+   "name": "加倍冰爽",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3771,
+   "name": "卷雪凝霜",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 10
+  },
+  {
+   "id": 3772,
+   "name": "舞动时刻",
+   "property": 7,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3773,
+   "name": "合穗金浪",
+   "property": 2,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3774,
+   "name": "丰稔庆典",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 5,
+   "speed": 8
+  },
+  {
+   "id": 3778,
+   "name": "龙吟侔天",
+   "property": 15,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 3779,
+   "name": "裂镜幻爪",
+   "property": 15,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3780,
+   "name": "方仪法则",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 7
+  },
+  {
+   "id": 3790,
+   "name": "禁制魔典",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3791,
+   "name": "囚魂敛雾",
+   "property": 14,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3792,
+   "name": "驭魂魔咒",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3793,
+   "name": "汲魂回天",
+   "property": 14,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3798,
+   "name": "钟灵",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3799,
+   "name": "明目",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 15,
+   "speed": 11
+  },
+  {
+   "id": 3800,
+   "name": "龙吟",
+   "property": 15,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 20,
+   "speed": 9
+  },
+  {
+   "id": 3804,
+   "name": "雪霰铃歌",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3805,
+   "name": "甘棠瑶草",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3806,
+   "name": "阴阳众莫",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3807,
+   "name": "济寿散蚨",
+   "property": 13,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3808,
+   "name": "结桂伫芳",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3809,
+   "name": "离舟疏影",
+   "property": 13,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3810,
+   "name": "瑶阶惊鸿",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3811,
+   "name": "璇花点韶",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 3812,
+   "name": "流云天籁",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "80",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3813,
+   "name": "萦空咏叹",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3814,
+   "name": "宣叙凝华",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3817,
+   "name": "狱车囚界",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3818,
+   "name": "烙轨链",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 15,
+   "speed": 8
+  },
+  {
+   "id": 3819,
+   "name": "骸灵贯穿",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3820,
+   "name": "玉立碧荷",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3821,
+   "name": "水佩风裳",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3822,
+   "name": "雨浥红蕖",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3836,
+   "name": "五行通变",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "60",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 3837,
+   "name": "乾坤倒转",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "50",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3838,
+   "name": "生克乘侮",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "125",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3839,
+   "name": "晦明相依",
+   "property": 7,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3846,
+   "name": "云腴显露",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3847,
+   "name": "黛山拾翠",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3848,
+   "name": "碧云引风",
+   "property": 3,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3849,
+   "name": "甘茗涤虑",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "70",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3850,
+   "name": "月华眷顾",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3851,
+   "name": "洛水鞭",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "105",
+   "ppMax": 15,
+   "speed": 9
+  },
+  {
+   "id": 3863,
+   "name": "重溟掠影",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3864,
+   "name": "飞缨破浪",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3865,
+   "name": "毒素渗透",
+   "property": 8,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3866,
+   "name": "风味评估",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "60",
+   "ppMax": 6,
+   "speed": 12
+  },
+  {
+   "id": 3867,
+   "name": "蓝莓果汁",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 4,
+   "speed": 10
+  },
+  {
+   "id": 3868,
+   "name": "果汁调制",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3869,
+   "name": "口感鉴定",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3870,
+   "name": "魔力樱桃",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3871,
+   "name": "幸运占卜",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3872,
+   "name": "坩埚预言",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "85",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3873,
+   "name": "糖果卜运",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3890,
+   "name": "梦呓回响",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3891,
+   "name": "褪色笑颜",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 11
+  },
+  {
+   "id": 3892,
+   "name": "嬉戏零落",
+   "property": 11,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3893,
+   "name": "空铃守誓",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3896,
+   "name": "维C能量",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3897,
+   "name": "橙能法杖",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3898,
+   "name": "橙皮陷阱",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3899,
+   "name": "橙光爆发",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3900,
+   "name": "提神橙香",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 6
+  },
+  {
+   "id": 3901,
+   "name": "柴华横溢",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 3902,
+   "name": "柴影奶光",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3903,
+   "name": "奶汪拳",
+   "property": 11,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3907,
+   "name": "贪吃本性",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "80",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 3908,
+   "name": "巨口龙卷",
+   "property": 16,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 11,
+   "speed": 10
+  },
+  {
+   "id": 3909,
+   "name": "打嗝震",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3910,
+   "name": "魔能初现",
+   "property": 11,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3911,
+   "name": "湮沦暗涌",
+   "property": 16,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3912,
+   "name": "缚影漩涡",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3913,
+   "name": "欢愉藏锋",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "90",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3914,
+   "name": "魇梦哀歌",
+   "property": 11,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3915,
+   "name": "思维跳跃",
+   "property": 4,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3916,
+   "name": "算力负载",
+   "property": 17,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 9
+  },
+  {
+   "id": 3917,
+   "name": "迭代跃升",
+   "property": 4,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3918,
+   "name": "结构转换",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3919,
+   "name": "算法优化",
+   "property": 4,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3920,
+   "name": "量子壁垒",
+   "property": 17,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 13
+  },
+  {
+   "id": 3921,
+   "name": "乱码连袭",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 8,
+   "speed": 8
+  },
+  {
+   "id": 3922,
+   "name": "像素过山车",
+   "property": 17,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 13,
+   "speed": 9
+  },
+  {
+   "id": 3931,
+   "name": "泓澄映宇",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 3,
+   "speed": 15
+  },
+  {
+   "id": 3932,
+   "name": "摇舸逐波",
+   "property": 3,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3933,
+   "name": "湛蓝禁制",
+   "property": 3,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 12
+  },
+  {
+   "id": 3934,
+   "name": "蜃影伏礁",
+   "property": 16,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "90",
+   "ppMax": 6,
+   "speed": 10
+  },
+  {
+   "id": 3938,
+   "name": "幻彩陆离",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "60",
+   "ppMax": 7,
+   "speed": 12
+  },
+  {
+   "id": 3939,
+   "name": "独步云霓",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3940,
+   "name": "光风绣虹",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "130",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3941,
+   "name": "一啸长空",
+   "property": 10,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 3942,
+   "name": "笺暖",
+   "property": 5,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 7,
+   "speed": 14
+  },
+  {
+   "id": 3943,
+   "name": "祈祝",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 8,
+   "speed": 14
+  },
+  {
+   "id": 3944,
+   "name": "纸梦逍遥",
+   "property": 1,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 9
+  },
+  {
+   "id": 3945,
+   "name": "梦笔生花",
+   "property": 5,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 8
+  },
+  {
+   "id": 3968,
+   "name": "构图",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 14
+  },
+  {
+   "id": 3969,
+   "name": "对焦",
+   "property": 1,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3970,
+   "name": "抓拍",
+   "property": 18,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3971,
+   "name": "茄子",
+   "property": 1,
+   "damageType": 2,
+   "attackType": 1,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 3983,
+   "name": "时尚搭配",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 3984,
+   "name": "配顶帽子",
+   "property": 6,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 10
+  },
+  {
+   "id": 3985,
+   "name": "换件衣裳",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "110",
+   "ppMax": 12,
+   "speed": 11
+  },
+  {
+   "id": 3986,
+   "name": "穿双鞋子",
+   "property": 6,
+   "damageType": 2,
+   "attackType": 2,
+   "power": "100",
+   "ppMax": 12,
+   "speed": 10
+  },
+  {
+   "id": 4002,
+   "name": "易气澄心",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 1,
+   "power": "--",
+   "ppMax": 6,
+   "speed": 15
+  },
+  {
+   "id": 4003,
+   "name": "剑意裁芒",
+   "property": 18,
+   "damageType": 3,
+   "attackType": 2,
+   "power": "--",
+   "ppMax": 10,
+   "speed": 11
+  },
+  {
+   "id": 4004,
+   "name": "镇煞折锐",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 1,
+   "power": "50",
+   "ppMax": 12,
+   "speed": 12
+  },
+  {
+   "id": 4005,
+   "name": "霜锋净域",
+   "property": 18,
+   "damageType": 1,
+   "attackType": 2,
+   "power": "120",
+   "ppMax": 12,
+   "speed": 10
+  }
+ ],
+ "pets": [
+  {
+   "id": 2030,
+   "name": "乾镜双凤",
+   "features": [
+    2,
+    6
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 82,
+    "def": 133,
+    "ma": 151,
+    "md": 133,
+    "spd": 121
+   },
+   "getForm": "参与“镜影考验”活动获得"
+  },
+  {
+   "id": 2060,
+   "name": "柴可司机",
+   "features": [
+    11
+   ],
+   "stats": {
+    "hp": 121,
+    "atk": 112,
+    "def": 108,
+    "ma": 129,
+    "md": 124,
+    "spd": 106
+   },
+   "getForm": "参与首充礼包获得"
+  },
+  {
+   "id": 2235,
+   "name": "苍翼天使",
+   "features": [
+    15,
+    18
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 145,
+    "def": 129,
+    "ma": 145,
+    "md": 130,
+    "spd": 132
+   },
+   "getForm": "参与“水晶商店”活动获得"
+  },
+  {
+   "id": 2290,
+   "name": "灭却战龙王",
+   "features": [
+    15
+   ],
+   "stats": {
+    "hp": 163,
+    "atk": 145,
+    "def": 135,
+    "ma": 125,
+    "md": 139,
+    "spd": 125
+   },
+   "getForm": "参与龙腾灭却活动获得"
+  },
+  {
+   "id": 2297,
+   "name": "普之舜舜",
+   "features": [
+    1
+   ],
+   "stats": {
+    "hp": 132,
+    "atk": 58,
+    "def": 105,
+    "ma": 135,
+    "md": 138,
+    "spd": 129
+   },
+   "getForm": "参与“纸牌猜猜猜”活动获得"
+  },
+  {
+   "id": 2302,
+   "name": "龙之飞儿",
+   "features": [
+    15
+   ],
+   "stats": {
+    "hp": 147,
+    "atk": 145,
+    "def": 133,
+    "ma": 85,
+    "md": 95,
+    "spd": 110
+   },
+   "getForm": "参与“守护之力”活动获得"
+  },
+  {
+   "id": 2315,
+   "name": "朝曦冰夕",
+   "features": [
+    6,
+    4
+   ],
+   "stats": {
+    "hp": 164,
+    "atk": 87,
+    "def": 132,
+    "ma": 146,
+    "md": 133,
+    "spd": 128
+   },
+   "getForm": "参与天界路遥活动获得"
+  },
+  {
+   "id": 2320,
+   "name": "魅影幽兰",
+   "features": [
+    6
+   ],
+   "stats": {
+    "hp": 150,
+    "atk": 52,
+    "def": 137,
+    "ma": 142,
+    "md": 142,
+    "spd": 121
+   },
+   "getForm": "参与雪花祝福活动获得"
+  },
+  {
+   "id": 2328,
+   "name": "噬魂战龙王",
+   "features": [
+    15
+   ],
+   "stats": {
+    "hp": 152,
+    "atk": 150,
+    "def": 138,
+    "ma": 102,
+    "md": 133,
+    "spd": 125
+   },
+   "getForm": "参与星辰之塔活动获得"
+  },
+  {
+   "id": 2330,
+   "name": "西圣兽白鄂",
+   "features": [
+    8,
+    2
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 145,
+    "def": 141,
+    "ma": 78,
+    "md": 148,
+    "spd": 120
+   },
+   "getForm": "参加鄂端四象活动获得"
+  },
+  {
+   "id": 2335,
+   "name": "立夏",
+   "features": [
+    11,
+    3
+   ],
+   "stats": {
+    "hp": 136,
+    "atk": 90,
+    "def": 124,
+    "ma": 124,
+    "md": 152,
+    "spd": 78
+   },
+   "getForm": "参与芳气袭人活动获得"
+  },
+  {
+   "id": 2344,
+   "name": "立春",
+   "features": [
+    5,
+    3
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 78,
+    "def": 129,
+    "ma": 132,
+    "md": 135,
+    "spd": 113
+   },
+   "getForm": "参与一年之计活动获得"
+  },
+  {
+   "id": 2348,
+   "name": "星耀独角兽",
+   "features": [
+    10,
+    6
+   ],
+   "stats": {
+    "hp": 152,
+    "atk": 102,
+    "def": 128,
+    "ma": 142,
+    "md": 135,
+    "spd": 99
+   },
+   "getForm": "参与“灵角木培育”活动获得"
+  },
+  {
+   "id": 2368,
+   "name": "光之雪莉",
+   "features": [
+    18
+   ],
+   "stats": {
+    "hp": 150,
+    "atk": 102,
+    "def": 133,
+    "ma": 138,
+    "md": 135,
+    "spd": 132
+   },
+   "getForm": "参与破魔之光活动获得"
+  },
+  {
+   "id": 2371,
+   "name": "踏云蹦影",
+   "features": [
+    5
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 96,
+    "def": 135,
+    "ma": 150,
+    "md": 139,
+    "spd": 124
+   },
+   "getForm": "参与踏云有势活动获得"
+  },
+  {
+   "id": 2374,
+   "name": "极丶先锋君主",
+   "features": [
+    1
+   ],
+   "stats": {
+    "hp": 142,
+    "atk": 103,
+    "def": 127,
+    "ma": 139,
+    "md": 130,
+    "spd": 119
+   },
+   "getForm": "参与破茧重生活动获得"
+  },
+  {
+   "id": 2376,
+   "name": "紫薇莨儿",
+   "features": [
+    8
+   ],
+   "stats": {
+    "hp": 140,
+    "atk": 75,
+    "def": 118,
+    "ma": 140,
+    "md": 125,
+    "spd": 112
+   },
+   "getForm": "参加寻花活动获得"
+  },
+  {
+   "id": 2377,
+   "name": "堇楹仙子",
+   "features": [
+    8
+   ],
+   "stats": {
+    "hp": 148,
+    "atk": 86,
+    "def": 124,
+    "ma": 145,
+    "md": 128,
+    "spd": 118
+   },
+   "getForm": "参加问药活动获得"
+  },
+  {
+   "id": 2378,
+   "name": "蔓羽毒后",
+   "features": [
+    8
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 95,
+    "def": 130,
+    "ma": 150,
+    "md": 130,
+    "spd": 125
+   },
+   "getForm": "参加试心迷宫活动获得"
+  },
+  {
+   "id": 2379,
+   "name": "幻鸩毒王",
+   "features": [
+    8
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 103,
+    "def": 138,
+    "ma": 158,
+    "md": 136,
+    "spd": 135
+   },
+   "getForm": "参加花影守护者活动获得"
+  },
+  {
+   "id": 2392,
+   "name": "赫斯提亚",
+   "features": [
+    7,
+    11
+   ],
+   "stats": {
+    "hp": 178,
+    "atk": 77,
+    "def": 120,
+    "ma": 141,
+    "md": 121,
+    "spd": 93
+   },
+   "getForm": "参与“舞力全开”活动获得"
+  },
+  {
+   "id": 2396,
+   "name": "圣萌王者",
+   "features": [
+    11
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 107,
+    "def": 137,
+    "ma": 150,
+    "md": 142,
+    "spd": 116
+   },
+   "getForm": "参加破茧重生活动获得"
+  },
+  {
+   "id": 2402,
+   "name": "豪炎战神",
+   "features": [
+    2
+   ],
+   "stats": {
+    "hp": 154,
+    "atk": 79,
+    "def": 133,
+    "ma": 156,
+    "md": 129,
+    "spd": 126
+   },
+   "getForm": "参与“豪炎意志”活动获得"
+  },
+  {
+   "id": 2419,
+   "name": "蹦天御尊",
+   "features": [
+    20
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 102,
+    "def": 143,
+    "ma": 152,
+    "md": 145,
+    "spd": 125
+   },
+   "getForm": "参加2019年费活动获得"
+  },
+  {
+   "id": 2427,
+   "name": "艾瑟丽贝",
+   "features": [
+    2,
+    7
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 143,
+    "def": 130,
+    "ma": 102,
+    "md": 134,
+    "spd": 138
+   },
+   "getForm": "参加“圣剑荣耀”活动获得"
+  },
+  {
+   "id": 2431,
+   "name": "圣域白狐",
+   "features": [
+    11,
+    8
+   ],
+   "stats": {
+    "hp": 145,
+    "atk": 105,
+    "def": 135,
+    "ma": 126,
+    "md": 135,
+    "spd": 125
+   },
+   "getForm": "小白狐80级进化而来"
+  },
+  {
+   "id": 2449,
+   "name": "圣灵草王",
+   "features": [
+    5
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 100,
+    "def": 135,
+    "ma": 148,
+    "md": 135,
+    "spd": 135
+   },
+   "getForm": "参与草之圣灵活动获得"
+  },
+  {
+   "id": 2456,
+   "name": "混沌石王",
+   "features": [
+    13
+   ],
+   "stats": {
+    "hp": 170,
+    "atk": 165,
+    "def": 138,
+    "ma": 119,
+    "md": 135,
+    "spd": 78
+   },
+   "getForm": "石魂斗士超进化而来"
+  },
+  {
+   "id": 2527,
+   "name": "超凡蔴球",
+   "features": [
+    5
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 138,
+    "def": 130,
+    "ma": 120,
+    "md": 128,
+    "spd": 103
+   },
+   "getForm": "参与“万物之源”活动获得"
+  },
+  {
+   "id": 2528,
+   "name": "灵息帕尔",
+   "features": [
+    16
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 101,
+    "def": 138,
+    "ma": 136,
+    "md": 135,
+    "spd": 131
+   },
+   "getForm": "参与“古堡日常”活动获得"
+  },
+  {
+   "id": 2542,
+   "name": "赛施尔",
+   "features": [
+    16
+   ],
+   "stats": {
+    "hp": 148,
+    "atk": 146,
+    "def": 137,
+    "ma": 88,
+    "md": 126,
+    "spd": 112
+   },
+   "getForm": "参与“新月弯刀”活动获得"
+  },
+  {
+   "id": 2544,
+   "name": "阿尔戈斯",
+   "features": [
+    10
+   ],
+   "stats": {
+    "hp": 142,
+    "atk": 130,
+    "def": 132,
+    "ma": 101,
+    "md": 133,
+    "spd": 132
+   },
+   "getForm": "参与“守护海洋之盾”活动获得"
+  },
+  {
+   "id": 2549,
+   "name": "天极圣雷王",
+   "features": [
+    4
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 146,
+    "def": 134,
+    "ma": 100,
+    "md": 133,
+    "spd": 142
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2559,
+   "name": "辉月土王",
+   "features": [
+    9
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 140,
+    "def": 138,
+    "ma": 88,
+    "md": 140,
+    "spd": 128
+   },
+   "getForm": "参与“辉耀觉醒”活动获得"
+  },
+  {
+   "id": 2560,
+   "name": "耀阳土王",
+   "features": [
+    9
+   ],
+   "stats": {
+    "hp": 157,
+    "atk": 85,
+    "def": 135,
+    "ma": 152,
+    "md": 137,
+    "spd": 135
+   },
+   "getForm": "参与“辉耀觉醒”活动获得"
+  },
+  {
+   "id": 2578,
+   "name": "鬼魅雪影",
+   "features": [
+    6
+   ],
+   "stats": {
+    "hp": 150,
+    "atk": 96,
+    "def": 130,
+    "ma": 140,
+    "md": 132,
+    "spd": 130
+   },
+   "getForm": "参与“心灵手巧”活动获得"
+  },
+  {
+   "id": 2579,
+   "name": "火云邪神",
+   "features": [
+    13,
+    2
+   ],
+   "stats": {
+    "hp": 145,
+    "atk": 112,
+    "def": 139,
+    "ma": 155,
+    "md": 138,
+    "spd": 77
+   },
+   "getForm": "参与“火焰阵法”活动获得"
+  },
+  {
+   "id": 2584,
+   "name": "逆天玄武",
+   "features": [
+    9,
+    16
+   ],
+   "stats": {
+    "hp": 170,
+    "atk": 87,
+    "def": 138,
+    "ma": 150,
+    "md": 135,
+    "spd": 61
+   },
+   "getForm": "参与“逆天改命”活动获得"
+  },
+  {
+   "id": 2585,
+   "name": "破晓凯瑞尔",
+   "features": [
+    18
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 151,
+    "def": 143,
+    "ma": 100,
+    "md": 140,
+    "spd": 137
+   },
+   "getForm": "参与“破晓之契”活动获得"
+  },
+  {
+   "id": 2588,
+   "name": "极丶魔尾战猫",
+   "features": [
+    7
+   ],
+   "stats": {
+    "hp": 151,
+    "atk": 134,
+    "def": 130,
+    "ma": 108,
+    "md": 133,
+    "spd": 123
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2604,
+   "name": "元夕白鄂",
+   "features": [
+    8
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 150,
+    "def": 145,
+    "ma": 70,
+    "md": 150,
+    "spd": 120
+   },
+   "getForm": "参与“白鄂的元宵”活动获得"
+  },
+  {
+   "id": 2606,
+   "name": "如意毒王",
+   "features": [
+    8
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 103,
+    "def": 138,
+    "ma": 158,
+    "md": 136,
+    "spd": 135
+   },
+   "getForm": "参与“春令请福”活动获得"
+  },
+  {
+   "id": 2628,
+   "name": "伊冥",
+   "features": [
+    16,
+    8
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 88,
+    "def": 135,
+    "ma": 132,
+    "md": 136,
+    "spd": 110
+   },
+   "getForm": "第18届天梯赛高级及以上段位奖励"
+  },
+  {
+   "id": 2629,
+   "name": "晨曦凯露儿",
+   "features": [
+    18
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 144,
+    "def": 137,
+    "ma": 101,
+    "md": 135,
+    "spd": 129
+   },
+   "getForm": "参与“光耀晨曦”活动获得"
+  },
+  {
+   "id": 2631,
+   "name": "蓝漪水灵",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 76,
+    "def": 132,
+    "ma": 146,
+    "md": 134,
+    "spd": 122
+   },
+   "getForm": "参与“灵水之源”活动获得"
+  },
+  {
+   "id": 2655,
+   "name": "斗战胜佛",
+   "features": [
+    7
+   ],
+   "stats": {
+    "hp": 149,
+    "atk": 152,
+    "def": 133,
+    "ma": 92,
+    "md": 127,
+    "spd": 142
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2661,
+   "name": "凯路斯",
+   "features": [
+    10,
+    18
+   ],
+   "stats": {
+    "hp": 152,
+    "atk": 149,
+    "def": 133,
+    "ma": 73,
+    "md": 131,
+    "spd": 133
+   },
+   "getForm": "参与“天际翱翔”活动获得"
+  },
+  {
+   "id": 2665,
+   "name": "戴安娜",
+   "features": [
+    6,
+    14
+   ],
+   "stats": {
+    "hp": 159,
+    "atk": 90,
+    "def": 132,
+    "ma": 150,
+    "md": 133,
+    "spd": 127
+   },
+   "getForm": "参与“月相之景”活动获得"
+  },
+  {
+   "id": 2675,
+   "name": "揽月圣女",
+   "features": [
+    19
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 114,
+    "def": 131,
+    "ma": 148,
+    "md": 139,
+    "spd": 128
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2689,
+   "name": "革凡普王",
+   "features": [
+    1
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 156,
+    "def": 136,
+    "ma": 76,
+    "md": 136,
+    "spd": 136
+   },
+   "getForm": "参与“任重道远”活动获得"
+  },
+  {
+   "id": 2696,
+   "name": "汐纱水王",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 163,
+    "atk": 90,
+    "def": 135,
+    "ma": 151,
+    "md": 136,
+    "spd": 126
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2717,
+   "name": "禁之舜舜",
+   "features": [
+    1
+   ],
+   "stats": {
+    "hp": 132,
+    "atk": 58,
+    "def": 105,
+    "ma": 135,
+    "md": 138,
+    "spd": 129
+   },
+   "getForm": "参与“哨兵因因的情报”活动获得"
+  },
+  {
+   "id": 2768,
+   "name": "战钺蟠龙",
+   "features": [
+    15,
+    7
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 150,
+    "def": 138,
+    "ma": 77,
+    "md": 138,
+    "spd": 140
+   },
+   "getForm": "参与“战钺龙吟”活动获得"
+  },
+  {
+   "id": 2791,
+   "name": "神煜修罗王",
+   "features": [
+    19
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 147,
+    "def": 120,
+    "ma": 100,
+    "md": 145,
+    "spd": 140
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2792,
+   "name": "梦魇紫罗",
+   "features": [
+    14
+   ],
+   "stats": {
+    "hp": 152,
+    "atk": 92,
+    "def": 140,
+    "ma": 146,
+    "md": 131,
+    "spd": 139
+   },
+   "getForm": "参与“连环梦境”活动获得"
+  },
+  {
+   "id": 2798,
+   "name": "福熙水灵",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 76,
+    "def": 132,
+    "ma": 148,
+    "md": 134,
+    "spd": 122
+   },
+   "getForm": "参与“春令请福”活动获得"
+  },
+  {
+   "id": 2806,
+   "name": "破启幽王",
+   "features": [
+    14
+   ],
+   "stats": {
+    "hp": 136,
+    "atk": 97,
+    "def": 156,
+    "ma": 157,
+    "md": 147,
+    "spd": 132
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2810,
+   "name": "圣湮伊莱娜",
+   "features": [
+    17
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 158,
+    "def": 147,
+    "ma": 101,
+    "md": 144,
+    "spd": 123
+   },
+   "getForm": "参与“圣湮之能”活动获得"
+  },
+  {
+   "id": 2811,
+   "name": "溯夜帕尔",
+   "features": [
+    16
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 94,
+    "def": 138,
+    "ma": 140,
+    "md": 138,
+    "spd": 133
+   },
+   "getForm": "参与“花语心意”活动获得"
+  },
+  {
+   "id": 2817,
+   "name": "雷嘉",
+   "features": [
+    4
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 72,
+    "def": 142,
+    "ma": 148,
+    "md": 129,
+    "spd": 133
+   },
+   "getForm": "参与“第21届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 2824,
+   "name": "光明孔雀女王",
+   "features": [
+    18
+   ],
+   "stats": {
+    "hp": 154,
+    "atk": 95,
+    "def": 135,
+    "ma": 152,
+    "md": 126,
+    "spd": 128
+   },
+   "getForm": "参与“一脉相承”活动获得"
+  },
+  {
+   "id": 2825,
+   "name": "暗黑孔雀女王",
+   "features": [
+    16
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 96,
+    "def": 156,
+    "ma": 142,
+    "md": 120,
+    "spd": 130
+   },
+   "getForm": "参与“一脉相承”活动获得"
+  },
+  {
+   "id": 2862,
+   "name": "噬元械龙",
+   "features": [
+    17,
+    4
+   ],
+   "stats": {
+    "hp": 161,
+    "atk": 150,
+    "def": 136,
+    "ma": 85,
+    "md": 139,
+    "spd": 120
+   },
+   "getForm": "参与“能量转化”活动获得"
+  },
+  {
+   "id": 2881,
+   "name": "冬瓜吨吨",
+   "features": [
+    5,
+    13
+   ],
+   "stats": {
+    "hp": 143,
+    "atk": 149,
+    "def": 135,
+    "ma": 87,
+    "md": 121,
+    "spd": 125
+   },
+   "getForm": "参与“美味征途”活动获得"
+  },
+  {
+   "id": 2887,
+   "name": "王牌灵猫",
+   "features": [
+    5
+   ],
+   "stats": {
+    "hp": 161,
+    "atk": 147,
+    "def": 143,
+    "ma": 82,
+    "md": 138,
+    "spd": 128
+   },
+   "getForm": "参与“投出个好运”活动获得"
+  },
+  {
+   "id": 2889,
+   "name": "凌羽圣翼王",
+   "features": [
+    10
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 101,
+    "def": 139,
+    "ma": 148,
+    "md": 135,
+    "spd": 140
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2900,
+   "name": "超大双筒丁丁",
+   "features": [
+    6
+   ],
+   "stats": {
+    "hp": 156,
+    "atk": 123,
+    "def": 136,
+    "ma": 145,
+    "md": 130,
+    "spd": 126
+   },
+   "getForm": "参与“第24届系别排位赛魔导士段位奖励”活动获得"
+  },
+  {
+   "id": 2908,
+   "name": "史小韵",
+   "features": [
+    13,
+    5
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 91,
+    "def": 131,
+    "ma": 151,
+    "md": 139,
+    "spd": 123
+   },
+   "getForm": "参与“笔下春秋”活动获得"
+  },
+  {
+   "id": 2920,
+   "name": "伊瑟拉",
+   "features": [
+    15,
+    5
+   ],
+   "stats": {
+    "hp": 163,
+    "atk": 80,
+    "def": 144,
+    "ma": 146,
+    "md": 139,
+    "spd": 118
+   },
+   "getForm": "参与“天籁弦音”活动获得"
+  },
+  {
+   "id": 2928,
+   "name": "美狄亚",
+   "features": [
+    8
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 88,
+    "def": 140,
+    "ma": 151,
+    "md": 142,
+    "spd": 131
+   },
+   "getForm": "参与“美狄亚的认可”活动获得"
+  },
+  {
+   "id": 2930,
+   "name": "雪莉再生机",
+   "features": [
+    17
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 103,
+    "def": 132,
+    "ma": 151,
+    "md": 136,
+    "spd": 116
+   },
+   "getForm": "参与“惊鸿照影”活动获得"
+  },
+  {
+   "id": 2949,
+   "name": "煌明火王",
+   "features": [
+    2
+   ],
+   "stats": {
+    "hp": 157,
+    "atk": 94,
+    "def": 140,
+    "ma": 157,
+    "md": 141,
+    "spd": 131
+   },
+   "getForm": "参与“焚天之火”活动获得"
+  },
+  {
+   "id": 2956,
+   "name": "西塔尔",
+   "features": [
+    9
+   ],
+   "stats": {
+    "hp": 156,
+    "atk": 142,
+    "def": 131,
+    "ma": 142,
+    "md": 134,
+    "spd": 129
+   },
+   "getForm": "参与“小生的奇妙盲盒”活动获得"
+  },
+  {
+   "id": 2962,
+   "name": "诺格佩勒",
+   "features": [
+    19
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 145,
+    "def": 142,
+    "ma": 145,
+    "md": 142,
+    "spd": 128
+   },
+   "getForm": "参与“新生神火”活动获得"
+  },
+  {
+   "id": 2980,
+   "name": "寂夜魔王",
+   "features": [
+    16
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 155,
+    "def": 137,
+    "ma": 100,
+    "md": 137,
+    "spd": 133
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 2982,
+   "name": "梅花德尔勒",
+   "features": [
+    5
+   ],
+   "stats": {
+    "hp": 153,
+    "atk": 146,
+    "def": 117,
+    "ma": 83,
+    "md": 121,
+    "spd": 131
+   },
+   "getForm": "参与“元素之剑”活动获得"
+  },
+  {
+   "id": 2985,
+   "name": "权天使·肆意",
+   "features": [
+    18
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 92,
+    "def": 135,
+    "ma": 150,
+    "md": 148,
+    "spd": 133
+   },
+   "getForm": "参与“花样滑板”活动获得"
+  },
+  {
+   "id": 2991,
+   "name": "桃夭",
+   "features": [
+    5,
+    11
+   ],
+   "stats": {
+    "hp": 153,
+    "atk": 93,
+    "def": 131,
+    "ma": 138,
+    "md": 136,
+    "spd": 110
+   },
+   "getForm": "参与“游玩指南”活动获得"
+  },
+  {
+   "id": 3004,
+   "name": "阿努拉尼",
+   "features": [
+    14,
+    16
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 151,
+    "def": 134,
+    "ma": 88,
+    "md": 137,
+    "spd": 126
+   },
+   "getForm": "参与“永恒之书”活动获得"
+  },
+  {
+   "id": 3018,
+   "name": "云举瑶鹿",
+   "features": [
+    18,
+    10
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 80,
+    "def": 135,
+    "ma": 150,
+    "md": 133,
+    "spd": 128
+   },
+   "getForm": "参与“玉衡山海”活动获得"
+  },
+  {
+   "id": 3019,
+   "name": "戮影龙皇",
+   "features": [
+    15,
+    7
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 150,
+    "def": 135,
+    "ma": 80,
+    "md": 135,
+    "spd": 127
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3021,
+   "name": "镇煞玄武",
+   "features": [
+    9,
+    16
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 153,
+    "def": 132,
+    "ma": 94,
+    "md": 132,
+    "spd": 118
+   },
+   "getForm": "参与“万方镇煞”活动获得"
+  },
+  {
+   "id": 3031,
+   "name": "灵瑞朱雀",
+   "features": [
+    2,
+    10
+   ],
+   "stats": {
+    "hp": 164,
+    "atk": 104,
+    "def": 131,
+    "ma": 150,
+    "md": 136,
+    "spd": 135
+   },
+   "getForm": "参与“佑福兆吉”活动获得"
+  },
+  {
+   "id": 3036,
+   "name": "吉禄豪炎",
+   "features": [
+    2
+   ],
+   "stats": {
+    "hp": 157,
+    "atk": 79,
+    "def": 135,
+    "ma": 156,
+    "md": 131,
+    "spd": 126
+   },
+   "getForm": "参与“宠物召唤·岁”活动获得"
+  },
+  {
+   "id": 3039,
+   "name": "圣裁战龙王",
+   "features": [
+    15
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 150,
+    "def": 136,
+    "ma": 100,
+    "md": 139,
+    "spd": 130
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3081,
+   "name": "青钟翾狐",
+   "features": [
+    4,
+    1
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 84,
+    "def": 133,
+    "ma": 151,
+    "md": 136,
+    "spd": 131
+   },
+   "getForm": "参与“知音何求”活动获得"
+  },
+  {
+   "id": 3092,
+   "name": "海芙约忒",
+   "features": [
+    21
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 105,
+    "def": 142,
+    "ma": 146,
+    "md": 142,
+    "spd": 132
+   },
+   "getForm": "参与“神水古迹”活动获得"
+  },
+  {
+   "id": 3095,
+   "name": "沌之飞儿",
+   "features": [
+    15
+   ],
+   "stats": {
+    "hp": 147,
+    "atk": 145,
+    "def": 133,
+    "ma": 85,
+    "md": 95,
+    "spd": 110
+   },
+   "getForm": "参与“哨兵因因的情报”活动获得"
+  },
+  {
+   "id": 3103,
+   "name": "战斗暴龙兽",
+   "features": [
+    15,
+    2
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 155,
+    "def": 135,
+    "ma": 99,
+    "md": 138,
+    "spd": 126
+   },
+   "getForm": "参与“炽烈勇气”活动获得"
+  },
+  {
+   "id": 3109,
+   "name": "娑儿",
+   "features": [
+    8,
+    5
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 70,
+    "def": 138,
+    "ma": 145,
+    "md": 138,
+    "spd": 120
+   },
+   "getForm": "参与“第28届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3116,
+   "name": "钢铁加鲁鲁兽",
+   "features": [
+    17,
+    6
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 150,
+    "def": 138,
+    "ma": 80,
+    "md": 135,
+    "spd": 135
+   },
+   "getForm": "参与“友情花常开”活动获得"
+  },
+  {
+   "id": 3117,
+   "name": "谟玛乌图",
+   "features": [
+    18,
+    9
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 150,
+    "def": 133,
+    "ma": 93,
+    "md": 137,
+    "spd": 117
+   },
+   "getForm": "参与“古文明召唤”活动获得"
+  },
+  {
+   "id": 3124,
+   "name": "御械女帝",
+   "features": [
+    17
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 150,
+    "def": 137,
+    "ma": 99,
+    "md": 135,
+    "spd": 125
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3130,
+   "name": "潞虹",
+   "features": [
+    11,
+    3
+   ],
+   "stats": {
+    "hp": 170,
+    "atk": 60,
+    "def": 128,
+    "ma": 145,
+    "md": 128,
+    "spd": 125
+   },
+   "getForm": "参与“祭之以歌”活动获得"
+  },
+  {
+   "id": 3138,
+   "name": "赫苏",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 79,
+    "def": 136,
+    "ma": 150,
+    "md": 139,
+    "spd": 136
+   },
+   "getForm": "参与“水都遗声”活动获得"
+  },
+  {
+   "id": 3139,
+   "name": "渚雷",
+   "features": [
+    3,
+    16
+   ],
+   "stats": {
+    "hp": 159,
+    "atk": 155,
+    "def": 137,
+    "ma": 82,
+    "md": 135,
+    "spd": 132
+   },
+   "getForm": "参与“水都遗珠”活动获得"
+  },
+  {
+   "id": 3141,
+   "name": "虹霞翼虫",
+   "features": [
+    12
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 146,
+    "def": 131,
+    "ma": 80,
+    "md": 133,
+    "spd": 137
+   },
+   "getForm": "参与“第15届系别排位赛魔导士段位奖励”活动获得"
+  },
+  {
+   "id": 3142,
+   "name": "滟媚迪娜",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 80,
+    "def": 130,
+    "ma": 148,
+    "md": 130,
+    "spd": 120
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3144,
+   "name": "霆霓",
+   "features": [
+    4,
+    1
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 60,
+    "def": 138,
+    "ma": 150,
+    "md": 138,
+    "spd": 120
+   },
+   "getForm": "参与“第30届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3152,
+   "name": "翡翠皇后",
+   "features": [
+    9,
+    5
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 140,
+    "def": 169,
+    "ma": 70,
+    "md": 169,
+    "spd": 130
+   },
+   "getForm": "参与“翡翠采集”活动获得"
+  },
+  {
+   "id": 3159,
+   "name": "砾尊狂狮",
+   "features": [
+    9,
+    16
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 135,
+    "def": 138,
+    "ma": 150,
+    "md": 138,
+    "spd": 128
+   },
+   "getForm": "参与“狂狮暴起”活动获得"
+  },
+  {
+   "id": 3164,
+   "name": "阿尔贝西",
+   "features": [
+    13,
+    16
+   ],
+   "stats": {
+    "hp": 170,
+    "atk": 51,
+    "def": 140,
+    "ma": 155,
+    "md": 144,
+    "spd": 138
+   },
+   "getForm": "参与“珍稀召唤”活动获得"
+  },
+  {
+   "id": 3166,
+   "name": "蜃海齿鲨",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 155,
+    "def": 145,
+    "ma": 50,
+    "md": 128,
+    "spd": 130
+   },
+   "getForm": "参与“第31届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3167,
+   "name": "激斗奎因",
+   "features": [
+    5
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 155,
+    "def": 120,
+    "ma": 51,
+    "md": 145,
+    "spd": 130
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3171,
+   "name": "硕果格兰",
+   "features": [
+    5
+   ],
+   "stats": {
+    "hp": 190,
+    "atk": 55,
+    "def": 130,
+    "ma": 170,
+    "md": 133,
+    "spd": 125
+   },
+   "getForm": "参与“硕果繁生”活动获得"
+  },
+  {
+   "id": 3172,
+   "name": "巴哈姆特",
+   "features": [
+    7
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 155,
+    "def": 141,
+    "ma": 100,
+    "md": 141,
+    "spd": 139
+   },
+   "getForm": "参与“虚实之间”活动获得"
+  },
+  {
+   "id": 3174,
+   "name": "凝魂恶豹",
+   "features": [
+    8,
+    16
+   ],
+   "stats": {
+    "hp": 175,
+    "atk": 180,
+    "def": 150,
+    "ma": 70,
+    "md": 132,
+    "spd": 130
+   },
+   "getForm": "参与“战魂觉醒”活动获得"
+  },
+  {
+   "id": 3201,
+   "name": "卡利俄珀",
+   "features": [
+    11
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 50,
+    "def": 138,
+    "ma": 150,
+    "md": 133,
+    "spd": 127
+   },
+   "getForm": "参与“艺术召唤”活动获得"
+  },
+  {
+   "id": 3219,
+   "name": "伊西希斯",
+   "features": [
+    6
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 75,
+    "def": 139,
+    "ma": 150,
+    "md": 133,
+    "spd": 140
+   },
+   "getForm": "参与“独角木回想”活动获得"
+  },
+  {
+   "id": 3220,
+   "name": "钧霆奥德诺",
+   "features": [
+    4
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 155,
+    "def": 139,
+    "ma": 70,
+    "md": 133,
+    "spd": 135
+   },
+   "getForm": "参与“天使护佑”活动获得"
+  },
+  {
+   "id": 3225,
+   "name": "炜煌雷诺",
+   "features": [
+    2
+   ],
+   "stats": {
+    "hp": 170,
+    "atk": 153,
+    "def": 143,
+    "ma": 100,
+    "md": 131,
+    "spd": 130
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3226,
+   "name": "安麦伦",
+   "features": [
+    9
+   ],
+   "stats": {
+    "hp": 169,
+    "atk": 154,
+    "def": 131,
+    "ma": 89,
+    "md": 143,
+    "spd": 134
+   },
+   "getForm": "参与“净化水源”活动获得"
+  },
+  {
+   "id": 3238,
+   "name": "赤翼牦牛",
+   "features": [
+    2,
+    10
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 150,
+    "def": 125,
+    "ma": 66,
+    "md": 120,
+    "spd": 130
+   },
+   "getForm": "参与“第34届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3244,
+   "name": "俄尔普斯",
+   "features": [
+    14,
+    17
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 61,
+    "def": 140,
+    "ma": 148,
+    "md": 133,
+    "spd": 135
+   },
+   "getForm": "参与“回音召唤”活动获得"
+  },
+  {
+   "id": 3249,
+   "name": "轰鼓元帅",
+   "features": [
+    4
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 136,
+    "def": 131,
+    "ma": 145,
+    "md": 130,
+    "spd": 133
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3257,
+   "name": "空灵糖心",
+   "features": [
+    14,
+    5
+   ],
+   "stats": {
+    "hp": 163,
+    "atk": 150,
+    "def": 139,
+    "ma": 90,
+    "md": 120,
+    "spd": 127
+   },
+   "getForm": "参与“第20届系别排位赛魔导士段位奖励”活动获得"
+  },
+  {
+   "id": 3260,
+   "name": "玄光锦瑶",
+   "features": [
+    18,
+    11
+   ],
+   "stats": {
+    "hp": 148,
+    "atk": 60,
+    "def": 144,
+    "ma": 151,
+    "md": 139,
+    "spd": 123
+   },
+   "getForm": "参与“第35届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3261,
+   "name": "黑小虎",
+   "features": [
+    16,
+    8
+   ],
+   "stats": {
+    "hp": 159,
+    "atk": 150,
+    "def": 137,
+    "ma": 61,
+    "md": 130,
+    "spd": 128
+   },
+   "getForm": "参与“思亲祈福”活动获得"
+  },
+  {
+   "id": 3262,
+   "name": "弥迹辛西娅",
+   "features": [
+    20
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 115,
+    "def": 141,
+    "ma": 150,
+    "md": 140,
+    "spd": 135
+   },
+   "getForm": "参与“丰饶盛乐”活动获得"
+  },
+  {
+   "id": 3266,
+   "name": "琴澜鸣鹤",
+   "features": [
+    3,
+    12
+   ],
+   "stats": {
+    "hp": 151,
+    "atk": 148,
+    "def": 139,
+    "ma": 86,
+    "md": 134,
+    "spd": 143
+   },
+   "getForm": "参与“如梦初醒”活动获得"
+  },
+  {
+   "id": 3277,
+   "name": "螣岚",
+   "features": [
+    16,
+    8
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 148,
+    "def": 135,
+    "ma": 66,
+    "md": 132,
+    "spd": 110
+   },
+   "getForm": "参与“第36届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3285,
+   "name": "希柯莉",
+   "features": [
+    10,
+    18
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 70,
+    "def": 135,
+    "ma": 150,
+    "md": 133,
+    "spd": 130
+   },
+   "getForm": "参与“幻舞召唤”活动获得"
+  },
+  {
+   "id": 3294,
+   "name": "雾影灵仙",
+   "features": [
+    3,
+    10
+   ],
+   "stats": {
+    "hp": 159,
+    "atk": 106,
+    "def": 125,
+    "ma": 151,
+    "md": 135,
+    "spd": 135
+   },
+   "getForm": "参与“雾影迷藏”活动获得"
+  },
+  {
+   "id": 3297,
+   "name": "华魇萌少",
+   "features": [
+    11,
+    14
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 70,
+    "def": 138,
+    "ma": 151,
+    "md": 134,
+    "spd": 132
+   },
+   "getForm": "参与“趣味对弈”活动获得"
+  },
+  {
+   "id": 3298,
+   "name": "戟叶蓼",
+   "features": [
+    1,
+    18
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 151,
+    "def": 131,
+    "ma": 35,
+    "md": 135,
+    "spd": 115
+   },
+   "getForm": "参与“萃灵召唤”活动获得"
+  },
+  {
+   "id": 3299,
+   "name": "岩鳞蜥蜴侠",
+   "features": [
+    13
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 149,
+    "def": 133,
+    "ma": 70,
+    "md": 133,
+    "spd": 128
+   },
+   "getForm": "参与“第22届系别排位赛魔导士段位奖励”活动获得"
+  },
+  {
+   "id": 3300,
+   "name": "超强水晶巨人",
+   "features": [
+    13,
+    4
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 140,
+    "def": 155,
+    "ma": 65,
+    "md": 135,
+    "spd": 85
+   },
+   "getForm": "参与“地下迷宫”活动获得"
+  },
+  {
+   "id": 3306,
+   "name": "织魇帅帅",
+   "features": [
+    17,
+    16
+   ],
+   "stats": {
+    "hp": 170,
+    "atk": 52,
+    "def": 132,
+    "ma": 150,
+    "md": 132,
+    "spd": 100
+   },
+   "getForm": "参与“织魇戏法”活动获得"
+  },
+  {
+   "id": 3307,
+   "name": "路西法",
+   "features": [
+    16,
+    18
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 81,
+    "def": 130,
+    "ma": 150,
+    "md": 132,
+    "spd": 131
+   },
+   "getForm": "参与“重逢挑战”活动获得"
+  },
+  {
+   "id": 3308,
+   "name": "艾莉丝贝斯",
+   "features": [
+    18
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 70,
+    "def": 138,
+    "ma": 140,
+    "md": 148,
+    "spd": 125
+   },
+   "getForm": "参与“协律奏鸣”活动获得"
+  },
+  {
+   "id": 3309,
+   "name": "赛诺拉斯",
+   "features": [
+    1
+   ],
+   "stats": {
+    "hp": 161,
+    "atk": 156,
+    "def": 139,
+    "ma": 66,
+    "md": 135,
+    "spd": 135
+   },
+   "getForm": "参与“暗影牵引”活动获得"
+  },
+  {
+   "id": 3313,
+   "name": "协律迪莫",
+   "features": [
+    18,
+    4
+   ],
+   "stats": {
+    "hp": 150,
+    "atk": 145,
+    "def": 125,
+    "ma": 50,
+    "md": 128,
+    "spd": 130
+   },
+   "getForm": "参与“钟表校准”活动获得"
+  },
+  {
+   "id": 3316,
+   "name": "乾坤武圣",
+   "features": [
+    7
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 155,
+    "def": 148,
+    "ma": 77,
+    "md": 135,
+    "spd": 125
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3317,
+   "name": "爱丽赛亚",
+   "features": [
+    12
+   ],
+   "stats": {
+    "hp": 158,
+    "atk": 62,
+    "def": 130,
+    "ma": 158,
+    "md": 136,
+    "spd": 128
+   },
+   "getForm": "参与“时光回馈季”活动获得"
+  },
+  {
+   "id": 3330,
+   "name": "破东风孔明",
+   "features": [
+    15,
+    2
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 60,
+    "def": 131,
+    "ma": 164,
+    "md": 142,
+    "spd": 137
+   },
+   "getForm": "参与“将星补给”活动获得"
+  },
+  {
+   "id": 3332,
+   "name": "独角金颀",
+   "features": [
+    5,
+    9
+   ],
+   "stats": {
+    "hp": 175,
+    "atk": 50,
+    "def": 131,
+    "ma": 145,
+    "md": 145,
+    "spd": 120
+   },
+   "getForm": "参与“第38届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3338,
+   "name": "墨菲斯",
+   "features": [
+    13,
+    12
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 70,
+    "def": 140,
+    "ma": 142,
+    "md": 134,
+    "spd": 126
+   },
+   "getForm": "参与“绘影召唤”活动获得"
+  },
+  {
+   "id": 3339,
+   "name": "绿藤协灵",
+   "features": [
+    5,
+    3
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 30,
+    "def": 130,
+    "ma": 145,
+    "md": 130,
+    "spd": 125
+   },
+   "getForm": "参与“枝繁叶茂”活动获得"
+  },
+  {
+   "id": 3349,
+   "name": "橙阳庆灵",
+   "features": [
+    2,
+    7
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 140,
+    "def": 130,
+    "ma": 80,
+    "md": 135,
+    "spd": 128
+   },
+   "getForm": "参与“庆典巡演”活动获得"
+  },
+  {
+   "id": 3351,
+   "name": "幻梦天使",
+   "features": [
+    15,
+    11
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 50,
+    "def": 130,
+    "ma": 145,
+    "md": 130,
+    "spd": 130
+   },
+   "getForm": "参与“水晶商店”活动获得"
+  },
+  {
+   "id": 3355,
+   "name": "瑟雷纳斯",
+   "features": [
+    14
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 66,
+    "def": 135,
+    "ma": 145,
+    "md": 133,
+    "spd": 130
+   },
+   "getForm": "参与“第39届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3361,
+   "name": "赑瑞玄龟",
+   "features": [
+    5,
+    13
+   ],
+   "stats": {
+    "hp": 199,
+    "atk": 129,
+    "def": 159,
+    "ma": 59,
+    "md": 139,
+    "spd": 59
+   },
+   "getForm": "参与“福甲通宝”活动获得"
+  },
+  {
+   "id": 3362,
+   "name": "塞勒姆",
+   "features": [
+    6
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 100,
+    "def": 140,
+    "ma": 150,
+    "md": 140,
+    "spd": 144
+   },
+   "getForm": "参与“新启颂声”活动获得"
+  },
+  {
+   "id": 3366,
+   "name": "恶灵总长",
+   "features": [
+    16,
+    17
+   ],
+   "stats": {
+    "hp": 161,
+    "atk": 155,
+    "def": 135,
+    "ma": 101,
+    "md": 123,
+    "spd": 135
+   },
+   "getForm": "参与“第25届系别排位赛魔导士段位奖励”活动获得"
+  },
+  {
+   "id": 3368,
+   "name": "荷裳仙灵",
+   "features": [
+    3,
+    5
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 55,
+    "def": 130,
+    "ma": 145,
+    "md": 135,
+    "spd": 130
+   },
+   "getForm": "参与“祈福回馈季”活动获得"
+  },
+  {
+   "id": 3374,
+   "name": "拂影游侠",
+   "features": [
+    7
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 150,
+    "def": 133,
+    "ma": 60,
+    "md": 132,
+    "spd": 133
+   },
+   "getForm": "参与“第40届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3380,
+   "name": "泷景",
+   "features": [
+    3,
+    5
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 155,
+    "def": 135,
+    "ma": 55,
+    "md": 136,
+    "spd": 128
+   },
+   "getForm": "参与“春行茶间”活动获得"
+  },
+  {
+   "id": 3381,
+   "name": "皓月洛神",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 152,
+    "atk": 80,
+    "def": 132,
+    "ma": 145,
+    "md": 138,
+    "spd": 137
+   },
+   "getForm": "参与“月下之舞”活动获得"
+  },
+  {
+   "id": 3390,
+   "name": "冥光绮涟",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 65,
+    "def": 132,
+    "ma": 150,
+    "md": 135,
+    "spd": 115
+   },
+   "getForm": "参与“逃离海沟”活动获得"
+  },
+  {
+   "id": 3391,
+   "name": "蓝漪水灵·醇梦",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 76,
+    "def": 132,
+    "ma": 146,
+    "md": 134,
+    "spd": 125
+   },
+   "getForm": "参与联动活动获得"
+  },
+  {
+   "id": 3392,
+   "name": "玄光锦瑶·昭愿",
+   "features": [
+    18,
+    11
+   ],
+   "stats": {
+    "hp": 150,
+    "atk": 60,
+    "def": 144,
+    "ma": 151,
+    "md": 139,
+    "spd": 123
+   },
+   "getForm": "参与联动活动获得"
+  },
+  {
+   "id": 3400,
+   "name": "大鼻子叮咚",
+   "features": [
+    17,
+    11
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 150,
+    "def": 145,
+    "ma": 50,
+    "md": 130,
+    "spd": 90
+   },
+   "getForm": "参与“第41届天梯赛高级及以上段位奖励”活动获得"
+  },
+  {
+   "id": 3402,
+   "name": "圣萌王者·金冕",
+   "features": [
+    11
+   ],
+   "stats": {
+    "hp": 159,
+    "atk": 65,
+    "def": 137,
+    "ma": 151,
+    "md": 142,
+    "spd": 120
+   },
+   "getForm": "参与联动活动获得"
+  },
+  {
+   "id": 3403,
+   "name": "倒牛奶柴可",
+   "features": [
+    11
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 150,
+    "def": 129,
+    "ma": 50,
+    "md": 136,
+    "spd": 104
+   },
+   "getForm": "参与“名画柴可召唤”活动获得"
+  },
+  {
+   "id": 3406,
+   "name": "迪斯佩尔",
+   "features": [
+    16
+   ],
+   "stats": {
+    "hp": 175,
+    "atk": 142,
+    "def": 132,
+    "ma": 128,
+    "md": 115,
+    "spd": 111
+   },
+   "getForm": "参与“迪斯佩尔的祝福”活动获得"
+  },
+  {
+   "id": 3407,
+   "name": "厄影潘多拉",
+   "features": [
+    11,
+    16
+   ],
+   "stats": {
+    "hp": 165,
+    "atk": 60,
+    "def": 138,
+    "ma": 155,
+    "md": 135,
+    "spd": 144
+   },
+   "getForm": "参与“破茧重生”活动获得"
+  },
+  {
+   "id": 3409,
+   "name": "艾克斯菲特",
+   "features": [
+    4
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 145,
+    "def": 133,
+    "ma": 140,
+    "md": 135,
+    "spd": 115
+   },
+   "getForm": "参与“数据迭代”活动获得"
+  },
+  {
+   "id": 3410,
+   "name": "眠境艾拉",
+   "features": [
+    18,
+    17
+   ],
+   "stats": {
+    "hp": 162,
+    "atk": 155,
+    "def": 131,
+    "ma": 60,
+    "md": 129,
+    "spd": 126
+   },
+   "getForm": "参与“异响童话回馈季”活动获得"
+  },
+  {
+   "id": 3420,
+   "name": "烁戟锡拉",
+   "features": [
+    3
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 80,
+    "def": 132,
+    "ma": 151,
+    "md": 132,
+    "spd": 128
+   },
+   "getForm": "参与“第27届系别排位赛魔导士段位奖励”活动获得"
+  },
+  {
+   "id": 3422,
+   "name": "伊里斯",
+   "features": [
+    18,
+    10
+   ],
+   "stats": {
+    "hp": 167,
+    "atk": 60,
+    "def": 135,
+    "ma": 155,
+    "md": 135,
+    "spd": 128
+   },
+   "getForm": "参与“四方游历”活动获得"
+  },
+  {
+   "id": 3423,
+   "name": "伊莉斯",
+   "features": [
+    18,
+    10
+   ],
+   "stats": {
+    "hp": 167,
+    "atk": 60,
+    "def": 135,
+    "ma": 155,
+    "md": 135,
+    "spd": 128
+   },
+   "getForm": "参与“四方游历”活动获得"
+  },
+  {
+   "id": 3425,
+   "name": "萝森米尔",
+   "features": [
+    5,
+    1
+   ],
+   "stats": {
+    "hp": 168,
+    "atk": 141,
+    "def": 132,
+    "ma": 114,
+    "md": 123,
+    "spd": 124
+   },
+   "getForm": "参与“童话编码坊”活动获得"
+  },
+  {
+   "id": 3431,
+   "name": "帽兜小玉",
+   "features": [
+    6
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 50,
+    "def": 130,
+    "ma": 145,
+    "md": 130,
+    "spd": 130
+   },
+   "getForm": "参与联动活动获得"
+  },
+  {
+   "id": 3432,
+   "name": "姝绒",
+   "features": [
+    1
+   ],
+   "stats": {
+    "hp": 155,
+    "atk": 50,
+    "def": 132,
+    "ma": 150,
+    "md": 130,
+    "spd": 128
+   },
+   "getForm": "第四十二届天梯赛高级及以上段位奖励"
+  },
+  {
+   "id": 3447,
+   "name": "碎镜冰龙王",
+   "features": [
+    6
+   ],
+   "stats": {
+    "hp": 166,
+    "atk": 60,
+    "def": 142,
+    "ma": 150,
+    "md": 142,
+    "spd": 126
+   },
+   "getForm": "参与“旧忆新生”活动获得"
+  },
+  {
+   "id": 3448,
+   "name": "审判者霜刺",
+   "features": [
+    18
+   ],
+   "stats": {
+    "hp": 160,
+    "atk": 155,
+    "def": 133,
+    "ma": 50,
+    "md": 133,
+    "spd": 120
+   },
+   "getForm": "第四十三届天梯赛高级及以上段位奖励"
+  }
+ ],
+ "talents": [
+  {
+   "id": 2,
+   "name": "勇猛"
+  },
+  {
+   "id": 4,
+   "name": "迅捷"
+  },
+  {
+   "id": 5,
+   "name": "烈焰"
+  },
+  {
+   "id": 6,
+   "name": "激流"
+  },
+  {
+   "id": 9,
+   "name": "嗜血屠戮"
+  },
+  {
+   "id": 11,
+   "name": "野性血脉"
+  },
+  {
+   "id": 12,
+   "name": "寒冰护甲"
+  },
+  {
+   "id": 14,
+   "name": "镇岳蔽身"
+  },
+  {
+   "id": 15,
+   "name": "日月之眼"
+  },
+  {
+   "id": 16,
+   "name": "革凡成圣"
+  },
+  {
+   "id": 17,
+   "name": "清露晨流"
+  },
+  {
+   "id": 18,
+   "name": "引火乘风"
+  },
+  {
+   "id": 19,
+   "name": "龟灵重铠"
+  },
+  {
+   "id": 21,
+   "name": "毛发尽失"
+  },
+  {
+   "id": 22,
+   "name": "原焰"
+  },
+  {
+   "id": 23,
+   "name": "力释惊天"
+  },
+  {
+   "id": 24,
+   "name": "噬元械龙"
+  },
+  {
+   "id": 25,
+   "name": "光明之源"
+  },
+  {
+   "id": 26,
+   "name": "暗黑之源"
+  },
+  {
+   "id": 27,
+   "name": "镜影涅槃"
+  },
+  {
+   "id": 28,
+   "name": "名留青史"
+  },
+  {
+   "id": 29,
+   "name": "精灵竖琴"
+  },
+  {
+   "id": 30,
+   "name": "陨石亲和"
+  },
+  {
+   "id": 31,
+   "name": "充能机甲"
+  },
+  {
+   "id": 32,
+   "name": "自然元素"
+  },
+  {
+   "id": 33,
+   "name": "墟"
+  },
+  {
+   "id": 34,
+   "name": "王权不落"
+  },
+  {
+   "id": 35,
+   "name": "护国魔戟"
+  },
+  {
+   "id": 36,
+   "name": "灵珏御光"
+  },
+  {
+   "id": 37,
+   "name": "龟灵玄印"
+  },
+  {
+   "id": 40,
+   "name": "雀羽朱印"
+  },
+  {
+   "id": 44,
+   "name": "圣裁龙魂"
+  },
+  {
+   "id": 45,
+   "name": "戮影猎手"
+  },
+  {
+   "id": 46,
+   "name": "碧水惊秋"
+  },
+  {
+   "id": 47,
+   "name": "雷鸣千古"
+  },
+  {
+   "id": 48,
+   "name": "凌虚含烟"
+  },
+  {
+   "id": 49,
+   "name": "勇气"
+  },
+  {
+   "id": 50,
+   "name": "友情"
+  },
+  {
+   "id": 51,
+   "name": "衡平法则"
+  },
+  {
+   "id": 52,
+   "name": "坚硬皮肤"
+  },
+  {
+   "id": 53,
+   "name": "幸运眷顾"
+  },
+  {
+   "id": 55,
+   "name": "强化模仿"
+  },
+  {
+   "id": 56,
+   "name": "武力"
+  },
+  {
+   "id": 57,
+   "name": "猎手"
+  },
+  {
+   "id": 58,
+   "name": "守壁术"
+  },
+  {
+   "id": 59,
+   "name": "属性方程"
+  },
+  {
+   "id": 60,
+   "name": "冰霜"
+  },
+  {
+   "id": 61,
+   "name": "水无常形"
+  },
+  {
+   "id": 62,
+   "name": "春风化雨"
+  },
+  {
+   "id": 63,
+   "name": "聚水成涛"
+  },
+  {
+   "id": 64,
+   "name": "合成药剂"
+  },
+  {
+   "id": 66,
+   "name": "嗜血"
+  },
+  {
+   "id": 68,
+   "name": "异常基因"
+  },
+  {
+   "id": 70,
+   "name": "狡黠"
+  },
+  {
+   "id": 71,
+   "name": "保护色"
+  },
+  {
+   "id": 72,
+   "name": "超频"
+  },
+  {
+   "id": 74,
+   "name": "淬毒"
+  },
+  {
+   "id": 75,
+   "name": "诡诈"
+  },
+  {
+   "id": 76,
+   "name": "鏖斗"
+  },
+  {
+   "id": 78,
+   "name": "彻甲"
+  },
+  {
+   "id": 79,
+   "name": "寸劲"
+  },
+  {
+   "id": 81,
+   "name": "引离战术"
+  },
+  {
+   "id": 84,
+   "name": "清醒梦"
+  },
+  {
+   "id": 87,
+   "name": "炎脉链"
+  },
+  {
+   "id": 88,
+   "name": "毒绞"
+  },
+  {
+   "id": 91,
+   "name": "盈亏流转"
+  },
+  {
+   "id": 92,
+   "name": "神霄苍雷"
+  },
+  {
+   "id": 94,
+   "name": "反刍"
+  },
+  {
+   "id": 95,
+   "name": "羽换宫移"
+  },
+  {
+   "id": 96,
+   "name": "憩倚苍筠"
+  },
+  {
+   "id": 97,
+   "name": "擂鼓鸣笳"
+  },
+  {
+   "id": 98,
+   "name": "鹤鸣九皋"
+  },
+  {
+   "id": 99,
+   "name": "生息"
+  },
+  {
+   "id": 100,
+   "name": "采撷"
+  },
+  {
+   "id": 101,
+   "name": "链灵引"
+  },
+  {
+   "id": 102,
+   "name": "共舞"
+  },
+  {
+   "id": 104,
+   "name": "游灵"
+  },
+  {
+   "id": 105,
+   "name": "磁能激发"
+  },
+  {
+   "id": 107,
+   "name": "时光回溯"
+  },
+  {
+   "id": 108,
+   "name": "诸武空相"
+  },
+  {
+   "id": 109,
+   "name": "流光转瞬"
+  },
+  {
+   "id": 110,
+   "name": "暗影回溯"
+  },
+  {
+   "id": 112,
+   "name": "神机"
+  },
+  {
+   "id": 113,
+   "name": "灵曜"
+  },
+  {
+   "id": 114,
+   "name": "着色"
+  },
+  {
+   "id": 115,
+   "name": "双重奏"
+  },
+  {
+   "id": 117,
+   "name": "魂链"
+  },
+  {
+   "id": 118,
+   "name": "咏叹调"
+  },
+  {
+   "id": 119,
+   "name": "宣叙调"
+  },
+  {
+   "id": 120,
+   "name": "避匿"
+  },
+  {
+   "id": 121,
+   "name": "鬻财"
+  },
+  {
+   "id": 122,
+   "name": "阴阳制化"
+  },
+  {
+   "id": 123,
+   "name": "灵芽"
+  },
+  {
+   "id": 125,
+   "name": "守誓者"
+  },
+  {
+   "id": 126,
+   "name": "屏障"
+  },
+  {
+   "id": 127,
+   "name": "厄影改造"
+  },
+  {
+   "id": 128,
+   "name": "数据演算"
+  },
+  {
+   "id": 129,
+   "name": "耀光"
+  },
+  {
+   "id": 131,
+   "name": "拍照大师"
+  },
+  {
+   "id": 132,
+   "name": "折射"
+  },
+  {
+   "id": 133,
+   "name": "童话书页"
+  },
+  {
+   "id": 134,
+   "name": "溺海秘法"
+  },
+  {
+   "id": 136,
+   "name": "审判剑气"
+  }
+ ]
+}

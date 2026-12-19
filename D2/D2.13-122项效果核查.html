@@ -1,0 +1,139 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>D2.13 · 效果名词核查</title>
+<style>
+body{font:15px/1.65 'Microsoft YaHei',sans-serif;background:#f4f6f9;color:#172939;margin:0}main{max-width:1440px;padding:22px 3vw;margin:auto}h1{font-size:26px;margin:0}p{color:#526375;margin:8px 0}a{color:#036e77}nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #c8d4dc;border-radius:7px;padding:6px 12px}button{cursor:pointer}button[aria-pressed=true]{color:white;background:#195664}input{flex:1;min-width:180px}section{overflow:auto;height:65vh;background:white;border:1px solid #d5dfe6;border-radius:10px}table{width:100%;border-collapse:collapse;min-width:1010px}th{background:#203b50;color:white;position:sticky;top:0}td,th{text-align:left;padding:10px;border-bottom:1px solid #dfe6ec}td:nth-child(-n+5){white-space:nowrap}td:nth-child(6){width:15%}td:nth-child(7){font:13px/1.5 Consolas,monospace;width:14%;color:#526375;overflow-wrap:anywhere}td:last-child{width:36%}tr:hover{background:#f2f7fb}b{border-radius:5px;padding:4px 8px;background:#e6f3ef;color:#156350}.冲突,.缺失{color:#a02b24;background:#ffebe6}.部分{color:#83591a;background:#fff2d5}.术语{background:#e8eaf7;color:#4e547b}summary{cursor:pointer;font-weight:bold}details{margin:10px 0}small{color:#51677a}@media print{section{height:auto;overflow:visible}nav{display:none}tr{break-inside:avoid}th{color:black;position:static}table{min-width:0;font-size:10px}}
+</style><main>
+<h1>D2.13 · 122 个效果名词核查</h1>
+<p>2026-12-13　静态核查 · 未进行实战　<a href="https://17roco.gamebbs.qq.com/forum.php?mod=viewthread&tid=157476">官方论坛原帖</a>　<a href="D2.13-122项效果核查.md">完整审阅稿</a></p>
+<small>按小程序截图排序。覆盖表示核心机制存在，部分包含仅专属可用或触发条件不足。旁证表示论坛仅提供相关例子。代码位置相对于 D2 目录。</small>
+<details><summary>七项冲突的复核条件与判断边界</summary><p><strong>010 锁定强化 · 3 楼</strong>　对一方锁强后，让其场下成员接受群体强化；同优先级先锁 6 回合再锁 1 回合。 全队受锁，短锁覆盖长锁。 操作只向当前个体的 locks 或 holy_locks 列表加键，duration 没进入计时。旧目标可能一直锁住，替补却不受锁。</p><p><strong>029 必定克制 · 5 楼</strong>　御械女帝记录属性数 ≥4、火力 ≥4，在星云下以能源倾泻打普通属性体系的目标。 本招仍克制。失去属性也不能抹去本招强克，但双方禁止克制另算。 强克先写 +1，星云再取反为 −1，得到 0.5 倍；另设 neutral 会直接得到 1 倍。应为 2 倍。只针对原帖点名的特例修正。</p><p><strong>030 必定抵抗 · 5 楼</strong>　普通系攻击普通系，受方开启 resist。 若该开关代表必定抵抗，中性应改成抵抗。 实现只处理正分，0 分仍为 1 倍。如原意仅是把克制改成抵抗，应保留原开关，另增必抵抗。</p><p><strong>075 禁疗 · 8 楼</strong>　恶魔宠有禁疗，触发血月主动后回复。 按原帖的技能来源限制，独立场地回复应另行判定。 场地和技能共用 blocked，80 点回复会被归零。需确认场地来源是否有单独例外。</p><p><strong>076 毒奶 · 8 楼</strong>　同一血月例子改成回复反转，当前精力足够。 若遵守上述来源限制，场地不应按技能反转。 当前会直接扣 80，连是否阵亡都可能改变。该问题与 075 共用一处来源判定。</p><p><strong>077 倒置伤害 · 8 楼</strong>　没有盾和其他减免，非虫宠触发迷宫 80 点环境固伤，启用 convert 且有足够回复空间。 对手造成的伤害才进入这个效果。 take 已知道 enemy，却未用它限制 convert，环境伤害也能变成回复。另需核对同段替死与转疗的优先级。</p><p><strong>088 诱导 · 10 楼</strong>　目标刚扣完最后 1 PP，随后中诱导，又在下次选招前回复该槽 PP。 按施加时检查，空槽不应成功登记。 induce 只查技能是否可诱导，legal 到下次选招才查 PP。若期间回了 PP，原本无效的诱导可能重新限制行动。</p></details>
+<nav id="filters"><button data-status="全部" aria-pressed="true">全部 122</button><button data-status="冲突" aria-pressed="false">冲突 7</button><button data-status="缺失" aria-pressed="false">缺失 12</button><button data-status="部分" aria-pressed="false">部分 59</button><button data-status="覆盖" aria-pressed="false">覆盖 42</button><button data-status="术语" aria-pressed="false">术语 2</button><select aria-label="分类"><option value="">全部分类</option><option>异常与防控</option><option>强化</option><option>天气与环境</option><option>属性关系</option><option>行动顺序</option><option>命中</option><option>暴击</option><option>伤害</option><option>精力回复</option><option>PP</option><option>特殊效果</option><option>血脉触发</option><option>血脉能力</option></select><input type="search" placeholder="词条、楼层、源文件或说明" aria-label="搜索"><output>122 / 122</output></nav>
+<section><table><thead><tr><th>序号</th><th>分类</th><th>小程序词条</th><th>原帖</th><th>结论</th><th>核对要点</th><th>代码位置</th><th>判定依据与缺口</th></tr></thead><tbody><tr><td>1</td><td>异常与防控</td><td>施加异常</td><td>2F</td><td><b class="覆盖">覆盖</b></td><td>给目标添加状态</td><td>phases.py:210、audit.py:159</td><td>先核免疫，再替换同组、异组并存。重复同名刷新策略仍需逐招指定。</td></tr>
+<tr><td>2</td><td>异常与防控</td><td>净化异常</td><td>2F</td><td><b class="覆盖">覆盖</b></td><td>移除已有状态</td><td>operations.py:80、ladder.py:121</td><td>支持指定状态或全清。保留沉睡有单独开关。</td></tr>
+<tr><td>3</td><td>异常与防控</td><td>免疫异常</td><td>2F</td><td><b class="部分">部分</b></td><td>防止新增异常</td><td>phases.py:197、operations.py:168</td><td>个体、同编号及临时免疫已接入。指定编号自带免疫和跨场保留例外未逐只收齐。</td></tr>
+<tr><td>4</td><td>强化</td><td>强化</td><td>3F</td><td><b class="部分">部分</b></td><td>增加等级</td><td>audit.py:68、operations.py:88</td><td>常规上限 +6。通用操作不能指定某招只到 +3，也不能直接给全队加级。</td></tr>
+<tr><td>5</td><td>强化</td><td>弱化</td><td>3F</td><td><b class="覆盖">覆盖</b></td><td>降低等级</td><td>audit.py:68</td><td>负增量下限 −6，检查锁强和负面免疫。</td></tr>
+<tr><td>6</td><td>强化</td><td>净化负面</td><td>3F</td><td><b class="部分">部分</b></td><td>只清负级</td><td>audit.py:135、ladder.py:121</td><td>内核有负级筛选，配置的重置只按项，无正负筛选。不能用清全部等级替代。</td></tr>
+<tr><td>7</td><td>强化</td><td>免疫负面</td><td>3F</td><td><b class="部分">部分</b></td><td>禁止降级</td><td>audit.py:68、ladder.py:196</td><td>有阻止降级判定和个别血脉，缺独立配置的通用限时负免。</td></tr>
+<tr><td>8</td><td>强化</td><td>重置强化</td><td>3F</td><td><b class="覆盖">覆盖</b></td><td>指定等级归零</td><td>audit.py:68、operations.py:88</td><td>单项回零、强制清除、暴击例外已分开。</td></tr>
+<tr><td>9</td><td>强化</td><td>倒置强化</td><td>3F</td><td><b class="覆盖">覆盖</b></td><td>已有等级变号</td><td>audit.py:68</td><td>正负互换，另有强制及穿锁例外。与后续变化反转分开。</td></tr>
+<tr><td>10</td><td>强化</td><td>锁定强化</td><td>3F</td><td><b class="冲突">冲突</b></td><td>锁方全队，区分优先级</td><td>operations.py:93、audit.py:68、lifecycle.py:206</td><td>只写当前个体列表，未存时长或施加来源。同级新锁不能替换旧锁的剩余期，换下还会留下个体锁。</td></tr>
+<tr><td>11</td><td>强化</td><td>强化反转</td><td>3F</td><td><b class="部分">部分</b></td><td>改变后续变化方向</td><td>audit.py:52</td><td>已有加减反号。不能限定只反转正向变化，重置及倒置另走分支。</td></tr>
+<tr><td>12</td><td>强化</td><td>强化增效</td><td>3F</td><td><b class="部分">部分</b></td><td>放大变化量</td><td>audit.py:52</td><td>按项目修改正负两向幅度，不能分别配置正向及负向效率。</td></tr>
+<tr><td>13</td><td>强化</td><td>强化减效</td><td>3F</td><td><b class="部分">部分</b></td><td>缩小变化量</td><td>audit.py:52</td><td>例如提升 2 级减半能得到 1，但仅削弱正向强化时，降级也会被减半。</td></tr>
+<tr><td>14</td><td>强化</td><td>隐藏强化</td><td>3F</td><td><b class="部分">部分</b></td><td>临时按虚拟等级计算</td><td>audit.py:48、ladder.py:413</td><td>可指定攻防固定级，缺读取另一能力等级或按原值增级。场下最高物攻公式直接读真实等级。</td></tr>
+<tr><td>15</td><td>强化</td><td>无视强化</td><td>3F</td><td><b class="覆盖">覆盖</b></td><td>伤害计算视作零级</td><td>audit.py:48、ladder.py:413</td><td>可指定攻防虚拟 0 级。3849 在条件满足时只忽略正防御。</td></tr>
+<tr><td>16</td><td>天气与环境</td><td>召唤天气</td><td>4F</td><td><b class="覆盖">覆盖</b></td><td>放置天气</td><td>effects.py:20、rules28.py:49</td><td>校验类型、锁定、双侧能否接收及过期窗口。</td></tr>
+<tr><td>17</td><td>天气与环境</td><td>召唤环境</td><td>4F</td><td><b class="覆盖">覆盖</b></td><td>放置环境</td><td>effects.py:28、ladder.py:349</td><td>支持同类替换及改向单侧召唤。环境不能直接覆盖天气。</td></tr>
+<tr><td>18</td><td>天气与环境</td><td>清除天气</td><td>4F</td><td><b class="部分">部分</b></td><td>移除天气</td><td>effects.py:34、operations.py:177</td><td>公共天气条件加清场可实现。单侧天气与异类并存时缺按类别精确移除。</td></tr>
+<tr><td>19</td><td>天气与环境</td><td>清除环境</td><td>4F</td><td><b class="部分">部分</b></td><td>移除环境</td><td>effects.py:34、conditions.py:50</td><td>公共环境可条件清场。异侧环境不能独立按类别筛选后保留另一类。</td></tr>
+<tr><td>20</td><td>天气与环境</td><td>屏蔽天气</td><td>4F</td><td><b class="覆盖">覆盖</b></td><td>锁定空场</td><td>effects.py:20、rules28.py:38</td><td>论坛合并说明天气环境锁。现有锁定阻止两类，单独只禁天气的语义无独立依据。</td></tr>
+<tr><td>21</td><td>天气与环境</td><td>屏蔽环境</td><td>4F</td><td><b class="覆盖">覆盖</b></td><td>锁定空场</td><td>effects.py:20、rules28.py:38</td><td>与上一项共享机制。若只禁环境且可召天气，需另补依据。</td></tr>
+<tr><td>22</td><td>天气与环境</td><td>延长场效</td><td>4F</td><td><b class="部分">部分</b></td><td>增加现有剩余时长</td><td>ladder.py:831、operations.py:177</td><td>龙王有龙阵续期专例，通用场地只设绝对值，不能原地加 N。</td></tr>
+<tr><td>23</td><td>天气与环境</td><td>缩短场效</td><td>4F</td><td><b class="缺失">缺失</b></td><td>扣现有剩余时长</td><td>effects.py:49、rules28.py:55</td><td>只有自然递减、清除及重新召唤，没有对剩余回合减 N 的操作。</td></tr>
+<tr><td>24</td><td>天气与环境</td><td>召唤延长</td><td>4F</td><td><b class="缺失">缺失</b></td><td>增大新场地初值</td><td>rules28.py:49、ladder.py:349</td><td>没有施放者或对方改变本次召唤初值的修正层。</td></tr>
+<tr><td>25</td><td>天气与环境</td><td>召唤缩短</td><td>4F</td><td><b class="缺失">缺失</b></td><td>缩短新场地初值</td><td>rules28.py:38、rules28.py:49</td><td>时长必须正数，缺召唤减至零触发清场的分支。</td></tr>
+<tr><td>26</td><td>天气与环境</td><td>结算延长</td><td>4F</td><td><b class="缺失">缺失</b></td><td>自然结算后额外增加</td><td>phases.py:63、effects.py:18</td><td>没有回合末调整入口，不能表达剩 5 自减后再加 2 得 6。</td></tr>
+<tr><td>27</td><td>天气与环境</td><td>结算缩短</td><td>4F</td><td><b class="缺失">缺失</b></td><td>自然结算后额外减少</td><td>phases.py:63、effects.py:18</td><td>每轮只减 1，不能指定环境额外减 2。</td></tr>
+<tr><td>28</td><td>属性关系</td><td>失去属性</td><td>5F</td><td><b class="部分">部分</b></td><td>计算相克时按中性</td><td>rules28.py:23、ladder.py:413</td><td>neutral 只读受方，缺攻击端及限时双向作用。与女帝强制克制冲突见下一项。</td></tr>
+<tr><td>29</td><td>属性关系</td><td>必定克制</td><td>5F</td><td><b class="冲突">冲突</b></td><td>指定结算强制克制</td><td>ladder.py:689、ladder.py:413、rules28.py:23</td><td>能源倾泻达到条件后仍先赋正分再反转，最后还能被 neutral 归一。论坛明确该招能穿星云与失去属性。</td></tr>
+<tr><td>30</td><td>属性关系</td><td>必定抵抗</td><td>5F</td><td><b class="冲突">冲突</b></td><td>固定抵抗</td><td>rules28.py:23</td><td>resist 只改正分。原本中性的攻击仍为 1 倍；若此开关用作必抵抗就不符合定义。</td></tr>
+<tr><td>31</td><td>属性关系</td><td>消除克制</td><td>5F</td><td><b class="部分">部分</b></td><td>克制改中性</td><td>ladder.py:413</td><td>只有受方血量较低时取消，缺独立时限、指定攻击方及双方禁止克制。</td></tr>
+<tr><td>32</td><td>属性关系</td><td>消除抵抗</td><td>5F</td><td><b class="部分">部分</b></td><td>抵抗改中性</td><td>ladder.py:413</td><td>只实现攻方精力较高的条件，缺印记、次数等其他来源。</td></tr>
+<tr><td>33</td><td>属性关系</td><td>属性反转</td><td>5F</td><td><b class="覆盖">覆盖</b></td><td>相克方向互换</td><td>rules28.py:23</td><td>普通相克按分数取负，含双重。强制克制例外见第 29 项，神系边界另核。</td></tr>
+<tr><td>34</td><td>属性关系</td><td>修改属性</td><td>5F</td><td><b class="缺失">缺失</b></td><td>只替换相克计算用系别</td><td>ladder.py:413、configuration.py:18</td><td>不能仅在相克查询时改用另一技能系别或受方属性。改面板会连带影响其他机制。</td></tr>
+<tr><td>35</td><td>行动顺序</td><td>提升先手</td><td>6F</td><td><b class="部分">部分</b></td><td>提高行动优先度</td><td>ladder.py:234</td><td>有宠物专属加成、迷雾，缺指定下次威力招消耗的通用加值。</td></tr>
+<tr><td>36</td><td>行动顺序</td><td>降低先手</td><td>6F</td><td><b class="部分">部分</b></td><td>降低行动优先度</td><td>ladder.py:234、audit.py:197</td><td>有束缚折半，缺通用减值和持续条件。</td></tr>
+<tr><td>37</td><td>行动顺序</td><td>提升速度</td><td>6F</td><td><b class="缺失">缺失</b></td><td>直接增加速度值</td><td>game.py:150、mechanics.py:16</td><td>只有面板与速度等级等路径，不能在战斗中持续五回合直接加 100。</td></tr>
+<tr><td>38</td><td>行动顺序</td><td>降低速度</td><td>6F</td><td><b class="部分">部分</b></td><td>直接降低速度值</td><td>game.py:150、arena.py:160</td><td>铁壁、沃土已修正速度。缺独立限时速度值下降。</td></tr>
+<tr><td>39</td><td>行动顺序</td><td>必定先手</td><td>6F</td><td><b class="部分">部分</b></td><td>强制排前</td><td>mechanics.py:42、game.py:154</td><td>force_order 可预置，缺指定两招先手差条件及动态登记。</td></tr>
+<tr><td>40</td><td>行动顺序</td><td>必定后手</td><td>6F</td><td><b class="部分">部分</b></td><td>强制排后</td><td>mechanics.py:42、game.py:154</td><td>可预置负强制，缺仅双方同先手时生效的通用条件。</td></tr>
+<tr><td>41</td><td>行动顺序</td><td>顺序反转</td><td>6F</td><td><b class="覆盖">覆盖</b></td><td>交换原行动次序</td><td>mechanics.py:42、replay.py:32</td><td>梦境反转含同速抽样，强制顺序同时存在的边界需个案依据。</td></tr>
+<tr><td>42</td><td>命中</td><td>必闪</td><td>6F</td><td><b class="覆盖">覆盖</b></td><td>闪避普通对敌招</td><td>effects.py:109、operations.py:116</td><td>必中先裁定；普通必闪、属性闪避、后手闪避分开。</td></tr>
+<tr><td>43</td><td>命中</td><td>致盲</td><td>6F</td><td><b class="覆盖">覆盖</b></td><td>按技能格和结算次数失手</td><td>effects.py:109、phases.py:231、ladder.py:470</td><td>仅对敌，隐式带出也耗次数，普通致盲留存。可选压过条件必中开关不属于默认规则。</td></tr>
+<tr><td>44</td><td>命中</td><td>必中</td><td>6F</td><td><b class="覆盖">覆盖</b></td><td>保证命中判定</td><td>ladder.py:470、effects.py:109</td><td>固有、条件、连击和独立部分分开；命中后仍走效果免疫。</td></tr>
+<tr><td>45</td><td>暴击</td><td>免疫暴击</td><td>6F</td><td><b class="覆盖">覆盖</b></td><td>仅阻止概率暴击</td><td>rules28.py:91、ladder.py:443</td><td>检查受方概率免暴，强制暴击仍优先。与装备抗暴分开。</td></tr>
+<tr><td>46</td><td>暴击</td><td>必暴</td><td>6F</td><td><b class="覆盖">覆盖</b></td><td>强制暴击</td><td>rules28.py:91、ladder.py:443</td><td>逐技能、个体和限时修正均可触发。固定伤害不参与。</td></tr>
+<tr><td>47</td><td>暴击</td><td>暴伤提升</td><td>6F</td><td><b class="部分">部分</b></td><td>提高暴击伤害倍率</td><td>ladder.py:443、configuration.py:122</td><td>全局及个体静态增量可用，缺击败后动态永久提升的通用操作。</td></tr>
+<tr><td>48</td><td>暴击</td><td>暴伤降低</td><td>6F</td><td><b class="部分">部分</b></td><td>降低暴击伤害倍率</td><td>ladder.py:443、configuration.py:123</td><td>可降到 100% 以下，缺速度及强化驱动的全场动态削减。</td></tr>
+<tr><td>49</td><td>伤害</td><td>增伤</td><td>7F</td><td><b class="部分">部分</b></td><td>提高出伤</td><td>rules28.py:143、ladder.py:413</td><td>有出伤比例和招式倍率；缺各来源独立计时、群体互斥和覆盖规则。</td></tr>
+<tr><td>50</td><td>伤害</td><td>减伤</td><td>7F</td><td><b class="部分">部分</b></td><td>降低承伤</td><td>rules28.py:143、audit.py:217</td><td>有分量与合计减伤；缺通用多来源叠乘及群体减伤优先级。</td></tr>
+<tr><td>51</td><td>伤害</td><td>段减</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>每段减固定量</td><td>audit.py:217、segments.py:18</td><td>分量单独格挡，合并段只扣一次通用格挡，伪多段不重复扣。</td></tr>
+<tr><td>52</td><td>伤害</td><td>免伤</td><td>7F</td><td><b class="部分">部分</b></td><td>指定伤害免除</td><td>segments.py:18、operations.py:69</td><td>通用免伤整段返回；只免某一类多依赖初始参数或专属处理。</td></tr>
+<tr><td>53</td><td>伤害</td><td>限伤</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>限制每段上限</td><td>segments.py:82、rules28.py:115</td><td>盾后取最低上限，超额消耗次数，显示拆段不重复限伤。相等是否触发不在原帖定义中。</td></tr>
+<tr><td>54</td><td>伤害</td><td>锁血</td><td>7F</td><td><b class="部分">部分</b></td><td>精力不低于指定值</td><td>audit.py:109、rules28.py:115</td><td>支持多种保 1 方式，通用配置不能指定保留 50 点等任意下限。</td></tr>
+<tr><td>55</td><td>伤害</td><td>护盾</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>可叠加或刷新，先吸收</td><td>audit.py:132、audit.py:217</td><td>两种发盾方式与穿盾已接入，显式清盾有专属路径。</td></tr>
+<tr><td>56</td><td>伤害</td><td>复活甲</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>致命段保命并恢复</td><td>segments.py:85、rules28.py:152</td><td>可用锁血、整段屏蔽及待恢复实现。区别于场下复活。</td></tr>
+<tr><td>57</td><td>伤害</td><td>易伤</td><td>7F</td><td><b class="部分">部分</b></td><td>放大受到的伤害</td><td>audit.py:217、configuration.py:123</td><td>可用受方百分比模拟，缺独立附加、同源刷新及与减伤分开叠算。</td></tr>
+<tr><td>58</td><td>伤害</td><td>虚弱</td><td>7F</td><td><b class="部分">部分</b></td><td>按伤害类型覆盖降伤</td><td>ladder.py:679、rules28.py:143</td><td>有女帝削弱专例和整体出伤比例，无法分别覆盖威力虚弱与固伤虚弱。</td></tr>
+<tr><td>59</td><td>伤害</td><td>计算增攻</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>公式中放大攻击端</td><td>conditions.py:95、ladder.py:413</td><td>attack_pct 可高于 100，独立于实际面板与等级。</td></tr>
+<tr><td>60</td><td>伤害</td><td>计算减攻</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>公式中缩小攻击端</td><td>conditions.py:95、configuration.py:18</td><td>attack_pct 可低于 100，最低 1%，不改变真实攻击值。</td></tr>
+<tr><td>61</td><td>伤害</td><td>计算增防</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>公式中放大防御端</td><td>conditions.py:95、ladder.py:413</td><td>defense_pct 作用于所选物防或魔防。</td></tr>
+<tr><td>62</td><td>伤害</td><td>计算减防</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>公式中缩小防御端</td><td>conditions.py:95、configuration.py:18</td><td>可用低于 100 的比例，独立于无视强化。</td></tr>
+<tr><td>63</td><td>伤害</td><td>威力提升</td><td>7F</td><td><b class="部分">部分</b></td><td>提高公式中的基础威力</td><td>ladder.py:591、operations.py:148</td><td>有 P 增加专例。配置威力增幅修改伤害倍率，不能等同于运算前增加 P。</td></tr>
+<tr><td>64</td><td>伤害</td><td>威力降低</td><td>7F</td><td><b class="部分">部分</b></td><td>降低公式中的基础威力</td><td>ladder.py:794、configuration.py:18</td><td>能改初始 P 或按专例置零，缺通用临时减 P 指令。降低出伤比例不能代替。</td></tr>
+<tr><td>65</td><td>伤害</td><td>伤害转换</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>切换攻防项或转公式固伤</td><td>ladder.py:413、configuration.py:18</td><td>magic 控制物魔攻防，fixed_formula 改走固伤。附加倍率、波动范围为本系统约定。</td></tr>
+<tr><td>66</td><td>伤害</td><td>威力伤害</td><td>7F</td><td><b class="覆盖">覆盖</b></td><td>按威力和攻防计算</td><td>mechanics.py:20、ladder.py:413</td><td>物魔分别取攻防，计相克、波动、暴击。异常失血不进入此分支。</td></tr>
+<tr><td>67</td><td>伤害</td><td>固伤</td><td>7F</td><td><b class="部分">部分</b></td><td>按特定公式结算</td><td>conditions.py:79、segments.py:18</td><td>常量、比例、随机及公式固伤已接入；论坛另述的通用真实伤害缺少独立入口。</td></tr>
+<tr><td>68</td><td>精力回复</td><td>回血</td><td>8F</td><td><b class="覆盖">覆盖</b></td><td>使存活宠恢复精力</td><td>phases.py:160、audit.py:104</td><td>限定当前可恢复空间，区分普通和真实回血。</td></tr>
+<tr><td>69</td><td>精力回复</td><td>吸血</td><td>8F</td><td><b class="部分">部分</b></td><td>从伤害中取比例回复</td><td>operations.py:147、ladder.py:384</td><td>只取 cast.output 的威力分量。无从本次固伤实取百分比、抽队友精力再分给队友的通用路径。</td></tr>
+<tr><td>70</td><td>精力回复</td><td>抬血</td><td>8F</td><td><b class="部分">部分</b></td><td>回复存活场下成员</td><td>ladder.py:631、operations.py:146</td><td>墨菲斯等有专例；通用回复落在前排，缺场下选人及按施放者上限计算。</td></tr>
+<tr><td>71</td><td>精力回复</td><td>复活</td><td>8F</td><td><b class="部分">部分</b></td><td>让阵亡替补恢复出战</td><td>lifecycle.py:104、operations.py:136</td><td>可选编号、左侧优先及固定量，缺依自爆前血量计算和指定槽选择。</td></tr>
+<tr><td>72</td><td>精力回复</td><td>跟随回血</td><td>8F</td><td><b class="缺失">缺失</b></td><td>对手回血时触发自身回复</td><td>phases.py:160、operations.py:7</td><td>无回复事件订阅，无法读对方本次净回复，并限制连锁互相触发。</td></tr>
+<tr><td>73</td><td>精力回复</td><td>增疗</td><td>8F</td><td><b class="部分">部分</b></td><td>增加技能回复</td><td>lifecycle.py:16、phases.py:160</td><td>比例加算、定额和乐园覆盖已接，作用来源过宽见第 75 项。</td></tr>
+<tr><td>74</td><td>精力回复</td><td>减疗</td><td>8F</td><td><b class="部分">部分</b></td><td>减少技能回复</td><td>lifecycle.py:16、phases.py:160</td><td>比例、定额、瘴气覆盖已接，未见专门免疫比例减疗的标志。来源边界同第 75 项。</td></tr>
+<tr><td>75</td><td>精力回复</td><td>禁疗</td><td>8F</td><td><b class="冲突">冲突</b></td><td>阻止技能回血</td><td>lifecycle.py:16、phases.py:264</td><td>场地来源同样走 blocked。按原帖对场上技能回血的限定，血月等场地回复会被多拦。若教材另有特例应分源。</td></tr>
+<tr><td>76</td><td>精力回复</td><td>毒奶</td><td>8F</td><td><b class="冲突">冲突</b></td><td>把原回复量变为失血</td><td>lifecycle.py:16、phases.py:264</td><td>忽略普通增减疗并直接扣血正确；场地回复也会倒置，超出原帖限定。锁血复活来源需逐招核。</td></tr>
+<tr><td>77</td><td>精力回复</td><td>倒置伤害</td><td>8F</td><td><b class="冲突">冲突</b></td><td>将对手伤害转成回复</td><td>rules28.py:115、audit.py:217</td><td>convert 未按敌我来源过滤，环境段也可能回血，且替死检查先于转疗。盾与限伤先后需另核。</td></tr>
+<tr><td>78</td><td>精力回复</td><td>压低血限</td><td>8F</td><td><b class="覆盖">覆盖</b></td><td>限制回复终点</td><td>lifecycle.py:16</td><td>普通回复有比例上限，已有血量较高时不倒扣，不改最大精力。</td></tr>
+<tr><td>79</td><td>PP</td><td>双损</td><td>9F</td><td><b class="覆盖">覆盖</b></td><td>自主选招多扣 1</td><td>phases.py:129、effects.py:96</td><td>选择阶段扣费，与免删独立，诱导免费。高优先同级冲突另待核。</td></tr>
+<tr><td>80</td><td>PP</td><td>回PP</td><td>9F</td><td><b class="覆盖">覆盖</b></td><td>增加技能可用次数</td><td>ladder.py:272、operations.py:160</td><td>封顶于各招上限，可按槽及成员组操作。保护例外另计。</td></tr>
+<tr><td>81</td><td>PP</td><td>删PP</td><td>9F</td><td><b class="覆盖">覆盖</b></td><td>减少剩余次数</td><td>ladder.py:272、operations.py:160</td><td>普通扣减最低为 0，支持排除、全槽和指定槽。</td></tr>
+<tr><td>82</td><td>PP</td><td>免删</td><td>9F</td><td><b class="部分">部分</b></td><td>抵挡一般 PP 改动</td><td>ladder.py:272、operations.py:115</td><td>保护槽和强制例外存在。普通回复也统一拦截，缺只免删除仍准许普通回复的分型；清空PP 单独绕过。</td></tr>
+<tr><td>83</td><td>特殊效果</td><td>印记</td><td>10F</td><td><b class="部分">部分</b></td><td>叠层、消耗和转换</td><td>lifecycle.py:155、operations.py:185</td><td>有归属与来源计时，缺按实际层数转另一印记、退场自动转换的统一事件。</td></tr>
+<tr><td>84</td><td>特殊效果</td><td>波及</td><td>10F</td><td><b class="覆盖">覆盖</b></td><td>伤及场下，默认不致死</td><td>lifecycle.py:111、operations.py:157</td><td>有减免、致死开关和独立定向伤害。指定相邻队友按比例付血需专属实现。</td></tr>
+<tr><td>85</td><td>特殊效果</td><td>斩杀</td><td>10F</td><td><b class="部分">部分</b></td><td>满足条件打特定高固伤</td><td>conditions.py:57、ladder.py:794</td><td>可按血量追加 9999，已有 999 专例；缺零 PP 技能数、异常集合等通用条件。</td></tr>
+<tr><td>86</td><td>特殊效果</td><td>自爆</td><td>10F</td><td><b class="部分">部分</b></td><td>以自身阵亡为代价</td><td>operations.py:151、segments.py:18</td><td>可向自己发固伤，不保证越过盾与锁血，缺确实阵亡才付给后续收益的判定。</td></tr>
+<tr><td>87</td><td>特殊效果</td><td>斩杀血线</td><td>10F</td><td><b class="部分">部分</b></td><td>血量阈值</td><td>conditions.py:74</td><td>只有 ≤ 和 ≥。严格低于 10% 与 ≤10% 的边界不同，整数阈值不能对任意 H 等价表达。</td></tr>
+<tr><td>88</td><td>特殊效果</td><td>诱导</td><td>10F</td><td><b class="冲突">冲突</b></td><td>仅可强制合法的重复招</td><td>phases.py:71、operations.py:103</td><td>登记只查可诱导性，未查选中槽扣费后是否为 0。合法动作会过滤，但当回合回 PP 后旧登记可重新生效。</td></tr>
+<tr><td>89</td><td>特殊效果</td><td>禁锢</td><td>10F</td><td><b class="覆盖">覆盖</b></td><td>后续禁止主动行动</td><td>lifecycle.py:198、lifecycle.py:245</td><td>按回合开始快照限制，施加方阵亡后存活侧至多留一回合，穿反弹。</td></tr>
+<tr><td>90</td><td>特殊效果</td><td>驱逐</td><td>10F</td><td><b class="部分">部分</b></td><td>迫使目标替换</td><td>lifecycle.py:187、lifecycle.py:245</td><td>一般在结尾随机换宠；缺立即换入及自身指定第六槽的独立时机。</td></tr>
+<tr><td>91</td><td>特殊效果</td><td>限制换宠</td><td>10F</td><td><b class="覆盖">覆盖</b></td><td>禁止主动换宠</td><td>game.py:105、lifecycle.py:219</td><td>可阻止主动换宠，阵亡限换随机补位，可穿透反弹。</td></tr>
+<tr><td>92</td><td>特殊效果</td><td>反甲</td><td>10F</td><td><b class="部分">部分</b></td><td>按来袭伤害反伤</td><td>ladder.py:384、operations.py:21</td><td>有泷景反伤及受击固伤，可读威力输出。缺按任意来袭段或混合实扣等额反击的通用参数。</td></tr>
+<tr><td>93</td><td>特殊效果</td><td>反弹</td><td>10F</td><td><b class="部分">部分</b></td><td>使对手的招式改向</td><td>ladder.py:285、operations.py:59</td><td>普通后手改向和禁锢、限换、免伤单项穿透已接。全场项仍展开两侧，应逐招核实改向范围。</td></tr>
+<tr><td>94</td><td>特殊效果</td><td>亡语</td><td>10F</td><td><b class="部分">部分</b></td><td>非掉血异常阵亡时触发</td><td>replay.py:51、replay.py:135</td><td>只扫描前排，能排除异常致死和处理反杀。缺队友、敌方、场下阵亡的统一监听。</td></tr>
+<tr><td>95</td><td>特殊效果</td><td>觉醒</td><td>10F</td><td><b class="部分">部分</b></td><td>切换形态并改技能</td><td>operations.py:73、conditions.py:70</td><td>能按形态选择附加项；无通用技能组替换，不能把编译时血脉开关当作局内变身。</td></tr>
+<tr><td>96</td><td>特殊效果</td><td>狂暴</td><td>10F</td><td><b class="部分">部分</b></td><td>进入强化形态</td><td>operations.py:73、conditions.py:57</td><td>支持形态门槛，缺某槽耗尽自动进入和使用若干其他招后退形的通用计数。</td></tr>
+<tr><td>97</td><td>特殊效果</td><td>储能</td><td>10F</td><td><b class="部分">部分</b></td><td>以特定招 PP 当资源</td><td>ladder.py:631、operations.py:115</td><td>雕龙入画魂有专例；缺指定槽取实际 PP 层数供其他技能连续计算的通用表达。</td></tr>
+<tr><td>98</td><td>异常与防控</td><td>防控</td><td>2F</td><td><b class="覆盖">覆盖</b></td><td>防止控制异常</td><td>operations.py:168、phases.py:197</td><td>可只免指定控制而不净化。专属 protect 同时净化并不代表所有防控强制净化。</td></tr>
+<tr><td>99</td><td>异常与防控</td><td>单免</td><td>2F</td><td><b class="覆盖">覆盖</b></td><td>防控制而不附带负免</td><td>operations.py:168、audit.py:68</td><td>状态免疫与降级免疫分离，可只登记前者。</td></tr>
+<tr><td>100</td><td>异常与防控</td><td>双免</td><td>2F</td><td><b class="部分">部分</b></td><td>防控兼免降级</td><td>ladder.py:594、ladder.py:679</td><td>泷景、女帝有组合专例，通用配置缺独立限时负免。</td></tr>
+<tr><td>101</td><td>异常与防控</td><td>大防控</td><td>2F</td><td><b class="术语">术语</b></td><td>同宠多招中较高先手防控</td><td>ladder.py:234、configuration.py:18</td><td>比较技能防控用途及先手即可，未自动标注；不应硬编码为一律先手 15。</td></tr>
+<tr><td>102</td><td>异常与防控</td><td>小防控</td><td>2F</td><td><b class="术语">术语</b></td><td>同宠其余较低先手防控</td><td>ladder.py:234、configuration.py:18</td><td>与上一项相对，不需单独结算分支。</td></tr>
+<tr><td>103</td><td>异常与防控</td><td>被动免控</td><td>2F</td><td><b class="部分">部分</b></td><td>不出招即免控制</td><td>phases.py:197、ladder.py:160</td><td>支持初始名单和部分血脉。编号固有免疫及入场检测某槽耗尽的通用触发尚缺。</td></tr>
+<tr><td>104</td><td>PP</td><td>奶PP</td><td>9F</td><td><b class="部分">部分</b></td><td>给场下补 PP</td><td>conditions.py:98、ladder.py:631</td><td>可给场下组补充；针对指定队友和按 PP 上限比例回复多靠专例。</td></tr>
+<tr><td>105</td><td>PP</td><td>吸PP</td><td>9F</td><td><b class="部分">部分</b></td><td>一边删敌一边回己</td><td>operations.py:160、ladder.py:272</td><td>可串两项固定量；无法把实际删掉的数值传入回复，遇免删或不足时缺联动选项。</td></tr>
+<tr><td>106</td><td>PP</td><td>主动删</td><td>9F</td><td><b class="覆盖">覆盖</b></td><td>主动技能直接删</td><td>operations.py:160、ladder.py:346</td><td>支持命中、失手和后置阶段直接操作。</td></tr>
+<tr><td>107</td><td>PP</td><td>被动删</td><td>9F</td><td><b class="部分">部分</b></td><td>满足触发条件后删</td><td>operations.py:21、ladder.py:384</td><td>受击反应可立即删，可能早于进攻方后置回 PP；行动受伤后更晚但要求实扣且存活，不能通用替代。</td></tr>
+<tr><td>108</td><td>PP</td><td>单删</td><td>9F</td><td><b class="部分">部分</b></td><td>只删一个技能</td><td>ladder.py:333、ladder.py:556</td><td>能按指定槽删，预设有最近出招等选择。通用效果缺本回合、上回合、最近真实发动的动态选择器。</td></tr>
+<tr><td>109</td><td>PP</td><td>群删</td><td>9F</td><td><b class="覆盖">覆盖</b></td><td>删除目标全部技能 PP</td><td>operations.py:160、ladder.py:272</td><td>all_slots 可遍历四格，仍遵守免删及排除表。</td></tr>
+<tr><td>110</td><td>PP</td><td>定额删</td><td>9F</td><td><b class="覆盖">覆盖</b></td><td>按点数扣除</td><td>operations.py:160、ladder.py:666</td><td>配置可给固定整数，少数预设能动态加量。通用按标记数变动仍需另扩展。</td></tr>
+<tr><td>111</td><td>PP</td><td>比例删</td><td>9F</td><td><b class="缺失">缺失</b></td><td>按槽上限或余量比例删</td><td>operations.py:160、rules28.py:149</td><td>常规删 PP 只收整数点数。复活按比例付费作用对象和时机不同，不能算覆盖。</td></tr>
+<tr><td>112</td><td>PP</td><td>化奶</td><td>9F</td><td><b class="缺失">缺失</b></td><td>回收阵亡队友 PP 供续航</td><td>conditions.py:98、operations.py:160</td><td>能读写阵亡成员组，缺按剩余比例筛选、回收并把实收量转给指定技能。</td></tr>
+<tr><td>113</td><td>PP</td><td>挖坟</td><td>9F</td><td><b class="覆盖">覆盖</b></td><td>删敌方已阵亡成员 PP</td><td>conditions.py:98、operations.py:160</td><td>members 选场下阵亡并给负量，可删指定格或全格。</td></tr>
+<tr><td>114</td><td>特殊效果</td><td>防踢</td><td>10F</td><td><b class="覆盖">覆盖</b></td><td>免受强制驱逐</td><td>lifecycle.py:187、lifecycle.py:219</td><td>可登记、解除免驱，强制换人时再检查，含自身驱逐。</td></tr>
+<tr><td>115</td><td>血脉触发</td><td>限伤转怒</td><td>7F 旁证</td><td><b class="缺失">缺失</b></td><td>超额伤害转为怒气</td><td>segments.py:102、operations.py:21</td><td>有盾后量和限制值，但限伤反应没收到差额，也没有按差额转怒气的处理。</td></tr>
+<tr><td>116</td><td>血脉触发</td><td>登场触发</td><td>2F 旁证</td><td><b class="部分">部分</b></td><td>本人、队友或对手上场触发</td><td>ladder.py:160、replay.py:182</td><td>首发、主动、被迫换入和补位有入场代码；配置钩子只有主动换入，缺全来源广播。</td></tr>
+<tr><td>117</td><td>血脉触发</td><td>离场触发</td><td>10F 旁证</td><td><b class="部分">部分</b></td><td>主动或被迫离开时触发</td><td>lifecycle.py:206、ladder.py:160</td><td>有清理和少量专属记忆，缺在清空旧局部状态前向双方派发的统一事件。</td></tr>
+<tr><td>118</td><td>血脉能力</td><td>能力提升</td><td>6F 旁证</td><td><b class="部分">部分</b></td><td>直接增加实际能力值</td><td>arena.py:121、ladder.py:413</td><td>有血脉静态属性和临时防御计算项。缺可在对局中动态改变真实能力且供各读取者共享的操作。</td></tr>
+<tr><td>119</td><td>血脉能力</td><td>能力降低</td><td>6F 旁证</td><td><b class="部分">部分</b></td><td>直接降低实际能力值</td><td>game.py:150、conditions.py:95</td><td>已有速度场地修正，缺多维实际能力下降；公式系数不改变真实能力。</td></tr>
+<tr><td>120</td><td>血脉能力</td><td>强化技能</td><td>10F 旁证</td><td><b class="部分">部分</b></td><td>血脉增强特定招</td><td>ladder.py:499、ladder.py:831</td><td>存在按觉醒与招式编号处理的特例，无统一的指定技能增强和还原机制。</td></tr>
+<tr><td>121</td><td>特殊效果</td><td>异常反弹</td><td>未见对应</td><td><b class="缺失">缺失</b></td><td>抵挡并返还同一异常</td><td>phases.py:210、effects.py:137</td><td>只有免疫和整招改向。缺只返异常、保留其余伤害与效果并防止来回反射的入口。</td></tr>
+<tr><td>122</td><td>血脉触发</td><td>首用触发</td><td>6F 旁证</td><td><b class="部分">部分</b></td><td>每次入场首次用指定招触发</td><td>ladder.py:160、ladder.py:831、operations.py:9</td><td>个体首次、每回合 once 和每次入场首次是三套时钟，缺按入场序号与技能编号去重的通用条件。</td></tr></tbody></table></section></main>
+<script>
+const q=s=>document.querySelector(s),buttons=[...document.querySelectorAll('button')],rows=[...document.querySelectorAll('tbody tr')];
+function show(){let n=0;const status=q('button[aria-pressed=true]').dataset.status,cat=q('select').value,word=q('input').value.trim().toLowerCase();
+for(const r of rows){r.hidden=!!((status!='全部'&&status!=r.cells[4].textContent)||(cat&&cat!=r.cells[1].textContent)||!r.textContent.toLowerCase().includes(word));if(!r.hidden)n++}
+q('output').textContent=n+' / 122';q('section').scrollTop=0}
+for(const b of buttons)b.onclick=()=>{for(const x of buttons)x.setAttribute('aria-pressed',String(b===x));show()};
+q('select').onchange=q('input').oninput=show;
+</script></html>

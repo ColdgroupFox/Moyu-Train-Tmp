@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三费对战 · 洛克天梯实验室</title>
+<style>
+*{box-sizing:border-box}body{background:#0e1420;color:#edf1fa;font:15px/1.6 "Microsoft YaHei",sans-serif;margin:0}
+main{max-width:1080px;margin:auto;padding:28px 4vw}header,nav,.line{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}small,footer,.dim{color:#a8b6ca}h1{font-size:27px;margin:0}h2{font-size:21px;margin:5px 0}nav,article,section{background:#182234;border:1px solid #2d3c53;border-radius:15px;padding:17px;margin:14px 0}button{font:inherit;color:inherit;cursor:pointer;border:1px solid #465675;background:#263550;padding:6px 14px;border-radius:9px}button:disabled{opacity:.4;cursor:default}button:hover:enabled{background:#394d70}input{width:100%;accent-color:#74dcc7}#teams{display:grid;grid-template-columns:1fr 1fr;gap:16px}article{margin:0;border-top:3px solid var(--tone)}.badge,b,.on{color:var(--tone)}.pet{border-top:1px solid #354155;padding:10px 0}.track{border-radius:5px;height:7px;background:#324158;margin:6px 0;overflow:hidden}.fill{height:100%;background:var(--tone)}.skills{display:grid;grid-template-columns:1fr 1fr;gap:6px}.skills div{background:#101926;border-radius:6px;padding:6px 9px;font-size:13px}.log{padding:8px 0;border-bottom:1px solid #314056}.log:last-child{border:none}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}footer{font-size:13px}#count{font-size:19px}#field{color:#ffdd9d}@media(max-width:720px){#teams{grid-template-columns:1fr}.skills{grid-template-columns:1fr 1fr}main{padding:15px}nav{gap:6px}button{padding:5px 10px}}
+</style><main>
+<header><div><small>ROCO　 /　 D2.6　 ·　 3 VS 3</small><h1>三费宠物对战回放</h1></div><span id="field"></span></header>
+<nav><strong id="count"></strong><div><button id="prev">← 上一回合</button> <button id="play">播放</button> <button id="next">下一回合 →</button></div><input aria-label="选择回合" type="range" id="seek" min="1" value="1"></nav>
+<div id="teams"></div><section><div class="line"><strong>本回合结算</strong><small id="end"></small></div><div id="log"></div></section>
+<footer>本地模拟 · 固定种子 42 · 阵容来自 ladder.sqlite。面板显示回合结束后的状态，行动顺序见结算记录。常规属性克制暂按 1 倍，部分条件效果尚未覆盖。左右方向键可切换回合。</footer></main>
+<script>
+const rec=/*RECORD*/;
+const el=id=>document.getElementById(id),turns=rec.turns,colors=['#66e1c9','#f7b77e'],sides=['甲','乙'];
+let index=0,timer=null;
+function marks(m){
+ const z=m.local||{},tags=[];
+ for(const [label,val] of Object.entries({'魔能':m.mana,'厄影':m.shadow,'火力':m.fire,'龙魂':z.souls,'灵露':z.dew,'灵能':z.energy,'着色':m.colors?.length,'减伤次数':z.count,'限伤次数':z.caps,'已记录属性':m.recorded?.length}))if(val) tags.push(label+(val===true?'':' '+val));
+ return tags.join(' · ');
+}
+function show(n){
+ index=Math.min(turns.length-1,Math.max(n,0));
+ const t=turns[index],s=t.state;
+ el('seek').value=index+1;
+ el('count').textContent='第 '+s.turn+' / '+turns.length+' 回合';
+ el('prev').disabled=!index;el('next').disabled=index===turns.length-1;
+ el('field').textContent=Object.values(s.fields).filter(f=>f.rounds).map(f=>f.name+' · 剩 '+f.rounds+' 回合').join('　')||'无天气或环境';
+ el('end').textContent=s.outcome===null?'回合结束':(sides[s.outcome]||'')+'方胜出';
+ el('teams').innerHTML=rec.teams.map((row,i)=>{
+ const team=s.battle.teams[i],k=team.active;
+ return '<article style="--tone:'+colors[i]+'"><div class="line"><b>'+sides[i]+'方　·　全员三费</b><small>存活 '+team.members.filter(p=>p.hp).length+' / 3</small></div>'+
+ row.map((p,j)=>{
+ const a=team.members[j],active=j===k&&a.hp;
+ return '<div class="pet"><div class="line"><strong class="'+(active?'on':'')+'">'+(active?'◆ ':'')+p.name+'</strong><span>'+(!a.hp?'阵亡':a.hp+' / '+p.hp+(a.shield?'　盾 '+a.shield:''))+'</span></div><div class="track"><div class="fill" style="width:'+100*a.hp/p.hp+'%"></div></div><small>'+[p.talent,marks(s.memory[i][j]),Object.keys(a.ticks).join(' '),Object.entries(a.stages).map(([k,v])=>k+(v>0?'+':'')+v).join(' ')].filter(Boolean).join('　')+'</small></div>';
+ }).join('')+'<div class="skills">'+row[k].skills.map((m,x)=>'<div>'+m.name+'　'+s.pp[i][k][x]+'/'+m.pp+'</div>').join('')+'</div></article>';
+ }).join('');
+ el('log').innerHTML=t.events.map(e=>{
+ const d=e.detail,side=sides[e.side]||'';
+ let title='',extra='';
+ if(d?.skill){
+ title=d.pet+'　'+(d.follow?'追击 · ':'')+d.skill+(d.check.hit?'':' · 未命中');
+ extra=d.events.map(v=>v.event+(v.hp_loss!==undefined?' −'+v.hp_loss+(v.absorbed?'（盾吸收 '+v.absorbed+'）':''):typeof v.amount==='number'?' '+v.amount:v.result||v.name||'')).join('　');
+ }else if(['主动换宠','自动补位','驱逐结算'].includes(e.event))title=e.event+'　'+(rec.teams[e.side][e.slot]?.name||'未换宠');
+ else if(e.event==='主动取消'&&e.reason!=='换宠')title='取消行动 · '+e.reason;
+ else if(e.event==='异常结算')title=e.status+'　−'+e.loss;
+ else if(e.event==='驱逐压制')title=e.event;
+ if(!title)return '';
+ return '<div class="log"><b style="--tone:'+colors[e.side]+'">'+side+'方　</b>'+title+'　<small>'+extra+'</small></div>';
+ }).join('')+'<details><summary class="dim">查看本回合原始事件</summary><pre></pre></details>';
+ el('log').querySelector('pre').textContent=JSON.stringify(t.events,null,2);
+ if(index===turns.length-1)stop();
+}
+function stop(){clearInterval(timer);timer=null;el('play').textContent='播放'}
+el('seek').max=turns.length;el('seek').oninput=e=>show(Number(e.target.value)-1);
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('play').onclick=()=>{if(timer)return stop();if(index===turns.length-1)show(0);el('play').textContent='暂停';timer=setInterval(()=>show(index+1),2200)};
+document.onkeydown=e=>{if(e.target===el('seek'))return;if(e.key==='ArrowLeft')show(index-1);if(e.key==='ArrowRight')show(index+1)};
+show(0);
+</script></html>
