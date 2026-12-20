@@ -152,14 +152,46 @@ def _infer_match_talents(ctxs, obs, talent_stats=None):
     return inferred
 
 
-def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=None, panel_stats=None):
+def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=None, panel_stats=None, opening=None, rival_panels=None, battle_bonuses=False):
     """预扫描整局录像，还原双方出场宠物阵容与实测使用技能。"""
     side_pets = {0: [], 1: []}
     used_sids = {0: defaultdict(list), 1: defaultdict(list)}
     observed_slot_order = {0: {}, 1: {}}
     panel_hp = {}
     panel_full = {}
+    bonuses = {}
     inferred_talents = _infer_match_talents(ctxs, obs, talent_stats=talent_stats)
+
+    # 按开局真实站位保留未登场的相邻队友。缺少开局数据时仍走前排扫描。
+    for si, side in enumerate(('self', 'rival')):
+        team = (opening or {}).get('teams', {}).get(side, {})
+        members = team.get('pets', [])
+        for pet in sorted(members, key=lambda x: x.get('slot') or 0):
+            pid = pet.get('id')
+            if not pid or pid in side_pets[si]:
+                continue
+            side_pets[si].append(pid)
+            if battle_bonuses:
+                # 与 replay_lineup.build 同口径，录制的是背包面板。精力上限已含加成，守护兽不加速。
+                from replay_lineup import gear
+                equipment = gear(pet) if pet.get('equipment') else Counter()
+                guardian = team.get('guardian') or {}
+                bonuses[si, pid] = {
+                    attr: equipment[code] + (guardian.get(gkey) or 0)
+                    for code, attr, gkey in ((1, 'attack', 'attack'), (2, 'defense', 'defense'),
+                                             (3, 'magic', 'magic'), (4, 'resist', 'magicDefense'))
+                }
+            # 以录像明示的分支为准；缺失或未识别的编号才沿用动作推断。
+            tid = (pet.get('blood') or {}).get('id')
+            if tid in {3266: (57, 98), 3362: (118, 119)}.get(pid, ()):
+                inferred_talents[si, pid] = tid
+                if talent_stats is not None:
+                    talent_stats[f'开局:{pid}->{tid}'] += 1
+            if pet.get('maxHp'):
+                panel_hp[pid] = max(panel_hp.get(pid, 0), int(pet['maxHp']))
+            ids = [sk['id'] for sk in pet.get('skills') or [] if sk.get('id')]
+            if len(ids) == 4:
+                observed_slot_order[si][pid] = ids
 
     for n, view, panel, _ in ctxs:
         if not view:
@@ -243,8 +275,8 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
             rep = {}
             if pid in panel_hp and panel_hp[pid] > 0:
                 rep['hp'] = panel_hp[pid]
-            if si == 0 and pid in panel_full:
-                pf = panel_full[pid]
+            pf = (panel_full if si == 0 else (rival_panels or {})).get(pid)
+            if pf:
                 for src_k, dst_k in (
                     ('panelSpeed', 'speed'),
                     ('panelAttack', 'attack'),
@@ -257,9 +289,11 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
                 if pf.get('efforts') and len(pf['efforts']) == 6:
                     rep['ev'] = tuple(int(x) for x in pf['efforts'])
                 if panel_stats is not None:
-                    panel_stats['panel_loaded'] += 1
+                    panel_stats['panel_loaded' if si == 0 else 'paired_rival'] += 1
             elif panel_stats is not None:
                 panel_stats['default_fallback'] += 1
+            for attr, bonus in bonuses.get((si, pid), {}).items():
+                rep[attr] = rep.get(attr, getattr(f, attr)) + bonus
             if rep:
                 f = ladder.replace(f, **rep)
             pid_to_slot[si][pid] = len(row)
@@ -295,6 +329,30 @@ def _apply_guards_to_active(g, side, view_side, guard_turns_default=6):
             p9.sustain(loc, key, max(1, turns), 0, g.turn)
             if gsid == 2646:
                 loc['anyue_mode'] = 'mag_to_phys' if pet.defense >= pet.resist else 'phys_to_mag'
+
+
+def _after_items(view, previous):
+    """只用上轮最后一次可见道具回复修复同槽仍停在用药前的快照。"""
+    updates = {}
+    for block in previous.get('blocks', []):
+        for imp in block.get('impacts', []):
+            if not imp.get('hpObserved'):
+                continue
+            actor = block.get('actor') or {}
+            slot = imp.get('slot')
+            if slot == 0 and imp.get('side') == actor.get('side'):
+                slot = actor.get('slot')
+            key = (imp.get('side'), slot)
+            updates.pop(key, None)
+            if block.get('skillType') == 3 and imp.get('hpDelta', 0) > 0:
+                updates[key] = imp
+    result = dict(view)
+    for side, field in [('self', 'clientOwn'), ('rival', 'clientRival')]:
+        pet = view.get(field) or {}
+        imp = updates.get((side, pet.get('index')))
+        if imp and pet.get('hp') == imp['hpLeft'] - imp['hpDelta'] and imp['hpLeft'] <= pet['maxHp']:
+            result[field] = dict(pet, hp=imp['hpLeft'])
+    return result
 
 
 def _sync_round_state(g, view, pid_to_slot, round_no=None, bench_state=None):
@@ -369,12 +427,35 @@ def _sync_round_state(g, view, pid_to_slot, round_no=None, bench_state=None):
     return True
 
 
-def _record_bench_from_blocks(g, blocks, bench_state, skipped_turn=False, indices=None):
+def _record_bench_from_blocks(g, blocks, bench_state, skipped_turn=False, indices=None, pending=None):
     """从官方结算块记录 teamHp 与潘多拉触发的队友厄影(speed -1)状态；跳过回合严格遵守 B34，仅在观测到 3913 魔攻+1 时补记魔能。"""
+    acted = set()
     for b in blocks:
         b_sid = b.get('skillId')
         b_actor_side = (b.get('actor') or {}).get('side')
         is_pandora_act = b.get('kind') == 'action' and b_sid in (3910, 3911, 3912, 3913, 3914)
+        # 跳过道具/缺指令回合仍有真实动作。只承认执行帧，不能把 type 5 占位当成续段。
+        if (skipped_turn or pending is not None) and b.get('kind') == 'action' and b.get('skillType') == 1 and b_actor_side in ('self', 'rival'):
+            si = int(b_actor_side == 'rival')
+            team = g.battle.teams[si]
+            slot = b['actor'].get('slot')
+            active = team.active
+            if b_sid == 3913 and (indices is None or indices[si].get(slot) == active):
+                from phases import restart_follow
+                pet = g.spec[si][active]
+                k = next((j for j, sk in enumerate(pet.skills) if sk.sid == b_sid), None)
+                if k is not None and pet.name == '厄影潘多拉':
+                    local = g.memory[si][active].setdefault('local', {})
+                    if (si, slot) in acted:
+                        # 本轮 PP 对比结束后才同步已观测的续段。模拟已扣次则不重复扣。
+                        left = local.get('follow', []).count(k)
+                        if left and (skipped_turn or left == pending.get((si, active), ()).count(k)):
+                            from timing import settle_combo
+                            settle_combo(local, k, 0, 0, True, True)
+                    elif skipped_turn:
+                        drain = any(team.members[x].hp > 1 for x in team.bench() if abs(active-x) == 1)
+                        restart_follow(local, k, 1 if drain else 2)
+            acted.add((si, slot))
         # 跳过回合中潘多拉主动 3913 触发条款(3)（观测到自身 magic +1）→ 补记 1 层魔能（严守 B34：场下替死不加魔能）
         if skipped_turn and b.get('kind') == 'action' and b_sid == 3913 and b.get('skillType') == 1 and b_actor_side in ('self', 'rival'):
             si_p = 0 if b_actor_side == 'self' else 1
@@ -573,12 +654,12 @@ def _check_own_pp_diff(g, j, n, own_v, nxt_view, pid_to_slot, pre_own_pp, pets_c
     return out
 
 
-def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_stats=None, panel_stats=None, unexecuted=None, switches=None):
+def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_stats=None, panel_stats=None, unexecuted=None, switches=None, *, rival_panels=None, battle_bonuses=False):
     pets_cat, skills_cat = _augment_cats_with_p13(pets_cat, skills_cat)
     m = q.p.inspect(d, raw_txt)
     obs = {e['round']: e for e in q.p.raw.settlements(m)}
     ctxs = list(q.contexts(d, m))
-    teams, pid_to_slot = _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=skip_reasons, talent_stats=talent_stats, panel_stats=panel_stats)
+    teams, pid_to_slot = _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=skip_reasons, talent_stats=talent_stats, panel_stats=panel_stats, opening=m.get("opening"), rival_panels=rival_panels, battle_bonuses=battle_bonuses)
     def skip(n, reason, detail=''):
         if unexecuted is not None:
             unexecuted.append(dict(局=j, 回合=n, 原因=reason, 详情=detail))
@@ -600,6 +681,7 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
         if not view:
             skip(n, '无前态')
             continue
+        view = _after_items(view, obs.get(n - 1, {}))
         if not _sync_round_state(g, view, pid_to_slot, round_no=n, bench_state=bench_state):
             skip(n, '前排未加载')
             continue
@@ -645,6 +727,8 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
         pre_max = {0: int(own_v['maxHp']), 1: int(riv_v['maxHp'])}
 
         try:
+            pending = {(i, t.active): tuple(g.info(i)[1]['local'].get('follow', ()))
+                       for i, t in enumerate(g.battle.teams)}
             g.step(c0, c1)
             for move in moves:
                 move['已执行'] = True
@@ -736,7 +820,7 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
                 pets_cat, skills_cat, switched, used_item,
             ))
 
-        _record_bench_from_blocks(g, blocks, bench_state, indices=indices)
+        _record_bench_from_blocks(g, blocks, bench_state, indices=indices, pending=pending)
 
         # 记录官方已确认的阵亡状态到 bench_state，避免场下已死队友在后续回合复活干扰厄影/相邻判定
         if nxt_view:
@@ -797,7 +881,50 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
     return audited, diffs
 
 
-def run(path: Path):
+def _perspective_key(m, reverse=False):
+    """只用双方站位和逐动签名确认对局，禁止用结算值填充模拟状态。"""
+    teams = (m.get('opening') or {}).get('teams', {})
+    sides = ('rival', 'self') if reverse else ('self', 'rival')
+    lineup = []
+    for side in sides:
+        pets = teams.get(side, {}).get('pets', [])
+        roster = [(p.get('slot'), p.get('id'), p.get('maxHp')) for p in pets]
+        if not roster or not all(all(x) for x in roster) or len({x[1] for x in roster}) != len(roster):
+            return None
+        lineup.append(tuple(sorted(roster)))
+    actions = []
+    for ev in q.p.raw.settlements(m):
+        for b in ev.get('blocks', []):
+            if b.get('kind') != 'action':
+                continue
+            actor = b.get('actor') or {}
+            if actor.get('side') not in sides:
+                return None
+            impacts = tuple((i.get('hpDelta'), i.get('hpLeft')) for i in b.get('impacts', []) if i.get('hpObserved'))
+            actions.append((ev['round'], sides.index(actor['side']), actor.get('slot'),
+                            b.get('skillType'), b.get('skillId'), impacts))
+    return (tuple(lineup), tuple(actions)) if actions else None
+
+
+def _paired_panels(matches):
+    # 同包、双向唯一匹配。只读取对侧自己的开局六维，不导入其回合中任何数值。
+    from collections import defaultdict
+    by_key = defaultdict(list)
+    for k, match in matches.items():
+        key = _perspective_key(match)
+        if key:
+            by_key[key].append(k)
+    result = {}
+    for k, match in matches.items():
+        candidates = by_key.get(_perspective_key(match, True), [])
+        if len(candidates) != 1 or candidates[0] == k or len(by_key.get(_perspective_key(match), [])) != 1:
+            continue
+        pets = matches[candidates[0]]['opening']['teams']['self']['pets']
+        result[k] = {p['id']: p['panel'] for p in pets if (p.get('panel') or {}).get('panelSpeed')}
+    return result
+
+
+def run(path: Path, *, paired_panels=False, battle_bonuses=False):
     docs, raw, skipped, td = _load_archive(path)
     try:
         pets_cat = q.p.source.catalog()[0]
@@ -810,13 +937,15 @@ def run(path: Path):
         skip_reasons = Counter()
         talent_stats = Counter()
         panel_stats = Counter()
+        matches = {k: q.p.inspect(d, raw[k]) for k, d in docs.items() if k in raw} if paired_panels else {}
+        paired = _paired_panels(matches)
         for j, (k, d) in enumerate(docs.items(), 1):
             if k not in raw:
                 missing.append(j)
                 continue
             m = q.p.inspect(d, raw[k])
             total_rounds += len(q.p.raw.settlements(m))
-            audited, diffs = audit_match(j, d, raw[k], pets_cat, skills_cat, skip_reasons, talent_stats, panel_stats, unexecuted, switches)
+            audited, diffs = audit_match(j, d, raw[k], pets_cat, skills_cat, skip_reasons, talent_stats, panel_stats, unexecuted, switches, rival_panels=paired.get(k), battle_bonuses=battle_bonuses)
             total_audited += audited
             all_diffs.extend(diffs)
     finally:
@@ -850,6 +979,7 @@ def run(path: Path):
         '跳过原因明细': dict(skip_reasons),
         '血脉推断统计': dict(talent_stats),
         '面板速度统计': dict(panel_stats),
+        '应用装备与守护兽四维加成': battle_bonuses,
     }
     return summary, all_diffs, grouped_top
 
@@ -859,9 +989,11 @@ def main():
     parser.add_argument('archive', type=Path)
     parser.add_argument('--top', type=int, default=20)
     parser.add_argument('-o', type=Path)
+    parser.add_argument('--battle-bonuses', action='store_true', help='叠加录像已知的装备与守护兽双攻双防，不推断未知培养值')
+    parser.add_argument('--paired-panels', action='store_true', help='使用同包反向唯一匹配录像的开局己方面板')
     args = parser.parse_args()
 
-    summary, diffs, grouped_top = run(args.archive)
+    summary, diffs, grouped_top = run(args.archive, paired_panels=args.paired_panels, battle_bonuses=args.battle_bonuses)
     print('SUMMARY:', json.dumps(summary, ensure_ascii=False))
     print(f'=== TOP {min(args.top, len(grouped_top))} SUSPECTS ===')
     for row in grouped_top[:args.top]:

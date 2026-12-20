@@ -124,8 +124,8 @@ class QinlanPlugin(PetPlugin):
     def on_cast_before_script(self, cast, hit):
         if not cast.follow and cast.p.awake and cast.p.talent_id == 98 and not cast.l.get('first_cast_done'):
             cast.l['first_cast_done'] = True
-            if cast.s.category != '变化':
-                cast.l['_heming_first_restore'] = True
+            # 鹤鸣九皋（3）：首招回 PP 不限类别，只有物防视为 -1 限威力技。
+            cast.l['_heming_first_restore'] = True
             if '睡眠' in cast.u.ticks:
                 cast.u.deep_sleep = False
             old_ticks = list(cast.u.ticks)

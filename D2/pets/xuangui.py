@@ -234,13 +234,12 @@ class XuanguiPlugin(PetPlugin):
             cast.l.pop('jiegui_next_fixed', None)
 
     def on_post_follow_clear(self, c):
-        if not c.follow and self._has_3807(c.p) and c.u.hp > 0:
-            foe_qf = c.g.info(1 - c.i)[1].get('qingfu', 0)
-            if foe_qf > 0:
-                c.heal(20 * foe_qf)
-
-    def on_cast_passive(self, c):
-        if c.i != c.j and c.s.targets_enemy and c.out['check']['hit'] and c.n.get('qingfu', 0) >= 4:
+        if c.follow:
+            return
+        # 鬻财先回收，济寿散蚨的携带回复读取回收后的层数。
+        # 结桂伫芳是变化技，四层只触发本招奖励，不能同时触发血脉回收。
+        if (c.p.awake and c.s.category != '变化' and c.i != c.j and c.s.targets_enemy
+                and c.out['check']['hit'] and c.n.get('qingfu', 0) >= 4):
             c.n['qingfu'] = 1
             cnt = min(6, c.m.get('reclaim_count', 0) + 1)
             c.m['reclaim_count'] = cnt
@@ -249,6 +248,10 @@ class XuanguiPlugin(PetPlugin):
             c.restore(2, allow_protected=True)
             cur = c.u.stages.get('速度', 0)
             c.u.change('速度', -cnt - cur, force=True)
+        if self._has_3807(c.p) and c.u.hp > 0:
+            foe_qf = c.g.info(1 - c.i)[1].get('qingfu', 0)
+            if foe_qf > 0:
+                c.heal(20 * foe_qf)
 
     def status_badges(self, game, side, slot, mem):
         cnt = mem.get('reclaim_count', 0)

@@ -278,10 +278,10 @@ class CynthiaPlugin(PetPlugin):
         if plucked > 0:
             c.power += 15 * plucked
         cleanse(c.u)
-        if c.i != c.j and c.r.get('cast') is not None:
-            foe_sel = c.g.selected[c.j]
-            if foe_sel is not None:
-                c.delete(3, slots=[foe_sel])
+        # 对方已选定主动技能但尚未行动时也删该槽。换宠或取消指令时没有目标。
+        foe_sel = c.g.selected[c.j]
+        if c.i != c.j and foe_sel is not None and foe_sel in (c.r.get('selected'), c.r.get('cast')):
+            c.delete(3, slots=[foe_sel])
         if c.l.get('foe_was_plucked'):
             c.strike(80)
             c.heal(80 + (c.u.maximum - c.u.hp) * 10 // 100)

@@ -287,7 +287,8 @@ class SalemPlugin(PetPlugin):
 
     def skill_3814(self, c):
         c.status('冰冻')
-        del_pp = 1
+        # 先群删，再回其他槽；魅惑追加是独立的第二次删除。
+        c.delete(1)
         songs = c.m.get('songs', 0)
         c.heal(60 + 40 * songs)
         c.restore(1, exclude=c.k)
@@ -296,18 +297,28 @@ class SalemPlugin(PetPlugin):
             if foe_sel is not None and c.q.skills[foe_sel].category == '变化':
                 c.strike(min(200, 15 * c.q.skills[foe_sel].priority))
         if c.i != c.j and self._is_charmed(c.m, c.d.active):
-            del_pp += 1
+            c.delete(1)
             c.v.modify(f'{c.i}/{c.a.active}/3814', '减疗', '全部', 25, 3)
             if c.v.hp * 2 >= c.v.maximum:
                 c.strike(min(120, c.v.hp * 15 // 100))
-        c.delete(del_pp)
+
+    def on_strike_post(self, cast, result, power):
+        if not power and getattr(cast, 'liuyun_measuring', False):
+            cast.liuyun_fixed = result['output']
 
     def on_cast_after(self, c):
         if c.l.pop('liuyun_reset_bonus', False) and c.output > 0:
             amt = min(150, c.output * 35 // 100)
             if c.v.hp:
+                # 流云天籁的“等量”取本次追加固伤结算值，再独立走增减疗。
+                # 不计后续抵抗追伤，首段直接击败时沿用原口径。
+                c.liuyun_measuring = True
+                c.liuyun_fixed = 0
                 c.strike(amt)
-            c.heal(amt)
+                c.liuyun_measuring = False
+                amt = c.liuyun_fixed
+            if amt:
+                c.heal(amt)
         if c.l.pop('liuyun_resist_armed', False) and c.output > 0 and c.v.hp:
             c.strike(min(120, c.output * 30 // 100))
         if c.l.pop('liuyun_md_down', False) and c.v.hp:

@@ -71,13 +71,13 @@ class QiankunXikeliQinlanTests(unittest.TestCase):
         self.assertEqual(g.pp[0][0][0], 0)
 
     def test_qinlan_dual_talents_and_common_3143(self):
-        # 1. 98 鹤鸣九皋：天生免睡眠/麻醉/诅咒，首次使用变化技不回 PP
+        # 1. 98 鹤鸣九皋：天生免睡眠/麻醉/诅咒，首次使用变化技也回全技能 1 PP
         g = _game(['琴澜鸣鹤'], [replace(ladder.load(ladder.TEA), awake=False)])
         for st in ('睡眠', '麻醉', '诅咒'):
             self.assertEqual(g.apply_status(0, st, source=1), '免疫')
         g.pp[0][0][1] = 5
         g.step('m0', 'm3')  # 3497 浮影撷秀
-        self.assertEqual(g.pp[0][0][1], 5)
+        self.assertEqual(g.pp[0][0][1], 6)
         self.assertEqual(g.fields.weather.active, '阴雨')
 
         # 2. 57 猎手：上场强置正负面后优势攻(物攻)与速度置 1 级，非首发赋狩猎印记

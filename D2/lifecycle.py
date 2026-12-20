@@ -23,7 +23,7 @@ class Healing:
             environment=env,up=sum(p.rates('增疗'))+extra_up,chain=self.chain,
             down=0 if (immune_down or p.has_buff('免疫减疗')) else self.reduction+sum(p.rates('减疗'))+extra_down,
             flat=sum(p.rates('定额增疗'))-sum(p.rates('定额减疗'))+extra_flat,
-            flat_floor=flat_floor,
+            flat_floor=max([flat_floor, *p.rates('定额减疗下限')]),
             ceiling=min([*p.rates('压低血限'),extra_ceiling],default=100))
         if overflow is not None and p.hp and detail['reason']=='常规回复':overflow.append(detail['overflow'])
         if ceiling_overflow is not None and p.hp and detail['reason']=='常规回复':ceiling_overflow.append(detail['ceiling_overflow'])

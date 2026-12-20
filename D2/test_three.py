@@ -55,9 +55,11 @@ class ThreeTests(unittest.TestCase):
         g=game([PAN,INK],[QUEEN])
         g.step('m3','m0')
         self.assertEqual(effects(g)[1]['base_power'],120)
-        self.assertEqual(g.battle.teams[0].members[1].hp,477)
-        g.step('m3','m0')
+        # 259 楼厄影改造与实测首招时序。内讧同属主动威力技能，每次都扣 40。
+        self.assertEqual(g.battle.teams[0].members[1].maximum,477)
         self.assertEqual(g.battle.teams[0].members[1].hp,437)
+        g.step('m3','m0')
+        self.assertEqual(g.battle.teams[0].members[1].hp,397)
 
     def test_tea(self):
         g=game([TEA],[INK])

@@ -141,10 +141,18 @@ class PandoraPlugin(PetPlugin):
         return False
 
     def on_cast_before_script(self, cast, hit):
+        # 259 楼首次回血在本招消耗之前。否则低血队友会错误进入永久厄影。
+        if not cast.follow and cast.p.awake and not cast.m.get('started'):
+            cast.m['started'] = True
+            for x in cast.near:
+                mate = cast.a.members[x]
+                mate.heal(mate.maximum)
         if not cast.follow and cast.power and cast.l.get('huanyu_next_power'):
             cast.power += cast.l.pop('huanyu_next_power')
         if not cast.follow and cast.p.awake and cast.power:
-            cast.power += cast.consume(40)
+            # 魇梦先按已有负面结算群删和强化，再扣相邻血量。
+            if cast.key != 3914:
+                cast.power += cast.consume(40)
             if cast.m.get('mana', 0):
                 cast.m['mana'] -= 1
                 cast.scale = cast.scale * 150 // 100
@@ -160,9 +168,14 @@ class PandoraPlugin(PetPlugin):
             consumed = c.consume(40)
             low = c.v.hp * 2 <= c.v.maximum
             give = consumed if low else consumed // 2
-            foe_healed = c.g.heal(c.j, give) if give > 0 else 0
-            c.l['yanlun_foe_heal'] = max(0, foe_healed)
-            c.v.modify(f'{c.i}/{c.a.active}/3911', '定额减疗', '全部', 60, 2)
+            # 用本次增减疗后的回复数值计算续段，满血溢出不截断。零消耗不能复用上一笔。
+            c.l['yanlun_foe_heal'] = 0
+            if give > 0:
+                c.g.heal(c.j, give)
+                c.l['yanlun_foe_heal'] = c.g.last_heal_effective
+            source = f'{c.i}/{c.a.active}/3911'
+            c.v.modify(source, '定额减疗', '全部', 60, 2)
+            c.v.modify(source + '/floor', '定额减疗下限', '全部', 1, 2)
             if low:
                 c.delete(2)
                 c.restore(2, exclude=c.k)
@@ -248,6 +261,9 @@ class PandoraPlugin(PetPlugin):
             for x in c.near:
                 c.a.members[x].cleanse_down(force=True)
 
+        if c.p.awake:
+            c.power += c.consume(40)
+
     def skill_1452(self, c):
         c.power += min(320, 50 * sum(sum(positive(p).values()) for p in c.d.members))
 
@@ -285,9 +301,3 @@ class PandoraPlugin(PetPlugin):
         if mem.get('shadow'):
             out.append('厄影')
         return out
-
-    def on_cast_passive(self, c):
-        if not c.m.get('started'):
-            c.m['started'] = True
-            for x in c.near:
-                c.a.members[x].heal(c.a.members[x].maximum)

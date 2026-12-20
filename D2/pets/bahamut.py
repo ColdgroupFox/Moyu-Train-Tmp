@@ -212,6 +212,8 @@ class BahamutPlugin(PetPlugin):
 
     def on_cast_before_script(self, cast, hit):
         if cast.key == 3270 and not cast.follow:
+            # 召场检查出招前已有的罡气，本次攻击打入的层数留给后续结算。
+            cast.feixian_marked = cast.i != cast.j and self._target_layers(cast.m, cast.d.active) > 0
             prev_pp = cast.m.get('feixian_last_pp')
             cur_pp = cast.own[cast.k]
             cast.l['feixian_delta_ge2'] = prev_pp is not None and (prev_pp - cur_pp) >= 2
@@ -297,7 +299,7 @@ class BahamutPlugin(PetPlugin):
         c.power += min(200, (10 + 35 * cur_layers) * stamped)
         c.delete(1)
         c.restore(1, exclude=c.k)
-        if cur_layers > 0:
+        if getattr(c, 'feixian_marked', cur_layers > 0):
             c.field('化境', 4)
         status_cnt = len(c.u.ticks)
         neg_cnt = sum(1 for v in c.u.stages.values() if v < 0)

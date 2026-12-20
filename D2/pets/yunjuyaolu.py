@@ -178,7 +178,8 @@ class YunjuyaoluPlugin(PetPlugin):
             foe_prev = c.r.get('previous_cast')
             same_type = foe_sel is not None and foe_prev is not None and (c.q.skills[foe_sel].category == '变化') == (c.q.skills[foe_prev].category == '变化')
             c.delete(1 + int(same_type))
-        if c.m.get('tongling') and c.m.get('huacai_clear_cnt', 0) < 3 and c.g.common_field():
+        # 2857 游戏内描述限定环境，天气不消耗三次清场额度。
+        if c.m.get('tongling') and c.m.get('huacai_clear_cnt', 0) < 3 and c.g.fields.environment.active:
             from extensions214 import clear_board
             if clear_board(c.g, '非双指定或双锁'):
                 c.m['huacai_clear_cnt'] = c.m.get('huacai_clear_cnt', 0) + 1

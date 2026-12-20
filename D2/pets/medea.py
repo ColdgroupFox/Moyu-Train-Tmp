@@ -236,6 +236,8 @@ class MedeaPlugin(PetPlugin):
         c.power = max(base * 70 // 100, base * c.v.hp // c.v.maximum)
         if c.u.stages.get('魔攻', 0) > 1:
             c.u.change('魔攻', 1 - c.u.stages['魔攻'], force=True)
+        # 2649 命中时独立尝试剧毒，保留原有抗性计数与伤后分支。
+        c.status('剧毒')
         missing = sum(1 for st in ('睡眠', '恐惧', '冰冻') if not c.immune(st))
         if missing > 0:
             if c.g.selected[c.j] is not None:

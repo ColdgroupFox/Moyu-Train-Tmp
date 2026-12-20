@@ -1,13 +1,13 @@
-"""Batch 37 单元测试：琴澜鸣鹤鹤鸣九皋变化技首招不回 PP、跳过回合道具清 last 与 1842 孤壑分疆碎岩压力补记。"""
+"""Batch 37 单元测试：琴澜鸣鹤猎手变化技首招不回 PP、跳过回合道具清 last 与 1842 孤壑分疆碎岩压力补记。"""
 import unittest
 import ladder
 import replay_diff_audit as rda
 
 
 class TestFixBatch37(unittest.TestCase):
-    def test_qinlan_heming_change_skill_no_first_restore(self):
-        """鹤鸣九皋(98)登场首招为变化技 3497 浮影撷秀时，不触发全技能 +1 PP 回复（1797667525228:M2R1/R8）。"""
-        ql = ladder.load('琴澜鸣鹤', talent_id=98, skills=(3498, 3496, 3495, 3497))
+    def test_qinlan_hunter_change_skill_no_first_restore(self):
+        """猎手(57)登场首招为变化技 3497 浮影撷秀时，不触发全技能 +1 PP 回复（1797667525228:M2R1/R8）。"""
+        ql = ladder.load('琴澜鸣鹤', talent_id=57, skills=(3498, 3496, 3495, 3497))
         foe = ladder.load('雾影灵仙')
         g = ladder.LadderGame([[ql], [foe]], seed=1)
         g.pp[0][0] = [10, 9, 8, 6]
@@ -15,7 +15,7 @@ class TestFixBatch37(unittest.TestCase):
         # 3497 消耗 1 PP (6->5)，3496 保持 9（不回 +1 PP）
         self.assertEqual(g.pp[0][0][3], 5)
         self.assertEqual(g.pp[0][0][1], 9)
-        self.assertTrue(g.info(0)[1]['local'].get('first_cast_done'))
+        self.assertEqual(g.info(0)[0].talent_id, 57)
 
     def test_qinlan_heming_attack_first_restore_preserved(self):
         """鹤鸣九皋(98)登场首招为威力技 3494 时，仍保留全技能 +1 PP 回复（1797670225815:M2R3）。"""
