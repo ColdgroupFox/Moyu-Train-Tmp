@@ -95,6 +95,7 @@ def _pack_samples(samples: list[dict]) -> dict[str, np.ndarray]:
         packed[k] = arr.astype(np.int64 if k.endswith('_ids') else np.float32)
     packed['mask'] = np.array([s['mask'] for s in samples], dtype=bool)
     packed['action'] = np.array([s['action'] for s in samples], dtype=np.int64)
+    packed['opp_action'] = np.array([s.get('opp_action', -1) for s in samples], dtype=np.int64)
     packed['weight'] = np.array([s['weight'] for s in samples], dtype=np.float32)
     return packed
 
@@ -232,10 +233,12 @@ def extract_demos_v3(
                             stats['active_switches'] += 1
                     stats['opp_pet_sum'] += sum(1 for pid in pub0['opp_pet_ids'] if pid > 0)
                     stats['opp_skill_sum'] += sum(1 for row in pub0['opp_skill_ids'] for sid in row if sid > 0)
+                    opp_act = action_to_idx(c1) if c1 in ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5') else -1
                     match_samples.append({
                         'obs': pub0,
                         'mask': mask0,
                         'action': act0,
+                        'opp_action': opp_act,
                         'weight': match_weight,
                     })
                 else:

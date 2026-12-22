@@ -22,7 +22,10 @@ from ai_v2.obs_v2 import PublicBattleTracker, extract_public_obs_v2, summarize_t
 from ai_v3.env_v3 import LadderBattleEnvV3, SubprocLadderVecEnvV3
 from ai_v3.model_v3 import (
     UniversalBattleACV3,
+    UniversalBattleACV32,
+    build_model_v3,
     collate_public_obs_v3,
+    load_actor_bundle_v3,
     slice_public_obs_v3,
     stack_public_obs_seq_v3,
 )
@@ -210,6 +213,56 @@ def evaluate_vs_v2_baseline(
     return {'win_rate': wins / completed, 'draw_rate': draws / completed, 'avg_turns': total_turns / completed}
 
 
+@torch.no_grad()
+def evaluate_vs_v3_baseline(
+    actor,
+    baseline_path: Path,
+    *,
+    games: int = 64,
+    mode: str = 'meta_teams',
+    max_turns: int = 100,
+    device: str = 'cpu',
+    eval_base_seed: int = 10000,
+) -> dict:
+    """在相同固定种子考场让当前模型与冻结的 V3.1 冠军权重直接正面对抗。"""
+    base_actor = load_actor_bundle_v3(baseline_path, device=device)
+    actor.eval()
+    env = LadderBattleEnvV3(mode=mode, max_turns=max_turns, use_pbrs=False, seed=eval_base_seed)
+    seeds = fixed_eval_seeds(games, eval_base_seed)
+    wins = draws = total_turns = completed = 0
+    try:
+        for g_seed in seeds:
+            try:
+                (pub0, pub1), _, (m0, m1) = env.reset(seed=g_seed)
+                h0 = actor.init_hidden(1, device=device)
+                h1 = base_actor.init_hidden(1, device=device)
+                done = False
+                info = {'turn': 0, 'winner': -1}
+                while not done:
+                    o0 = collate_public_obs_v3([pub0], device=device)
+                    mk0 = torch.tensor([m0], dtype=torch.bool, device=device)
+                    a0, _, _, h0, _ = actor.act(o0, None, mk0, h0, deterministic=True)
+
+                    o1 = collate_public_obs_v3([pub1], device=device)
+                    mk1 = torch.tensor([m1], dtype=torch.bool, device=device)
+                    a1, _, _, h1, _ = base_actor.act(o1, None, mk1, h1, deterministic=True)
+
+                    (pub0, pub1), _, (m0, m1), _, done, info = env.step(int(a0.item()), int(a1.item()))
+                completed += 1
+                total_turns += info['turn']
+                if info['winner'] == 0:
+                    wins += 1
+                elif info['winner'] == -1:
+                    draws += 1
+            except Exception as exc:
+                print(f'[V31EvalWarn] seed={g_seed} skipped: {type(exc).__name__}: {exc}', flush=True)
+    finally:
+        actor.train()
+    if completed == 0:
+        return {'win_rate': 0.0, 'draw_rate': 0.0, 'avg_turns': 0.0}
+    return {'win_rate': wins / completed, 'draw_rate': draws / completed, 'avg_turns': total_turns / completed}
+
+
 def _load_bc_demos_v3(path: Path, device: torch.device) -> tuple[dict, dict | None, dict]:
     data = np.load(str(path), allow_pickle=False)
     meta = json.loads(str(data['meta_json'])) if 'meta_json' in data else {}
@@ -222,15 +275,18 @@ def _load_bc_demos_v3(path: Path, device: torch.device) -> tuple[dict, dict | No
             if not k.startswith(f'{prefix}_'):
                 continue
             name = k[len(prefix) + 1:]
-            if name in ('mask', 'action', 'weight'):
+            if name in ('mask', 'action', 'opp_action', 'weight'):
                 continue
             arr = data[k]
             dtype = torch.long if name.endswith('_ids') else torch.float32
             obs[name] = torch.from_numpy(arr).to(device=device, dtype=dtype)
+        n = int(data[f'{prefix}_action'].shape[0])
+        opp_arr = data[f'{prefix}_opp_action'] if f'{prefix}_opp_action' in data else np.full((n,), -1, dtype=np.int64)
         return {
             'obs': obs,
             'mask': torch.from_numpy(data[f'{prefix}_mask']).to(device=device, dtype=torch.bool),
             'action': torch.from_numpy(data[f'{prefix}_action']).to(device=device, dtype=torch.long),
+            'opp_action': torch.from_numpy(opp_arr).to(device=device, dtype=torch.long),
             'weight': torch.from_numpy(data[f'{prefix}_weight']).to(device=device, dtype=torch.float32),
         }
 
@@ -241,48 +297,85 @@ def _load_bc_demos_v3(path: Path, device: torch.device) -> tuple[dict, dict | No
 
 
 def _slice_bc_batch(split: dict, idx: torch.Tensor):
-    return {k: v[idx] for k, v in split['obs'].items()}, split['mask'][idx], split['action'][idx], split['weight'][idx]
+    return (
+        {k: v[idx] for k, v in split['obs'].items()},
+        split['mask'][idx],
+        split['action'][idx],
+        split['opp_action'][idx],
+        split['weight'][idx],
+    )
 
 
 @torch.no_grad()
-def evaluate_bc_top1_v3(model: UniversalBattleACV3, val_split: dict | None, batch_size: int = 512) -> float | None:
+def evaluate_bc_metrics_v3(model, val_split: dict | None, batch_size: int = 512) -> dict:
     if val_split is None or val_split['action'].numel() == 0:
-        return None
+        return {'human_top1': None, 'human_switch_top1': None, 'opp_switch_acc': None}
     was_training = model.training
     model.eval()
     try:
         n = int(val_split['action'].shape[0])
         correct = 0.0
+        sw_correct = sw_total = 0.0
+        opp_sw_correct = opp_sw_total = 0.0
+        has_opp_head = hasattr(model, 'predict_opponent_probs')
         for start in range(0, n, batch_size):
             end = min(n, start + batch_size)
             idx = torch.arange(start, end, device=val_split['action'].device)
-            obs_b, mask_b, act_b, _ = _slice_bc_batch(val_split, idx)
-            _, acc = model.compute_bc_loss(obs_b, mask_b, act_b, weights=None, label_smoothing=0.0)
-            correct += float(acc.item()) * (end - start)
-        return correct / max(1, n)
+            obs_b, mask_b, act_b, opp_b, _ = _slice_bc_batch(val_split, idx)
+            if getattr(model, 'arch', 'v3_1') == 'v3_2':
+                logits, _ = model.forward_policy_logits(obs_b, h=None, mask=mask_b)
+            else:
+                logits, _ = model.forward_policy_logits(obs_b, h=None)
+                logits = logits.masked_fill(~mask_b, -1e9)
+            preds = logits.argmax(dim=-1)
+            correct += float((preds == act_b).float().sum().item())
+            sw_m = act_b >= 4
+            if sw_m.any():
+                sw_correct += float((preds[sw_m] == act_b[sw_m]).float().sum().item())
+                sw_total += float(sw_m.sum().item())
+            if has_opp_head:
+                opp_v = opp_b >= 0
+                if opp_v.any():
+                    sw_probs, _ = model.predict_opponent_probs(obs_b, h=None)
+                    opp_pred_sw = sw_probs.argmax(dim=-1)
+                    opp_tgt_sw = (opp_b >= 4).long()
+                    opp_sw_correct += float((opp_pred_sw[opp_v] == opp_tgt_sw[opp_v]).float().sum().item())
+                    opp_sw_total += float(opp_v.sum().item())
+        return {
+            'human_top1': correct / max(1, n),
+            'human_switch_top1': (sw_correct / sw_total) if sw_total > 0 else None,
+            'opp_switch_acc': (opp_sw_correct / opp_sw_total) if opp_sw_total > 0 else None,
+        }
     finally:
         if was_training:
             model.train()
 
 
+@torch.no_grad()
+def evaluate_bc_top1_v3(model, val_split: dict | None, batch_size: int = 512) -> float | None:
+    return evaluate_bc_metrics_v3(model, val_split, batch_size=batch_size)['human_top1']
+
+
 def run_bc_pretrain_v3(
-    model: UniversalBattleACV3,
+    model,
     train_split: dict,
     val_split: dict | None,
     *,
-    epochs: int = 5,
+    epochs: int = 6,
     batch_size: int = 256,
     lr: float = 1e-3,
     label_smoothing: float = 0.05,
     weight_decay: float = 1e-4,
+    opp_pred_coef: float = 0.10,
     seed: int = 42,
 ) -> dict:
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     gen = torch.Generator(device=train_split['action'].device)
     gen.manual_seed(seed)
     n = int(train_split['action'].shape[0])
+    is_v32 = getattr(model, 'arch', 'v3_1') == 'v3_2'
     last_loss = last_tr_acc = 0.0
-    last_val_acc = None
+    last_metrics = {'human_top1': None, 'human_switch_top1': None, 'opp_switch_acc': None}
     model.train()
     for ep in range(1, epochs + 1):
         perm = torch.randperm(n, generator=gen, device=train_split['action'].device)
@@ -290,8 +383,14 @@ def run_bc_pretrain_v3(
         cnt = 0
         for start in range(0, n, batch_size):
             idx = perm[start : start + batch_size]
-            obs_b, mask_b, act_b, w_b = _slice_bc_batch(train_split, idx)
-            loss, acc = model.compute_bc_loss(obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing)
+            obs_b, mask_b, act_b, opp_b, w_b = _slice_bc_batch(train_split, idx)
+            if is_v32:
+                loss, acc = model.compute_bc_loss(
+                    obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing,
+                    opp_actions=opp_b, opp_pred_coef=opp_pred_coef,
+                )
+            else:
+                loss, acc = model.compute_bc_loss(obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing)
             opt.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -302,13 +401,21 @@ def run_bc_pretrain_v3(
             cnt += bs
         last_loss = ep_loss / max(1, cnt)
         last_tr_acc = ep_acc / max(1, cnt)
-        last_val_acc = evaluate_bc_top1_v3(model, val_split)
-        print(f'[BC-V3] epoch={ep:02d}/{epochs:02d} loss={last_loss:.4f} train_top1={last_tr_acc:.3f} val_top1={last_val_acc if last_val_acc is not None else "n/a"}', flush=True)
+        last_metrics = evaluate_bc_metrics_v3(model, val_split)
+        print(
+            f"[BC-{getattr(model, 'arch', 'v3')}] epoch={ep:02d}/{epochs:02d} loss={last_loss:.4f} "
+            f"train_top1={last_tr_acc:.3f} val_top1={last_metrics['human_top1']:.4f} "
+            f"sw_top1={last_metrics['human_switch_top1'] if last_metrics['human_switch_top1'] is not None else 'n/a'} "
+            f"opp_sw_acc={last_metrics['opp_switch_acc'] if last_metrics['opp_switch_acc'] is not None else 'n/a'}",
+            flush=True,
+        )
     return {
         'bc_epochs': epochs,
         'bc_loss': round(last_loss, 4),
         'bc_train_top1': round(last_tr_acc, 4),
-        'bc_val_top1': round(last_val_acc, 4) if last_val_acc is not None else None,
+        'bc_val_top1': round(last_metrics['human_top1'], 4) if last_metrics['human_top1'] is not None else None,
+        'human_switch_top1': round(last_metrics['human_switch_top1'], 4) if last_metrics['human_switch_top1'] is not None else None,
+        'opp_switch_acc': round(last_metrics['opp_switch_acc'], 4) if last_metrics['opp_switch_acc'] is not None else None,
     }
 
 
@@ -324,9 +431,13 @@ def _sample_pfsp_snapshot(pool_paths: list[Path], pool_stats: dict, rng: random.
     return rng.choices(cands, weights=weights, k=1)[0]
 
 
-def _save_best_heuristic(model: UniversalBattleACV3, save_dir: Path, score: float, update: int) -> None:
-    torch.save({'model': model.state_dict(), 'update': update, 'vs_heuristic': score}, save_dir / 'best_heuristic.pt')
-    model.export_actor_bundle(save_dir / 'actor_best_heuristic.pt')
+def _save_best_ckpt(model, save_dir: Path, prefix: str, score_key: str, score: float, update: int) -> None:
+    torch.save({'arch': getattr(model, 'arch', 'v3_1'), 'model': model.state_dict(), 'update': update, score_key: score}, save_dir / f'{prefix}.pt')
+    model.export_actor_bundle(save_dir / f'actor_{prefix}.pt')
+
+
+def _save_best_heuristic(model, save_dir: Path, score: float, update: int) -> None:
+    _save_best_ckpt(model, save_dir, 'best_heuristic', 'vs_heuristic', score, update)
 
 
 def train(args):
@@ -337,24 +448,30 @@ def train(args):
     save_dir.mkdir(parents=True, exist_ok=True)
     pool_dir.mkdir(parents=True, exist_ok=True)
 
-    model = UniversalBattleACV3(hidden_dim=args.hidden_dim).to(device)
+    model = build_model_v3(args.arch, hidden_dim=args.hidden_dim).to(device)
+    is_v32 = getattr(model, 'arch', 'v3_1') == 'v3_2'
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
 
     bc_train, bc_val, bc_meta = (None, None, {})
     if args.bc_demos:
         bc_path = Path(args.bc_demos)
         if not bc_path.exists():
-            raise FileNotFoundError(f'找不到 V3.1 BC 演示文件: {bc_path}')
+            raise FileNotFoundError(f'找不到 V3 BC 演示文件: {bc_path}')
         bc_train, bc_val, bc_meta = _load_bc_demos_v3(bc_path, device)
-        print(f'[BC-V3] Loaded {bc_path}: train={bc_train["action"].shape[0]} val={bc_val["action"].shape[0] if bc_val else 0} meta={bc_meta}', flush=True)
+        print(f'[BC-{args.arch}] Loaded {bc_path}: train={bc_train["action"].shape[0]} val={bc_val["action"].shape[0] if bc_val else 0} meta={bc_meta}', flush=True)
 
     v2_path = Path(args.v2_baseline) if args.v2_baseline else None
     if v2_path is not None and not v2_path.exists():
         print(f'[Warn] v2_baseline 未找到，跳过对抗评估: {v2_path}', flush=True)
         v2_path = None
+    v31_path = Path(args.v3_1_baseline) if args.v3_1_baseline else None
+    if v31_path is not None and not v31_path.exists():
+        print(f'[Warn] v3_1_baseline 未找到，跳过对抗评估: {v31_path}', flush=True)
+        v31_path = None
 
     start_update = 1
     best_heuristic = -1.0
+    best_v3_1 = -1.0
     pool_paths: list[Path] = sorted(pool_dir.glob('snap_*.pt'))
     pool_stats: dict[str, dict[str, float]] = {}
     latest_path = save_dir / 'latest.pt'
@@ -365,16 +482,17 @@ def train(args):
         start_update = int(ckpt.get('update', 0)) + 1
         pool_stats = dict(ckpt.get('pool_stats', {}))
         best_heuristic = float(ckpt.get('best_heuristic', -1.0))
-        print(f'[Resume-V3] Loaded {latest_path} at update {start_update - 1} (best_heur={best_heuristic:.3f})', flush=True)
+        best_v3_1 = float(ckpt.get('best_v3_1', -1.0))
+        print(f'[Resume-{args.arch}] Loaded {latest_path} at update {start_update - 1} (best_heur={best_heuristic:.3f}, best_v3_1={best_v3_1:.3f})', flush=True)
 
     if bc_train is not None and start_update == 1 and args.bc_pretrain_epochs > 0:
         bc_res = run_bc_pretrain_v3(
             model, bc_train, bc_val,
             epochs=args.bc_pretrain_epochs, batch_size=args.bc_batch_size,
             lr=args.bc_lr, label_smoothing=args.bc_label_smoothing,
-            weight_decay=args.bc_weight_decay, seed=args.seed,
+            weight_decay=args.bc_weight_decay, opp_pred_coef=args.opp_pred_coef, seed=args.seed,
         )
-        torch.save({'model': model.state_dict(), 'bc_meta': bc_meta, 'bc_res': bc_res}, save_dir / 'bc_init.pt')
+        torch.save({'arch': args.arch, 'model': model.state_dict(), 'bc_meta': bc_meta, 'bc_res': bc_res}, save_dir / 'bc_init.pt')
         if args.eval_games > 0:
             err_log = save_dir / 'ep_errs.log'
             r_rand = evaluate_vs_bot_v3(
@@ -389,7 +507,7 @@ def train(args):
                 tag='u000000_bc', err_log_path=err_log,
             )
             row = {
-                'update': 0, 'phase': 'bc_pretrain', **bc_res,
+                'update': 0, 'arch': args.arch, 'phase': 'bc_pretrain', **bc_res,
                 'vs_random': round(r_rand['win_rate'], 3),
                 'vs_heuristic': round(r_heur['win_rate'], 3),
                 'eval_turns': round(r_heur['avg_turns'], 1),
@@ -404,6 +522,15 @@ def train(args):
                     max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
                 )
                 row['vs_v2_baseline'] = round(rv2['win_rate'], 3)
+            if v31_path is not None:
+                rv31 = evaluate_vs_v3_baseline(
+                    model, v31_path, games=args.eval_games, mode='meta_teams',
+                    max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                )
+                row['vs_v3_1'] = round(rv31['win_rate'], 3)
+                if rv31['win_rate'] > best_v3_1:
+                    best_v3_1 = rv31['win_rate']
+                    _save_best_ckpt(model, save_dir, 'best_v3_1', 'vs_v3_1', best_v3_1, 0)
             if r_heur['win_rate'] > best_heuristic:
                 best_heuristic = r_heur['win_rate']
                 _save_best_heuristic(model, save_dir, best_heuristic, 0)
@@ -455,7 +582,9 @@ def train(args):
             selected_snap: Path | None = None
             if r_opp < args.coach_prob:
                 opp_kind = 'coach'
-            elif pool_paths and r_opp < args.coach_prob + args.pfsp_prob:
+            elif r_opp < args.coach_prob + args.tactical_prob:
+                opp_kind = 'tactical'
+            elif pool_paths and r_opp < args.coach_prob + args.tactical_prob + args.pfsp_prob:
                 opp_kind = 'pfsp'
                 selected_snap = _sample_pfsp_snapshot(pool_paths, pool_stats, rng)
                 opp_model.load_state_dict(torch.load(selected_snap, map_location=device, weights_only=False))
@@ -470,6 +599,7 @@ def train(args):
             priv_buf = torch.zeros((T, B, PRIVILEGED_OBS_DIM), dtype=torch.float32, device=device)
             mask_buf = torch.zeros((T, B, ACTION_DIM), dtype=torch.bool, device=device)
             act_buf = torch.zeros((T, B), dtype=torch.long, device=device)
+            opp_act_buf = torch.full((T, B), -1, dtype=torch.long, device=device)
             logp_buf = torch.zeros((T, B), dtype=torch.float32, device=device)
             val_buf = torch.zeros((T, B), dtype=torch.float32, device=device)
             rew_buf = torch.zeros((T, B), dtype=torch.float32, device=device)
@@ -486,6 +616,8 @@ def train(args):
 
                 if opp_kind == 'coach':
                     a1_list = [-1] * B
+                elif opp_kind == 'tactical':
+                    a1_list = [-2] * B
                 else:
                     o1_t = collate_public_obs_v3(pub1_list, device=device)
                     m1_t = torch.from_numpy(mask1).to(device)
@@ -503,6 +635,8 @@ def train(args):
                 for i, (pb, pv, ms, rws, dn, ep_info) in enumerate(results):
                     rew_buf[t, i] = rws[0]
                     done_buf[t, i] = 1.0 if dn else 0.0
+                    if ep_info and 'error' not in ep_info:
+                        opp_act_buf[t, i] = int(ep_info.get('opp_public_act', -1))
                     pub0_list[i] = pb[0]
                     priv0[i] = pv[0]
                     mask0[i] = ms[0]
@@ -541,19 +675,31 @@ def train(args):
             if bc_train is not None and args.bc_aux_coef > 0.0 and update <= bc_aux_horizon:
                 bc_aux_cur = args.bc_aux_coef * max(0.0, 1.0 - (update - 1) / bc_aux_horizon)
 
-            pg_losses, vf_losses, ent_vals, bc_aux_vals = [], [], [], []
+            pg_losses, vf_losses, ent_vals, bc_aux_vals, opp_losses = [], [], [], [], []
             for _ in range(args.ppo_epochs):
                 perm = torch.randperm(B, device=device)
                 for start in range(0, B, mb_size):
                     idx = perm[start : start + mb_size]
-                    new_lp, ent, new_val = model.evaluate_sequences(
-                        slice_public_obs_v3(obs_seq, idx),
-                        priv_buf[:, idx],
-                        mask_buf[:, idx],
-                        act_buf[:, idx],
-                        done_bool[:, idx],
-                        h0_start[:, idx],
-                    )
+                    if is_v32 and args.opp_pred_coef > 0.0:
+                        new_lp, ent, new_val, feat_seq = model.evaluate_sequences(
+                            slice_public_obs_v3(obs_seq, idx),
+                            priv_buf[:, idx],
+                            mask_buf[:, idx],
+                            act_buf[:, idx],
+                            done_bool[:, idx],
+                            h0_start[:, idx],
+                            return_opp_preds=True,
+                        )
+                    else:
+                        new_lp, ent, new_val = model.evaluate_sequences(
+                            slice_public_obs_v3(obs_seq, idx),
+                            priv_buf[:, idx],
+                            mask_buf[:, idx],
+                            act_buf[:, idx],
+                            done_bool[:, idx],
+                            h0_start[:, idx],
+                        )
+                        feat_seq = None
                     ratio = torch.exp(new_lp - logp_buf[:, idx])
                     mb_adv = adv[:, idx]
                     s1 = ratio * mb_adv
@@ -563,11 +709,22 @@ def train(args):
                     ent_loss = ent.mean()
                     loss = pg_loss + args.vf_coef * vf_loss - ent_coef * ent_loss
 
+                    if feat_seq is not None:
+                        op_loss = model.compute_opp_pred_loss(feat_seq, opp_act_buf[:, idx])
+                        loss = loss + args.opp_pred_coef * op_loss
+                        opp_losses.append(float(op_loss.item()))
+
                     if bc_aux_cur > 0.0 and bc_n > 0:
                         b_sz = min(args.bc_batch_size, bc_n)
                         b_idx = torch.randint(0, bc_n, (b_sz,), device=device)
-                        obs_b, mask_b, act_b, w_b = _slice_bc_batch(bc_train, b_idx)
-                        aux_loss, _ = model.compute_bc_loss(obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing)
+                        obs_b, mask_b, act_b, opp_b, w_b = _slice_bc_batch(bc_train, b_idx)
+                        if is_v32:
+                            aux_loss, _ = model.compute_bc_loss(
+                                obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing,
+                                opp_actions=opp_b, opp_pred_coef=args.opp_pred_coef,
+                            )
+                        else:
+                            aux_loss, _ = model.compute_bc_loss(obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing)
                         loss = loss + bc_aux_cur * aux_loss
                         bc_aux_vals.append(float(aux_loss.item()))
 
@@ -582,7 +739,7 @@ def train(args):
             dt = time.perf_counter() - t_start
             sps = (T * B) / max(1e-6, dt)
             log_row = {
-                'update': update, 'mode': cur_mode, 'opp': opp_kind,
+                'update': update, 'arch': args.arch, 'mode': cur_mode, 'opp': opp_kind,
                 'sps': round(sps, 1),
                 'pg_loss': round(float(np.mean(pg_losses)), 4),
                 'vf_loss': round(float(np.mean(vf_losses)), 4),
@@ -592,6 +749,8 @@ def train(args):
                 'ep_cnt': ep_cnt, 'ep_errs': ep_errs,
                 'avg_turn': round(ep_turns / max(1, ep_cnt), 1),
             }
+            if opp_losses:
+                log_row['opp_pred_loss'] = round(float(np.mean(opp_losses)), 4)
             if bc_aux_vals:
                 log_row['bc_aux_loss'] = round(float(np.mean(bc_aux_vals)), 4)
 
@@ -626,26 +785,41 @@ def train(args):
                 log_row['active_switch_rate'] = round(r_heur['active_switch_rate'], 4)
                 log_row['repeat_noop_guard_rate'] = round(r_heur['repeat_noop_guard_rate'], 4)
                 if bc_val is not None:
-                    h_top1 = evaluate_bc_top1_v3(model, bc_val)
-                    if h_top1 is not None:
-                        log_row['human_top1'] = round(h_top1, 4)
+                    bm = evaluate_bc_metrics_v3(model, bc_val)
+                    if bm['human_top1'] is not None:
+                        log_row['human_top1'] = round(bm['human_top1'], 4)
+                    if bm['human_switch_top1'] is not None:
+                        log_row['human_switch_top1'] = round(bm['human_switch_top1'], 4)
+                    if bm['opp_switch_acc'] is not None:
+                        log_row['opp_switch_acc'] = round(bm['opp_switch_acc'], 4)
                 if v2_path is not None:
                     rv2 = evaluate_vs_v2_baseline(
                         model, v2_path, games=args.eval_games, mode='meta_teams',
                         max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
                     )
                     log_row['vs_v2_baseline'] = round(rv2['win_rate'], 3)
+                if v31_path is not None:
+                    rv31 = evaluate_vs_v3_baseline(
+                        model, v31_path, games=args.eval_games, mode='meta_teams',
+                        max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                    )
+                    log_row['vs_v3_1'] = round(rv31['win_rate'], 3)
+                    if rv31['win_rate'] > best_v3_1:
+                        best_v3_1 = rv31['win_rate']
+                        _save_best_ckpt(model, save_dir, 'best_v3_1', 'vs_v3_1', best_v3_1, update)
 
                 if r_heur['win_rate'] > best_heuristic:
                     best_heuristic = r_heur['win_rate']
                     _save_best_heuristic(model, save_dir, best_heuristic, update)
 
                 torch.save({
+                    'arch': args.arch,
                     'model': model.state_dict(),
                     'optimizer': optimizer.state_dict(),
                     'update': update,
                     'pool_stats': pool_stats,
                     'best_heuristic': best_heuristic,
+                    'best_v3_1': best_v3_1,
                     'args': vars(args),
                 }, latest_path)
                 model.export_actor_bundle(save_dir / 'actor_latest.pt')
@@ -658,14 +832,16 @@ def train(args):
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description='V3.1 明牌 6v6 通用多宠 PPO 训练器')
+    p = argparse.ArgumentParser(description='V3.2 明牌 6v6 通用多宠 PPO 训练器')
+    p.add_argument('--arch', choices=('v3_1', 'v3_2'), default='v3_2')
     p.add_argument('--pool-mode', choices=('meta_teams', 'meta_pool', 'full_pool', 'curriculum'), default='curriculum')
     p.add_argument('--meta-pool-ratio', type=float, default=0.20)
-    p.add_argument('--coach-prob', type=float, default=0.35)
-    p.add_argument('--pfsp-prob', type=float, default=0.35)
+    p.add_argument('--coach-prob', type=float, default=0.15)
+    p.add_argument('--tactical-prob', type=float, default=0.10)
+    p.add_argument('--pfsp-prob', type=float, default=0.45)
     p.add_argument('--num-envs', type=int, default=12)
     p.add_argument('--rollout-steps', type=int, default=128)
-    p.add_argument('--total-updates', type=int, default=400)
+    p.add_argument('--total-updates', type=int, default=500)
     p.add_argument('--num-minibatches', type=int, default=4)
     p.add_argument('--ppo-epochs', type=int, default=3)
     p.add_argument('--gamma', type=float, default=0.995)
@@ -674,6 +850,7 @@ def parse_args(argv=None):
     p.add_argument('--lr', type=float, default=2e-4)
     p.add_argument('--clip-coef', type=float, default=0.15)
     p.add_argument('--vf-coef', type=float, default=0.5)
+    p.add_argument('--opp-pred-coef', type=float, default=0.10)
     p.add_argument('--ent-start', type=float, default=0.015)
     p.add_argument('--ent-end', type=float, default=0.005)
     p.add_argument('--no-pbrs', action='store_true')
@@ -686,13 +863,14 @@ def parse_args(argv=None):
     p.add_argument('--eval-seed', type=int, default=10000)
     p.add_argument('--export-loss-reports', type=int, default=2)
     p.add_argument('--bc-demos', type=str, default='')
-    p.add_argument('--bc-pretrain-epochs', type=int, default=5)
+    p.add_argument('--bc-pretrain-epochs', type=int, default=6)
     p.add_argument('--bc-batch-size', type=int, default=256)
     p.add_argument('--bc-lr', type=float, default=1e-3)
     p.add_argument('--bc-label-smoothing', type=float, default=0.05)
     p.add_argument('--bc-weight-decay', type=float, default=1e-4)
     p.add_argument('--bc-aux-coef', type=float, default=0.08)
     p.add_argument('--v2-baseline', type=str, default='')
+    p.add_argument('--v3-1-baseline', type=str, default='')
     p.add_argument('--save-dir', type=str, default='D2/ai_v3/checkpoints')
     p.add_argument('--resume', action='store_true')
     p.add_argument('--device', type=str, default='cuda')

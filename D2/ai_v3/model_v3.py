@@ -13,6 +13,7 @@ from ai_v3.obs_v3 import (
     GLOBAL_FEAT_DIM_V3,
     HISTORY_LEN,
     HISTORY_STEP_DIM,
+    MATCHUP_FEAT_DIM,
     PANEL_INFER_PER_SLOT_DIM,
     PET_VOCAB_SIZE,
     PRIVILEGED_OBS_DIM,
@@ -31,7 +32,8 @@ from ai_v3.obs_v3 import (
 
 
 def collate_public_obs_v3(obs_list: list[dict], device=None) -> dict[str, torch.Tensor]:
-    """将 B 个 obs_v3 dict 打包为张量字典（批维度 dim=0）。"""
+    """将 B 个 obs_v3 dict 打包为张量字典（批维度 dim=0，兼容缺失 matchup_6x6 的旧数据）。"""
+    zero_mat = [[[0.0] * MATCHUP_FEAT_DIM for _ in range(6)] for _ in range(6)]
     return {
         'global_ids': torch.tensor([o['global_ids'] for o in obs_list], dtype=torch.long, device=device),
         'global_feats': torch.tensor([o['global_feats'] for o in obs_list], dtype=torch.float32, device=device),
@@ -52,6 +54,7 @@ def collate_public_obs_v3(obs_list: list[dict], device=None) -> dict[str, torch.
         'active_skill_feats': torch.tensor([o['active_skill_feats'] for o in obs_list], dtype=torch.float32, device=device),
         'action_mem': torch.tensor([o['action_mem'] for o in obs_list], dtype=torch.float32, device=device),
         'turn_history': torch.tensor([o['turn_history'] for o in obs_list], dtype=torch.float32, device=device),
+        'matchup_6x6': torch.tensor([o.get('matchup_6x6', zero_mat) for o in obs_list], dtype=torch.float32, device=device),
     }
 
 
@@ -82,6 +85,8 @@ class _ResBlock(nn.Module):
 
 class UniversalBattleACV3(nn.Module):
     """V3.1 控制变量主干：保留 V2 Slot-Equivariant 共享打分头与 GRU，接入明牌 12 宠/语义/反推/8 回合历史。"""
+
+    arch = 'v3_1'
 
     def __init__(
         self,
@@ -423,12 +428,476 @@ class UniversalBattleACV3(nn.Module):
             for k, v in self.state_dict().items()
             if not k.startswith('value_head.')
         }
-        torch.save({'actor_state_dict': state, 'config': dict(self.config)}, str(path))
+        torch.save({'arch': self.arch, 'actor_state_dict': state, 'config': dict(self.config)}, str(path))
 
 
-def load_actor_bundle_v3(path: str | Path, device: str | torch.device = 'cpu') -> UniversalBattleACV3:
+class UniversalBattleACV32(nn.Module):
+    """V3.2 主干：12 宠 Team Transformer + 客观 6×6 对位汇总 + GRU(256) + 分层留场/换宠头 + 对手动作预测头。"""
+
+    arch = 'v3_2'
+
+    def __init__(
+        self,
+        *,
+        pet_vocab_size: int = PET_VOCAB_SIZE,
+        talent_vocab_size: int = TALENT_VOCAB_SIZE,
+        skill_vocab_size: int = SKILL_VOCAB_SIZE,
+        type_vocab_size: int = TYPE_VOCAB_SIZE,
+        weather_vocab_size: int = WEATHER_VOCAB_SIZE,
+        env_vocab_size: int = ENV_VOCAB_SIZE,
+        global_feat_dim: int = GLOBAL_FEAT_DIM_V3,
+        slot_feat_dim: int = SLOT_FEAT_DIM_V3,
+        skill_sem_dim: int = SKILL_SEMANTIC_DIM,
+        panel_infer_dim: int = PANEL_INFER_PER_SLOT_DIM,
+        active_skill_feat_dim: int = ACTIVE_SKILL_FEAT_DIM_V3,
+        action_mem_dim: int = ACTION_MEM_DIM_V3,
+        matchup_feat_dim: int = MATCHUP_FEAT_DIM,
+        history_len: int = HISTORY_LEN,
+        history_step_dim: int = HISTORY_STEP_DIM,
+        priv_dim: int = PRIVILEGED_OBS_DIM,
+        act_dim: int = ACTION_DIM,
+        d_model: int = 160,
+        nhead: int = 4,
+        num_layers: int = 3,
+        dim_feedforward: int = 320,
+        hidden_dim: int = 256,
+    ):
+        super().__init__()
+        self.config = {
+            'pet_vocab_size': pet_vocab_size,
+            'talent_vocab_size': talent_vocab_size,
+            'skill_vocab_size': skill_vocab_size,
+            'type_vocab_size': type_vocab_size,
+            'weather_vocab_size': weather_vocab_size,
+            'env_vocab_size': env_vocab_size,
+            'global_feat_dim': global_feat_dim,
+            'slot_feat_dim': slot_feat_dim,
+            'skill_sem_dim': skill_sem_dim,
+            'panel_infer_dim': panel_infer_dim,
+            'active_skill_feat_dim': active_skill_feat_dim,
+            'action_mem_dim': action_mem_dim,
+            'matchup_feat_dim': matchup_feat_dim,
+            'history_len': history_len,
+            'history_step_dim': history_step_dim,
+            'priv_dim': priv_dim,
+            'act_dim': act_dim,
+            'd_model': d_model,
+            'nhead': nhead,
+            'num_layers': num_layers,
+            'dim_feedforward': dim_feedforward,
+            'hidden_dim': hidden_dim,
+        }
+        self.d_model = d_model
+        self.hidden_dim = hidden_dim
+        self.act_dim = act_dim
+        self.priv_dim = priv_dim
+        self.matchup_feat_dim = matchup_feat_dim
+
+        self.pet_emb = nn.Embedding(pet_vocab_size, 24, padding_idx=0)
+        self.talent_emb = nn.Embedding(talent_vocab_size, 8, padding_idx=0)
+        self.skill_emb = nn.Embedding(skill_vocab_size, 16, padding_idx=0)
+        self.type_emb = nn.Embedding(type_vocab_size, 8, padding_idx=0)
+        self.weather_emb = nn.Embedding(weather_vocab_size, 8, padding_idx=0)
+        self.env_emb = nn.Embedding(env_vocab_size, 8, padding_idx=0)
+        self.status_emb = nn.Linear(len(STATUSES), 12, bias=False)
+        self.side_emb = nn.Embedding(2, 8)
+        self.pos_emb = nn.Embedding(6, 8)
+
+        # 置换不变技能池化（保证 m0 <-> m3 不扰动节点表征与全局表征）
+        self.pet_skill_proj = nn.Sequential(
+            nn.Linear(16 + SLOT_SKILL_DYNAMIC_DIM + skill_sem_dim, 32),
+            nn.SiLU(),
+        )
+        slot_base_dim = SLOT_SKILLS_START_V3  # 60
+        # 融合 matchup_6x6 行/列 mean+max 汇总 (2 * matchup_feat_dim = 10)
+        slot_in_dim = 24 + 8 + 2 * 8 + 2 * 32 + 12 + 8 + 8 + slot_base_dim + panel_infer_dim + 2 * matchup_feat_dim
+        self.slot_to_token = nn.Sequential(
+            nn.Linear(slot_in_dim, d_model),
+            nn.LayerNorm(d_model),
+            nn.SiLU(),
+        )
+
+        # 12 宠 Team Transformer (3 层, 4 头, d_model=160, ff=320, Pre-LN)
+        enc_layer = nn.TransformerEncoderLayer(
+            d_model=d_model,
+            nhead=nhead,
+            dim_feedforward=dim_feedforward,
+            dropout=0.0,
+            activation='gelu',
+            batch_first=True,
+            norm_first=True,
+        )
+        self.team_transformer = nn.TransformerEncoder(enc_layer, num_layers=num_layers, enable_nested_tensor=False)
+        self.token_norm = nn.LayerNorm(d_model)
+
+        # 团队池化 + 展平压缩
+        self.team_flat_proj = nn.Sequential(
+            nn.Linear(12 * d_model, 256),
+            nn.LayerNorm(256),
+            nn.SiLU(),
+        )
+
+        # 8 回合历史编码器
+        self.hist_step_proj = nn.Sequential(
+            nn.Linear(history_step_dim, 16),
+            nn.SiLU(),
+        )
+        self.hist_proj = nn.Sequential(
+            nn.Linear(history_len * 16, 64),
+            nn.LayerNorm(64),
+            nn.SiLU(),
+        )
+
+        # 全局融合 -> GRU(256)
+        amem_inv_dim = 1 + (action_mem_dim - 4)
+        fusion_in_dim = 8 + 8 + global_feat_dim + amem_inv_dim + 64 + 256 + 4 * d_model
+        self.fusion = nn.Sequential(
+            nn.Linear(fusion_in_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.SiLU(),
+        )
+        self.res_block = _ResBlock(hidden_dim)
+        self.gru = nn.GRU(hidden_dim, hidden_dim, batch_first=False)
+
+        # 分层动作门控头: [stay(skills), switch, wait]
+        self.gate_head = nn.Sequential(
+            nn.Linear(hidden_dim, 128),
+            nn.SiLU(),
+            nn.Linear(128, 3),
+        )
+        # 留场技能共享打分头（严格置换等变）
+        self.skill_scorer = nn.Sequential(
+            nn.Linear(hidden_dim + 16 + active_skill_feat_dim, 128),
+            nn.LayerNorm(128),
+            nn.SiLU(),
+            nn.Linear(128, 64),
+            nn.SiLU(),
+            nn.Linear(64, 1),
+        )
+        # 换宠替补共享打分头（读取 Transformer 输出节点表征）
+        self.switch_scorer = nn.Sequential(
+            nn.Linear(hidden_dim + d_model, 128),
+            nn.LayerNorm(128),
+            nn.SiLU(),
+            nn.Linear(128, 64),
+            nn.SiLU(),
+            nn.Linear(64, 1),
+        )
+
+        # 对手动作预测辅助头（仅看决策前 feat，绝不泄露未来信息）
+        self.opp_switch_head = nn.Sequential(
+            nn.Linear(hidden_dim, 128),
+            nn.SiLU(),
+            nn.Linear(128, 2),
+        )
+        self.opp_action_head = nn.Sequential(
+            nn.Linear(hidden_dim, 128),
+            nn.SiLU(),
+            nn.Linear(128, act_dim),
+        )
+
+        self.value_head = nn.Sequential(
+            nn.Linear(hidden_dim + priv_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.SiLU(),
+            nn.Linear(hidden_dim, 128),
+            nn.SiLU(),
+            nn.Linear(128, 1),
+        )
+
+    def init_hidden(self, batch_size: int, device=None) -> torch.Tensor:
+        return torch.zeros(1, batch_size, self.hidden_dim, device=device)
+
+    @staticmethod
+    def _safe_masked_log_softmax(logits: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """安全掩码 log_softmax：即使某行全 False 也不产生 NaN 梯度。"""
+        has_any = mask.any(dim=-1, keepdim=True)
+        safe_mask = torch.where(has_any, mask, torch.ones_like(mask))
+        masked = logits.masked_fill(~safe_mask, -1e9)
+        lp = F.log_softmax(masked, dim=-1)
+        return torch.where(mask, lp, torch.full_like(lp, -1e9))
+
+    def _build_side_tokens(
+        self,
+        pet_ids: torch.Tensor,
+        talent_ids: torch.Tensor,
+        type_ids: torch.Tensor,
+        skill_ids: torch.Tensor,
+        skill_sem: torch.Tensor,
+        slot_feats: torch.Tensor,
+        panel_infer: torch.Tensor,
+        matchup_summary: torch.Tensor,
+        side_idx: int,
+    ) -> torch.Tensor:
+        N = pet_ids.shape[0]
+        dev = pet_ids.device
+        p_e = self.pet_emb(pet_ids)
+        tl_e = self.talent_emb(talent_ids)
+        t_e = self.type_emb(type_ids).reshape(N, 6, -1)
+
+        sk_emb = self.skill_emb(skill_ids)
+        sk_dyn = slot_feats[:, :, SLOT_SKILLS_START_V3:].reshape(N, 6, 4, SLOT_SKILL_DYNAMIC_DIM)
+        sk_h = self.pet_skill_proj(torch.cat([sk_emb, sk_dyn, skill_sem], dim=-1))
+        sk_pool = torch.cat([sk_h.mean(dim=2), sk_h.max(dim=2).values], dim=-1)
+
+        st_e = self.status_emb(slot_feats[:, :, SLOT_STATUS_START_V3:SLOT_STATUS_END_V3])
+        sd_e = self.side_emb(torch.full((N, 6), side_idx, dtype=torch.long, device=dev))
+        pos_idx = torch.arange(6, dtype=torch.long, device=dev).unsqueeze(0).expand(N, 6)
+        pos_e = self.pos_emb(pos_idx)
+        base_feats = slot_feats[:, :, :SLOT_SKILLS_START_V3]
+
+        x = torch.cat([p_e, tl_e, t_e, sk_pool, st_e, sd_e, pos_e, base_feats, panel_infer, matchup_summary], dim=-1)
+        return self.slot_to_token(x)
+
+    def encode_public_with_tokens(self, obs_dict: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+        g_ids = obs_dict['global_ids']
+        N = g_ids.shape[0]
+        dev = g_ids.device
+        w_e = self.weather_emb(g_ids[:, 0])
+        e_e = self.env_emb(g_ids[:, 1])
+
+        mat = obs_dict.get('matchup_6x6')
+        if mat is None:
+            mat = torch.zeros((N, 6, 6, self.matchup_feat_dim), dtype=obs_dict['own_slot_feats'].dtype, device=dev)
+        # 己方槽位汇总 (dim=2: over opp 6), 敌方槽位汇总 (dim=1: over own 6)
+        own_mat_sum = torch.cat([mat.mean(dim=2), mat.max(dim=2).values], dim=-1)  # (N, 6, 10)
+        opp_mat_sum = torch.cat([mat.mean(dim=1), mat.max(dim=1).values], dim=-1)  # (N, 6, 10)
+
+        zero_infer = torch.zeros((N, 6, PANEL_INFER_PER_SLOT_DIM), dtype=obs_dict['own_slot_feats'].dtype, device=dev)
+        own_in = self._build_side_tokens(
+            obs_dict['own_pet_ids'], obs_dict['own_talent_ids'], obs_dict['own_type_ids'],
+            obs_dict['own_skill_ids'], obs_dict['own_skill_sem'], obs_dict['own_slot_feats'],
+            zero_infer, own_mat_sum, side_idx=0,
+        )
+        opp_in = self._build_side_tokens(
+            obs_dict['opp_pet_ids'], obs_dict['opp_talent_ids'], obs_dict['opp_type_ids'],
+            obs_dict['opp_skill_ids'], obs_dict['opp_skill_sem'], obs_dict['opp_slot_feats'],
+            obs_dict['opp_panel_infer'], opp_mat_sum, side_idx=1,
+        )
+
+        tokens = self.token_norm(self.team_transformer(torch.cat([own_in, opp_in], dim=1)))  # (N, 12, d_model)
+        own_tok = tokens[:, :6, :]
+        opp_tok = tokens[:, 6:, :]
+        flat_h = self.team_flat_proj(tokens.reshape(N, -1))
+        pool_h = torch.cat([
+            own_tok.mean(dim=1), own_tok.max(dim=1).values,
+            opp_tok.mean(dim=1), opp_tok.max(dim=1).values,
+        ], dim=-1)
+
+        hist_h = self.hist_proj(self.hist_step_proj(obs_dict['turn_history']).reshape(N, -1))
+        am = obs_dict['action_mem']
+        am_inv = torch.cat([am[:, 0:4].sum(dim=-1, keepdim=True), am[:, 4:]], dim=-1)
+        cat = torch.cat([w_e, e_e, obs_dict['global_feats'], am_inv, hist_h, flat_h, pool_h], dim=-1)
+        return self.res_block(self.fusion(cat)), own_tok
+
+    def _hierarchical_log_probs(
+        self,
+        feat: torch.Tensor,
+        own_tok: torch.Tensor,
+        active_skill_ids: torch.Tensor,
+        active_skill_feats: torch.Tensor,
+        mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """分层门控：log P(a) = log P(cat(a)) + log P(a | cat(a))，严格保证非法概率为 0、合法和为 1。"""
+        sk_mask = mask[..., :4]
+        sw_mask = mask[..., 4:10]
+        wt_mask = mask[..., 10:11]
+        cat_mask = torch.cat([
+            sk_mask.any(dim=-1, keepdim=True),
+            sw_mask.any(dim=-1, keepdim=True),
+            wt_mask,
+        ], dim=-1)  # (..., 3)
+
+        gate_lp = self._safe_masked_log_softmax(self.gate_head(feat), cat_mask)
+
+        sk_emb = self.skill_emb(active_skill_ids)
+        feat_sk = feat.unsqueeze(-2).expand(*feat.shape[:-1], 4, self.hidden_dim)
+        sk_logits = self.skill_scorer(torch.cat([feat_sk, sk_emb, active_skill_feats], dim=-1)).squeeze(-1)
+        sk_lp = self._safe_masked_log_softmax(sk_logits, sk_mask)
+
+        feat_sw = feat.unsqueeze(-2).expand(*feat.shape[:-1], 6, self.hidden_dim)
+        sw_logits = self.switch_scorer(torch.cat([feat_sw, own_tok], dim=-1)).squeeze(-1)
+        sw_lp = self._safe_masked_log_softmax(sw_logits, sw_mask)
+
+        joint_sk = torch.where(sk_mask, gate_lp[..., 0:1] + sk_lp, torch.full_like(sk_lp, -1e9))
+        joint_sw = torch.where(sw_mask, gate_lp[..., 1:2] + sw_lp, torch.full_like(sw_lp, -1e9))
+        joint_wt = torch.where(wt_mask, gate_lp[..., 2:3], torch.full_like(wt_mask, -1e9, dtype=gate_lp.dtype))
+        return torch.cat([joint_sk, joint_sw, joint_wt], dim=-1)
+
+    def forward_policy_logits(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        h: torch.Tensor | None = None,
+        mask: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        B = obs_dict['global_ids'].shape[0]
+        if h is None:
+            h = self.init_hidden(B, device=obs_dict['global_ids'].device)
+        if mask is None:
+            mask = torch.ones((B, self.act_dim), dtype=torch.bool, device=obs_dict['global_ids'].device)
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        gru_out, next_h = self.gru(emb.unsqueeze(0), h)
+        feat = gru_out.squeeze(0)
+        log_probs = self._hierarchical_log_probs(
+            feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+        )
+        return log_probs, next_h
+
+    @torch.no_grad()
+    def predict_opponent_probs(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        h: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """推理期接口（供 V3.3 搜索复用）：返回 (opp_switch_probs: (B,2), opp_action_probs: (B,11))。"""
+        B = obs_dict['global_ids'].shape[0]
+        if h is None:
+            h = self.init_hidden(B, device=obs_dict['global_ids'].device)
+        emb, _ = self.encode_public_with_tokens(obs_dict)
+        gru_out, _ = self.gru(emb.unsqueeze(0), h)
+        feat = gru_out.squeeze(0)
+        sw_probs = F.softmax(self.opp_switch_head(feat), dim=-1)
+        act_probs = F.softmax(self.opp_action_head(feat), dim=-1)
+        return sw_probs, act_probs
+
+    def compute_opp_pred_loss(self, feat: torch.Tensor, opp_actions: torch.Tensor) -> torch.Tensor:
+        """基于决策前 feat 对公开已发生的对手动作计算交叉熵辅助损失。"""
+        valid = opp_actions >= 0
+        if not valid.any():
+            return feat.sum() * 0.0
+        f_v = feat[valid]
+        a_v = opp_actions[valid]
+        sw_t = (a_v >= 4).long()
+        sw_loss = F.cross_entropy(self.opp_switch_head(f_v), sw_t)
+        act_loss = F.cross_entropy(self.opp_action_head(f_v), a_v)
+        return 0.5 * (sw_loss + act_loss)
+
+    def compute_bc_loss(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        mask: torch.Tensor,
+        actions: torch.Tensor,
+        weights: torch.Tensor | None = None,
+        label_smoothing: float = 0.05,
+        opp_actions: torch.Tensor | None = None,
+        opp_pred_coef: float = 0.0,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        B = obs_dict['global_ids'].shape[0]
+        h = self.init_hidden(B, device=obs_dict['global_ids'].device)
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        gru_out, _ = self.gru(emb.unsqueeze(0), h)
+        feat = gru_out.squeeze(0)
+        log_probs = self._hierarchical_log_probs(
+            feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+        )
+        if label_smoothing > 0.0:
+            n_legal = mask.float().sum(dim=-1, keepdim=True).clamp(min=1.0)
+            smooth = label_smoothing / n_legal
+            targets = torch.where(mask, smooth, torch.zeros_like(log_probs))
+            targets.scatter_add_(
+                -1,
+                actions.unsqueeze(-1),
+                torch.full_like(actions.unsqueeze(-1), 1.0 - label_smoothing, dtype=log_probs.dtype),
+            )
+            per_ex_loss = -(targets * log_probs).sum(dim=-1)
+        else:
+            per_ex_loss = -log_probs.gather(-1, actions.unsqueeze(-1)).squeeze(-1)
+
+        if weights is not None:
+            w = weights.float()
+            loss = (per_ex_loss * w).sum() / w.sum().clamp(min=1e-8)
+        else:
+            loss = per_ex_loss.mean()
+
+        if opp_actions is not None and opp_pred_coef > 0.0:
+            loss = loss + opp_pred_coef * self.compute_opp_pred_loss(feat, opp_actions)
+
+        preds = log_probs.argmax(dim=-1)
+        top1_acc = (preds == actions).float().mean()
+        return loss, top1_acc
+
+    @torch.no_grad()
+    def act(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        priv: torch.Tensor | None,
+        mask: torch.Tensor,
+        h: torch.Tensor,
+        *,
+        deterministic: bool = False,
+    ):
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        gru_out, next_h = self.gru(emb.unsqueeze(0), h)
+        feat = gru_out.squeeze(0)
+        log_probs_all = self._hierarchical_log_probs(
+            feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+        )
+        dist = Categorical(logits=log_probs_all)
+        action = log_probs_all.argmax(dim=-1) if deterministic else dist.sample()
+        log_prob = dist.log_prob(action)
+        value = self.value_head(torch.cat([feat, priv], dim=-1)).squeeze(-1) if priv is not None else None
+        return action, log_prob, value, next_h, dist.probs
+
+    def evaluate_sequences(
+        self,
+        obs_seq: dict[str, torch.Tensor],
+        priv_seq: torch.Tensor,
+        mask_seq: torch.Tensor,
+        act_seq: torch.Tensor,
+        done_seq: torch.Tensor,
+        h0: torch.Tensor,
+        *,
+        return_opp_preds: bool = False,
+    ):
+        T, B = act_seq.shape
+        flat_obs = {k: v.reshape(T * B, *v.shape[2:]) for k, v in obs_seq.items()}
+        emb_flat, own_tok_flat = self.encode_public_with_tokens(flat_obs)
+        emb_seq = emb_flat.reshape(T, B, self.hidden_dim)
+        own_tok_seq = own_tok_flat.reshape(T, B, 6, self.d_model)
+
+        feats = []
+        h = h0
+        for t in range(T):
+            out, h = self.gru(emb_seq[t : t + 1], h)
+            feats.append(out.squeeze(0))
+            if done_seq[t].any():
+                keep = (~done_seq[t]).float().view(1, B, 1)
+                h = h * keep
+
+        feat_seq = torch.stack(feats, dim=0)
+        log_probs_all = self._hierarchical_log_probs(
+            feat_seq, own_tok_seq, obs_seq['active_skill_ids'], obs_seq['active_skill_feats'], mask_seq,
+        )
+        dist = Categorical(logits=log_probs_all)
+        log_probs = dist.log_prob(act_seq)
+        entropy = dist.entropy()
+        values = self.value_head(torch.cat([feat_seq, priv_seq], dim=-1)).squeeze(-1)
+        if return_opp_preds:
+            return log_probs, entropy, values, feat_seq
+        return log_probs, entropy, values
+
+    def export_actor_bundle(self, path: str | Path) -> None:
+        state = {
+            k: v.detach().cpu()
+            for k, v in self.state_dict().items()
+            if not k.startswith('value_head.')
+        }
+        torch.save({'arch': self.arch, 'actor_state_dict': state, 'config': dict(self.config)}, str(path))
+
+
+def build_model_v3(arch: str = 'v3_2', **kwargs) -> nn.Module:
+    if arch == 'v3_1':
+        return UniversalBattleACV3(**kwargs)
+    if arch == 'v3_2':
+        return UniversalBattleACV32(**kwargs)
+    raise ValueError(f'未知 V3 模型架构: {arch}')
+
+
+def load_actor_bundle_v3(path: str | Path, device: str | torch.device = 'cpu'):
     ckpt = torch.load(str(path), map_location=device, weights_only=False)
-    model = UniversalBattleACV3(**ckpt['config']).to(device)
+    cfg = dict(ckpt.get('config', {}))
+    arch = ckpt.get('arch') or ('v3_2' if 'd_model' in cfg else 'v3_1')
+    model = build_model_v3(arch, **cfg).to(device)
     model.load_state_dict(ckpt['actor_state_dict'], strict=False)
     model.eval()
     return model

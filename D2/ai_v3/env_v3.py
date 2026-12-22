@@ -391,6 +391,7 @@ class LadderBattleEnvV3:
             'free_switch_opportunity': free_switch_opp,
             'active_switch': active_switch,
             'repeat_noop_guard': repeat_noop_guard,
+            'opp_public_act': -1 if pending else int(self.tracker.last_opp_public_action[0]),
         }
         pub, priv, masks = self._obs_bundle()
         return pub, priv, masks, (rew0, rew1), self.done, info
@@ -437,6 +438,7 @@ def _worker_loop_v3(conn, cfg: dict):
     if d2_dir not in sys.path:
         sys.path.insert(0, d2_dir)
     from ai_v2.bots_v2 import HeuristicBotV2
+    from ai_v3.bots_v3 import SwitchPressBot
 
     env = LadderBattleEnvV3(
         mode=cfg['mode'],
@@ -450,6 +452,7 @@ def _worker_loop_v3(conn, cfg: dict):
         seed=cfg['seed'],
     )
     coach = HeuristicBotV2(seed=cfg['seed'] + 1009)
+    tactical = SwitchPressBot(seed=cfg['seed'] + 2027)
     err_reports: list[dict] = []
 
     while True:
@@ -470,6 +473,8 @@ def _worker_loop_v3(conn, cfg: dict):
             try:
                 if a1 == -1:
                     a1 = coach.select_action(env.game, 1, env.legal_commands(1))
+                elif a1 == -2:
+                    a1 = tactical.select_action(env.game, 1, env.legal_commands(1))
                 pub, priv, masks, rews, done, info = env.step(a0, a1)
                 if done:
                     ep_info = dict(info)

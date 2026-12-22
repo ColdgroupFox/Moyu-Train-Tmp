@@ -109,6 +109,9 @@ ACTIVE_SKILL_FEAT_DIM_V3 = ACTIVE_SKILL_DYNAMIC_DIM_V3 + SKILL_SEMANTIC_DIM  # 3
 # action_mem (23 维)
 ACTION_MEM_DIM_V3 = 23
 
+# matchup_6x6 (6, 6, 5): [own_max_eff, opp_max_eff, cost_diff, both_alive, own_disrupt_cov]
+MATCHUP_FEAT_DIM = 5
+
 # 常用保护/减伤/限伤键（严格只读取公开机制状态，绝不读隐藏面板或实际威力）
 _ENTRY_PROTECT_KEYS = ('aodou_entry_uses', 'entry_protect_uses')
 _DMG_RED_LOCAL_KEYS = ('zhiyao_buff', 'yaojie', 'xuanhua', 'changyu_fixed_red', 'zhengui', 'nahuo', 'tengwu')
@@ -600,6 +603,75 @@ def _encode_slot_v3(game, viewer_side: int, target_side: int, slot: int, turns_o
     return pet_id, talent_id, type_ids, skill_ids, skill_sem, slot_feats
 
 
+def _max_skill_eff(attacker_pet, attacker_pps, defender_types: tuple[str, ...]) -> float:
+    """仅用公开技能属性/PP 与防守方公开属性计算最大克制倍率（绝不读真实五维）。"""
+    if not defender_types:
+        return 1.0
+    best = 0.0
+    for idx, sk in enumerate(attacker_pet.skills[:4]):
+        cur_pp = attacker_pps[idx] if idx < len(attacker_pps) else 0
+        if cur_pp <= 0 or int(getattr(sk, 'power', 0) or 0) <= 0:
+            continue
+        if getattr(sk, 'fixed_formula', False):
+            rel = 1.0
+        else:
+            try:
+                sk_elem = getattr(sk, 'element', None) or '普通'
+                rel = float(type_relation(sk_elem, defender_types))
+            except Exception:
+                rel = 1.0
+        if rel > best:
+            best = rel
+    return min(4.0, best) / 4.0
+
+
+def _has_disrupt_cover(pet, pps) -> float:
+    """判断己方槽位是否具备有 PP 的清强/删 PP/控场拦截技能。"""
+    for idx, sk in enumerate(pet.skills[:4]):
+        cur_pp = pps[idx] if idx < len(pps) else 0
+        if cur_pp <= 0:
+            continue
+        sem = get_skill_semantic(int(getattr(sk, 'sid', 0) or 0), sk)
+        # sem[12]=has_clear_boost, sem[13]=has_del_pp, sem[14]=has_inflict_status
+        if sem[12] > 0.5 or sem[13] > 0.5 or sem[14] > 0.5:
+            return 1.0
+    return 0.0
+
+
+def compute_matchup_6x6(game, side: int) -> list[list[list[float]]]:
+    """计算客观 6×6 对位矩阵（严格零泄露：不读取敌方除 HP 外的任何真实数值）。"""
+    opp = 1 - side
+    own_team = game.battle.teams[side]
+    opp_team = game.battle.teams[opp]
+    mat: list[list[list[float]]] = []
+    for i in range(6):
+        row: list[list[float]] = []
+        has_own = i < len(own_team.members)
+        own_alive = has_own and own_team.members[i].hp > 0
+        own_pet = game.spec[side][i] if has_own else None
+        own_pps = game.pp[side][i] if has_own else ()
+        own_types = tuple(own_pet.types[:2]) if (own_pet and own_pet.types) else ()
+        own_cost = (int(getattr(own_pet, 'cost', 0) or 0) or 1) if own_pet else 0
+        own_disrupt = _has_disrupt_cover(own_pet, own_pps) if (own_pet and own_alive) else 0.0
+        for j in range(6):
+            has_opp = j < len(opp_team.members)
+            if not (has_own and has_opp):
+                row.append([0.0] * MATCHUP_FEAT_DIM)
+                continue
+            opp_alive = opp_team.members[j].hp > 0
+            opp_pet = game.spec[opp][j]
+            opp_pps = game.pp[opp][j]
+            opp_types = tuple(opp_pet.types[:2]) if opp_pet.types else ()
+            opp_cost = int(getattr(opp_pet, 'cost', 0) or 0) or 1
+            both_alive = 1.0 if (own_alive and opp_alive) else 0.0
+            own_eff = _max_skill_eff(own_pet, own_pps, opp_types) if own_alive else 0.0
+            opp_eff = _max_skill_eff(opp_pet, opp_pps, own_types) if opp_alive else 0.0
+            cost_diff = max(-1.0, min(1.0, (own_cost - opp_cost) / 4.0))
+            row.append([own_eff, opp_eff, cost_diff, both_alive, own_disrupt])
+        mat.append(row)
+    return mat
+
+
 def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None) -> dict:
     """提取 V3.1 明牌 6v6 零泄露公开观测。"""
     opp = 1 - side
@@ -762,4 +834,5 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
         'active_skill_feats': active_skill_feats,
         'action_mem': action_mem,
         'turn_history': turn_history,
+        'matchup_6x6': compute_matchup_6x6(game, side),
     }

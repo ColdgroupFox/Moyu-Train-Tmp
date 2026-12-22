@@ -1,4 +1,5 @@
 """Roco AI V3.1 明牌 6v6 通用对战环境、面板反推与训练模块（独立于 D2/ai_v2/）。"""
+from ai_v3.bots_v3 import SwitchPressBot
 from ai_v3.env_v3 import (
     LadderBattleEnvV3,
     SubprocLadderVecEnvV3,
@@ -12,10 +13,12 @@ from ai_v3.obs_v3 import (
     GLOBAL_FEAT_DIM_V3,
     HISTORY_LEN,
     HISTORY_STEP_DIM,
+    MATCHUP_FEAT_DIM,
     SLOT_FEAT_DIM_V3,
     TALENT_VOCAB,
     TALENT_VOCAB_SIZE,
     EventTrackerV3,
+    compute_matchup_6x6,
     extract_public_obs_v3,
     read_realtime_mechanisms,
 )
@@ -39,15 +42,18 @@ __all__ = [
     'GLOBAL_FEAT_DIM_V3',
     'HISTORY_LEN',
     'HISTORY_STEP_DIM',
+    'MATCHUP_FEAT_DIM',
     'PANEL_INFER_PER_SLOT_DIM',
     'SKILL_SEMANTIC_DIM',
     'SLOT_FEAT_DIM_V3',
+    'SwitchPressBot',
     'TALENT_VOCAB',
     'TALENT_VOCAB_SIZE',
     'EventTrackerV3',
     'LadderBattleEnvV3',
     'PanelInferV3',
     'SubprocLadderVecEnvV3',
+    'compute_matchup_6x6',
     'compute_potential',
     'compute_team_resource_value',
     'extract_public_obs_v3',
@@ -62,6 +68,8 @@ __all__ = [
 try:
     from ai_v3.model_v3 import (
         UniversalBattleACV3,
+        UniversalBattleACV32,
+        build_model_v3,
         collate_public_obs_v3,
         load_actor_bundle_v3,
         slice_public_obs_v3,
@@ -69,6 +77,8 @@ try:
     )
     __all__.extend([
         'UniversalBattleACV3',
+        'UniversalBattleACV32',
+        'build_model_v3',
         'collate_public_obs_v3',
         'load_actor_bundle_v3',
         'slice_public_obs_v3',

@@ -20,17 +20,22 @@ from ai_v3 import (
     GLOBAL_FEAT_DIM_V3,
     HISTORY_LEN,
     HISTORY_STEP_DIM,
+    MATCHUP_FEAT_DIM,
     PANEL_INFER_PER_SLOT_DIM,
     SKILL_SEMANTIC_DIM,
     SLOT_FEAT_DIM_V3,
     EventTrackerV3,
     LadderBattleEnvV3,
     PanelInferV3,
+    SwitchPressBot,
     UniversalBattleACV3,
+    UniversalBattleACV32,
+    build_model_v3,
     collate_public_obs_v3,
     compute_potential,
     extract_public_obs_v3,
     get_skill_semantic,
+    load_actor_bundle_v3,
     read_realtime_mechanisms,
 )
 from ai_v3 import train_ppo_v3
@@ -211,6 +216,7 @@ class AiV3Tests(unittest.TestCase):
         tmp_dir = Path(tempfile.mkdtemp(prefix='roco_v3_smoke_'))
         try:
             args1 = train_ppo_v3.parse_args([
+                '--arch', 'v3_1',
                 '--bc-demos', str(demos_path),
                 '--bc-pretrain-epochs', '2',
                 '--bc-aux-coef', '0.08',
@@ -234,6 +240,7 @@ class AiV3Tests(unittest.TestCase):
             self.assertTrue((tmp_dir / 'actor_best_heuristic.pt').is_file())
 
             args2 = train_ppo_v3.parse_args([
+                '--arch', 'v3_1',
                 '--bc-demos', str(demos_path),
                 '--bc-pretrain-epochs', '2',
                 '--pool-mode', 'meta_teams',
@@ -258,6 +265,184 @@ class AiV3Tests(unittest.TestCase):
             self.assertIn('active_switch_rate', rows[0])
             self.assertIn('repeat_noop_guard_rate', rows[0])
             self.assertIn('human_top1', rows[-1])
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_v32_params_forward_and_matchup_zero_leakage(self):
+        model = UniversalBattleACV32()
+        n_params = sum(p.numel() for p in model.parameters())
+        print(f'\n[UniversalBattleACV32] params={n_params:,}')
+        self.assertGreaterEqual(n_params, 1_500_000)
+        self.assertLessEqual(n_params, 2_600_000)
+
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
+        (pub0, _), _, (m0, _) = env.reset(seed=42)
+        mat = pub0['matchup_6x6']
+        self.assertEqual(len(mat), 6)
+        self.assertEqual(len(mat[0]), 6)
+        self.assertEqual(len(mat[0][0]), MATCHUP_FEAT_DIM)
+        self.assertTrue(all(math.isfinite(x) for row in mat for cell in row for x in cell))
+
+        # 篡改敌方全部非 HP 五维，matchup_6x6 与整个 obs_v3 必须逐字节不变
+        snap_before = json.dumps(pub0, sort_keys=True)
+        from dataclasses import replace
+        g = env.game
+        g.spec = (
+            g.spec[0],
+            tuple(replace(spec, attack=999, defense=999, magic=999, resist=999, speed=999) for spec in g.spec[1]),
+        )
+        pub_after = extract_public_obs_v3(g, 0, env.tracker)
+        self.assertEqual(snap_before, json.dumps(pub_after, sort_keys=True))
+
+    def test_v32_hierarchical_head_mask_replacement_and_equivariance(self):
+        torch.manual_seed(17)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=11)
+        (pub0, _), _, _ = env.reset(seed=11)
+        obs_t = collate_public_obs_v3([pub0])
+
+        # 1) 常规回合（技能+换宠）、阵亡补位（仅换宠）、仅技能（单类）
+        masks = [
+            [True, True, True, True, False, True, True, False, True, True, False],
+            [False, False, False, False, False, True, True, True, False, False, False],
+            [True, False, True, False, False, False, False, False, False, False, False],
+        ]
+        for mk in masks:
+            mk_t = torch.tensor([mk], dtype=torch.bool)
+            _, _, _, _, probs = model.act(obs_t, None, mk_t, model.init_hidden(1))
+            self.assertTrue(torch.isfinite(probs).all())
+            self.assertAlmostEqual(float(probs.sum().item()), 1.0, places=5)
+            for i, ok in enumerate(mk):
+                if not ok:
+                    self.assertEqual(float(probs[0, i].item()), 0.0)
+
+        # 2) m0 <-> m3 严格置换等变性
+        pub_swap = copy.deepcopy(pub0)
+        pub_swap['own_skill_ids'][0][0], pub_swap['own_skill_ids'][0][3] = (
+            pub_swap['own_skill_ids'][0][3], pub_swap['own_skill_ids'][0][0],
+        )
+        pub_swap['own_skill_sem'][0][0], pub_swap['own_skill_sem'][0][3] = (
+            pub_swap['own_skill_sem'][0][3], pub_swap['own_skill_sem'][0][0],
+        )
+        sf0 = pub_swap['own_slot_feats'][0]
+        b = SLOT_SKILLS_START_V3
+        s0, s3 = sf0[b : b + 5], sf0[b + 15 : b + 20]
+        sf0[b : b + 5], sf0[b + 15 : b + 20] = s3, s0
+        pub_swap['active_skill_ids'][0], pub_swap['active_skill_ids'][3] = (
+            pub_swap['active_skill_ids'][3], pub_swap['active_skill_ids'][0],
+        )
+        pub_swap['active_skill_feats'][0], pub_swap['active_skill_feats'][3] = (
+            pub_swap['active_skill_feats'][3], pub_swap['active_skill_feats'][0],
+        )
+        pub_swap['action_mem'][0], pub_swap['action_mem'][3] = (
+            pub_swap['action_mem'][3], pub_swap['action_mem'][0],
+        )
+        full_m = torch.tensor([[True] * 10 + [False]], dtype=torch.bool)
+        with torch.no_grad():
+            lr, _ = model.forward_policy_logits(obs_t, mask=full_m)
+            ls, _ = model.forward_policy_logits(collate_public_obs_v3([pub_swap]), mask=full_m)
+        self.assertAlmostEqual(float(lr[0, 0]), float(ls[0, 3]), delta=1e-4)
+        self.assertAlmostEqual(float(lr[0, 3]), float(ls[0, 0]), delta=1e-4)
+        for idx in (1, 2, 4, 5, 6, 7, 8, 9):
+            self.assertAlmostEqual(float(lr[0, idx]), float(ls[0, idx]), delta=1e-4)
+
+    def test_v32_opp_action_head_grad_and_predict_probs(self):
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=23)
+        (pub0, _), _, (m0, _) = env.reset(seed=23)
+        obs_t = collate_public_obs_v3([pub0])
+
+        sw_probs, act_probs = model.predict_opponent_probs(obs_t)
+        self.assertEqual(tuple(sw_probs.shape), (1, 2))
+        self.assertEqual(tuple(act_probs.shape), (1, ACTION_DIM))
+        self.assertAlmostEqual(float(sw_probs.sum().item()), 1.0, places=5)
+        self.assertAlmostEqual(float(act_probs.sum().item()), 1.0, places=5)
+
+        mask_t = torch.tensor([m0], dtype=torch.bool)
+        act_t = torch.tensor([next(i for i, v in enumerate(m0) if v)], dtype=torch.long)
+        opp_t = torch.tensor([5], dtype=torch.long)
+        loss, _ = model.compute_bc_loss(obs_t, mask_t, act_t, opp_actions=opp_t, opp_pred_coef=0.10)
+        loss.backward()
+        self.assertIsNotNone(model.opp_switch_head[0].weight.grad)
+        self.assertIsNotNone(model.opp_action_head[0].weight.grad)
+        self.assertGreater(float(model.opp_switch_head[0].weight.grad.abs().sum().item()), 0.0)
+
+        # 验证 SwitchPressBot 零异常合法输出
+        bot = SwitchPressBot(seed=5)
+        a_bot = bot.select_action(env.game, 1, env.legal_commands(1))
+        self.assertTrue(0 <= a_bot < ACTION_DIM)
+
+    def test_v32_vs_v31_cross_arch_eval_and_bc_ppo_resume_smoke(self):
+        demos_path = Path(__file__).resolve().parent / 'ai_v3' / 'human_demos_v3.npz'
+        data = np.load(str(demos_path), allow_pickle=False)
+        self.assertIn('train_matchup_6x6', data.files)
+        self.assertIn('train_opp_action', data.files)
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix='roco_v32_smoke_'))
+        try:
+            v31_model = build_model_v3('v3_1', hidden_dim=64)
+            v31_bundle = tmp_dir / 'v31_actor.pt'
+            v31_model.export_actor_bundle(v31_bundle)
+            loaded_v31 = load_actor_bundle_v3(v31_bundle)
+            self.assertEqual(loaded_v31.arch, 'v3_1')
+
+            run_dir = tmp_dir / 'run'
+            args1 = train_ppo_v3.parse_args([
+                '--arch', 'v3_2',
+                '--bc-demos', str(demos_path),
+                '--bc-pretrain-epochs', '2',
+                '--opp-pred-coef', '0.10',
+                '--coach-prob', '0.15',
+                '--tactical-prob', '0.15',
+                '--pfsp-prob', '0.40',
+                '--num-envs', '2',
+                '--rollout-steps', '8',
+                '--total-updates', '2',
+                '--num-minibatches', '2',
+                '--ppo-epochs', '1',
+                '--hidden-dim', '64',
+                '--pool-interval', '1',
+                '--eval-interval', '2',
+                '--eval-games', '2',
+                '--export-loss-reports', '0',
+                '--v3-1-baseline', str(v31_bundle),
+                '--save-dir', str(run_dir),
+                '--device', 'cpu',
+                '--seed', '7',
+            ])
+            train_ppo_v3.train(args1)
+            self.assertTrue((run_dir / 'best_v3_1.pt').is_file())
+            self.assertTrue((run_dir / 'actor_best_v3_1.pt').is_file())
+            self.assertEqual(load_actor_bundle_v3(run_dir / 'actor_best_v3_1.pt').arch, 'v3_2')
+
+            args2 = train_ppo_v3.parse_args([
+                '--arch', 'v3_2',
+                '--bc-demos', str(demos_path),
+                '--bc-pretrain-epochs', '2',
+                '--num-envs', '2',
+                '--rollout-steps', '8',
+                '--total-updates', '3',
+                '--num-minibatches', '2',
+                '--ppo-epochs', '1',
+                '--hidden-dim', '64',
+                '--pool-interval', '1',
+                '--eval-interval', '3',
+                '--eval-games', '2',
+                '--export-loss-reports', '0',
+                '--v3-1-baseline', str(v31_bundle),
+                '--save-dir', str(run_dir),
+                '--resume',
+                '--device', 'cpu',
+                '--seed', '7',
+            ])
+            train_ppo_v3.train(args2)
+            rows = [json.loads(l) for l in (run_dir / 'metrics.jsonl').read_text(encoding='utf-8').splitlines() if l.strip()]
+            self.assertEqual([r['update'] for r in rows], [0, 1, 2, 3])
+            self.assertIn('vs_v3_1', rows[0])
+            self.assertIn('human_switch_top1', rows[0])
+            self.assertIn('opp_switch_acc', rows[0])
+            self.assertIn('opp_pred_loss', rows[1])
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
