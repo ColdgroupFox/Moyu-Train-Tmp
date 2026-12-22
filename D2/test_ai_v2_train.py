@@ -215,6 +215,121 @@ class AiV2TrainTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def test_skill_slot_permutation_equivariance(self):
+        import copy
+        torch.manual_seed(7)
+        model = UniversalBattleAC(hidden_dim=64)
+        model.eval()
+        env = LadderBattleEnv(mode='meta_teams', team_pool=self.pool, max_turns=20, seed=11)
+        (pub0, _), _, _ = env.reset(seed=11)
+        pub_swap = copy.deepcopy(pub0)
+
+        # 交换当前己方前台宠 (slot 0) 的技能槽 0 (m0) 与 3 (m3)
+        own0_sids = pub_swap['own_skill_ids'][0]
+        own0_sids[0], own0_sids[3] = own0_sids[3], own0_sids[0]
+        own0_sf = pub_swap['own_slot_feats'][0]
+        sk_base = 43
+        s0 = own0_sf[sk_base : sk_base + 5]
+        s3 = own0_sf[sk_base + 15 : sk_base + 20]
+        own0_sf[sk_base : sk_base + 5] = s3
+        own0_sf[sk_base + 15 : sk_base + 20] = s0
+
+        pub_swap['active_skill_ids'][0], pub_swap['active_skill_ids'][3] = (
+            pub_swap['active_skill_ids'][3],
+            pub_swap['active_skill_ids'][0],
+        )
+        pub_swap['active_skill_feats'][0], pub_swap['active_skill_feats'][3] = (
+            pub_swap['active_skill_feats'][3],
+            pub_swap['active_skill_feats'][0],
+        )
+        pub_swap['action_mem'][0], pub_swap['action_mem'][3] = (
+            pub_swap['action_mem'][3],
+            pub_swap['action_mem'][0],
+        )
+        pub_swap['turn_delta'][0], pub_swap['turn_delta'][3] = (
+            pub_swap['turn_delta'][3],
+            pub_swap['turn_delta'][0],
+        )
+
+        with torch.no_grad():
+            logits_ref, _ = model.forward_policy_logits(collate_public_obs([pub0]))
+            logits_swp, _ = model.forward_policy_logits(collate_public_obs([pub_swap]))
+
+        self.assertAlmostEqual(float(logits_ref[0, 0]), float(logits_swp[0, 3]), delta=1e-5)
+        self.assertAlmostEqual(float(logits_ref[0, 3]), float(logits_swp[0, 0]), delta=1e-5)
+        for idx in (1, 2, 4, 5, 6, 7, 8, 9, 10):
+            self.assertAlmostEqual(float(logits_ref[0, idx]), float(logits_swp[0, idx]), delta=1e-5)
+
+    def test_human_demos_and_bc_to_ppo_resume_smoke(self):
+        import numpy as np
+        demos_path = Path(__file__).resolve().parent / 'ai_v2' / 'human_demos.npz'
+        self.assertTrue(demos_path.is_file(), f'缺少 {demos_path}')
+        self.assertLess(demos_path.stat().st_size, 20 * 1024 * 1024)
+        data = np.load(str(demos_path), allow_pickle=False)
+        meta = json.loads(str(data['meta_json']))
+        self.assertGreaterEqual(meta['train_steps'], 500)
+        self.assertGreaterEqual(meta['val_steps'], 50)
+        self.assertTrue(all(data['train_mask'][i, data['train_action'][i]] for i in range(len(data['train_action']))))
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix='roco_stage2_bc_ppo_'))
+        try:
+            args1 = train_ppo_v2.parse_args([
+                '--bc-demos', str(demos_path),
+                '--bc-pretrain-epochs', '2',
+                '--bc-aux-coef', '0.15',
+                '--pool-mode', 'meta_teams',
+                '--num-envs', '2',
+                '--rollout-steps', '8',
+                '--total-updates', '2',
+                '--num-minibatches', '2',
+                '--ppo-epochs', '1',
+                '--hidden-dim', '64',
+                '--pool-interval', '1',
+                '--eval-interval', '2',
+                '--eval-games', '2',
+                '--export-loss-reports', '0',
+                '--save-dir', str(tmp_dir),
+                '--device', 'cpu',
+                '--seed', '7',
+            ])
+            train_ppo_v2.train(args1)
+            self.assertTrue((tmp_dir / 'bc_init.pt').is_file())
+            self.assertTrue((tmp_dir / 'best_heuristic.pt').is_file())
+            self.assertTrue((tmp_dir / 'actor_best_heuristic.pt').is_file())
+            self.assertTrue((tmp_dir / 'latest.pt').is_file())
+
+            args2 = train_ppo_v2.parse_args([
+                '--bc-demos', str(demos_path),
+                '--bc-pretrain-epochs', '2',
+                '--bc-aux-coef', '0.15',
+                '--pool-mode', 'meta_teams',
+                '--num-envs', '2',
+                '--rollout-steps', '8',
+                '--total-updates', '3',
+                '--num-minibatches', '2',
+                '--ppo-epochs', '1',
+                '--hidden-dim', '64',
+                '--pool-interval', '1',
+                '--eval-interval', '3',
+                '--eval-games', '2',
+                '--export-loss-reports', '0',
+                '--save-dir', str(tmp_dir),
+                '--resume',
+                '--device', 'cpu',
+                '--seed', '7',
+            ])
+            train_ppo_v2.train(args2)
+            rows = [
+                json.loads(l)
+                for l in (tmp_dir / 'metrics.jsonl').read_text(encoding='utf-8').splitlines()
+                if l.strip()
+            ]
+            self.assertEqual([r['update'] for r in rows], [0, 1, 2, 3])
+            self.assertIn('human_top1', rows[0])
+            self.assertIn('human_top1', rows[-1])
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
     def test_ailisaiya_huitian_218(self):
         import ladder
         aili = ladder.load('爱丽赛亚', skills=(3699, 3700, 3701, 218))
@@ -240,7 +355,7 @@ class AiV2TrainTests(unittest.TestCase):
         self.assertAlmostEqual(defaults.pfsp_prob, 0.30)
         self.assertEqual(defaults.eval_games, 32)
 
-        # 2) 连续 3 回合复读同一变化技且对手未掉血/未吃控 -> 触发 -stall_penalty
+        # 2) 连续 2 回合复读同一变化技且对手未掉血/未吃控 -> 触发 -stall_penalty
         env = LadderBattleEnv(
             mode='meta_teams',
             team_pool=self.pool,
@@ -259,13 +374,13 @@ class AiV2TrainTests(unittest.TestCase):
             {'name': '晨曦凯露儿'},
         ]
         env.reset(seed=42, team0=t_pair, team1=t_pair)
-        # 双方满血连续复读 218 回天（m3）：第 3 回合必须扣 stall_penalty，且无单纯回血正分
+        # 双方满血连续复读 218 回天（m3）：第 2 回合必须扣 stall_penalty，且无单纯回血正分
         env.game.battle.teams[0].front.hp = 200
         env.game.battle.teams[1].front.hp = env.game.battle.teams[1].front.maximum
         _, _, _, (r1, _), _, _ = env.step('m3', 'm3')
         self.assertAlmostEqual(r1, 0.0, places=6)
         _, _, _, (r2, _), _, _ = env.step('m3', 'm3')
-        self.assertAlmostEqual(r2, 0.0, places=6)
+        self.assertLessEqual(r2, -0.015 + 1e-6)
         _, _, _, (r3, _), _, _ = env.step('m3', 'm3')
         self.assertLessEqual(r3, -0.015 + 1e-6)
 

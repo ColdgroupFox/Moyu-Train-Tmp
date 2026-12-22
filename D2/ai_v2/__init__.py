@@ -3,7 +3,9 @@ from ai_v2.bots_v2 import HeuristicBotV2, RandomBotV2
 from ai_v2.env_v2 import LadderBattleEnv, SubprocLadderVecEnv
 from ai_v2.obs_v2 import (
     ACTION_DIM,
+    ACTION_MEM_DIM,
     ACTIONS,
+    ACTIVE_SKILL_FEAT_DIM,
     DELTA_DIM,
     ENV_VOCAB,
     ENV_VOCAB_SIZE,
@@ -40,7 +42,9 @@ from ai_v2.team_pool import (
 
 __all__ = [
     'ACTION_DIM',
+    'ACTION_MEM_DIM',
     'ACTIONS',
+    'ACTIVE_SKILL_FEAT_DIM',
     'DEFAULT_META_PATH',
     'DELTA_DIM',
     'ENV_VOCAB',

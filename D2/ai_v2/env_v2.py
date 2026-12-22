@@ -246,9 +246,22 @@ class LadderBattleEnv:
             events = g.step_fast(cmd0, cmd1)
 
         active_after = (g.battle.teams[0].active, g.battle.teams[1].active)
-        self.tracker.update_from_events(events, (cmd0, cmd1), active_before, active_after)
-
         front_hp_after = (g.battle.teams[0].front.hp, g.battle.teams[1].front.hp)
+        ticks_after = (
+            set(g.battle.teams[0].front.ticks.keys()),
+            set(g.battle.teams[1].front.ticks.keys()),
+        )
+        self.tracker.update_from_events(
+            events,
+            (cmd0, cmd1),
+            active_before,
+            active_after,
+            front_hp_before=front_hp_before,
+            front_hp_after=front_hp_after,
+            ticks_before=ticks_before,
+            ticks_after=ticks_after,
+        )
+
         sh_after = (g.battle.teams[0].front.shield, g.battle.teams[1].front.shield)
         self.last_delta = summarize_turn_events_v2(
             events,
@@ -335,7 +348,7 @@ class LadderBattleEnv:
                     disrupt_bonus = 0.0
                     if not pending:
                         if (
-                            self._repeat_status_streak[s] >= 3
+                            self._repeat_status_streak[s] >= 2
                             and hp_ratio_after[opp] >= hp_ratio_before[opp] - 1e-6
                             and front_hp_after[opp] >= front_hp_before[opp]
                             and not (ticks_after[opp] - ticks_before[opp])

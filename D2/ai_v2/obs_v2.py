@@ -3,7 +3,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 import sqlite3
 
-from affinity import ELEMENTS
+from affinity import ELEMENTS, relation as type_relation
 import ladder
 import pets
 from rules28 import ENV, WEATHER
@@ -80,6 +80,14 @@ SLOT_FEAT_DIM = 5 + 6 + len(STATUSES) + (len(STAGE_KEYS) + 1) + 11 + (4 * 5)  # 
 # delta: own_act(11) + opp_act(11) + [first, hit/crit/eff/res*2, hp_d*2, sh_d*2, w_chg, e_chg](15)
 DELTA_DIM = 37
 
+# active_skill_feats: per active own skill slot (4, 12)
+#   [is_phys, is_mag, is_status, power_norm, pp_ratio, pp_zero, prio_norm,
+#    type_mult_norm, used_last_turn, repeat_ge2, own_has_guard_or_immune, skill_valid]
+ACTIVE_SKILL_FEAT_DIM = 12
+
+# action_mem: own_last_act(10) + opp_last_public_act(10) + [consec_norm, last_opp_hp_loss, last_opp_new_status](3)
+ACTION_MEM_DIM = 23
+
 # privileged_obs:
 #   per team: 6 * (alive, hp_ratio, max_hp_norm, shield_norm, cost_norm, atk, def, mag, res, spd, 4*(pp_ratio, pp_zero)) = 6 * 18 = 108
 #   per team active hidden: 22
@@ -116,14 +124,26 @@ def zero_delta() -> list[float]:
 
 @dataclass
 class PublicBattleTracker:
-    """严格战争迷雾追踪器：只记录真实亮出过的敌宠槽位与真实出招暴露的技能槽。"""
+    """严格战争迷雾追踪器：只记录真实亮出过的敌宠槽位、公开暴露的技能槽与公开动作记忆。"""
 
     revealed_foe_slots: list[set[int]] = field(default_factory=lambda: [set(), set()])
     exposed_foe_skills: list[dict[int, set[int]]] = field(default_factory=lambda: [{}, {}])
+    last_own_action: list[int] = field(default_factory=lambda: [-1, -1])
+    last_opp_public_action: list[int] = field(default_factory=lambda: [-1, -1])
+    consec_skill_key: list[tuple[int, int] | None] = field(default_factory=lambda: [None, None])
+    consec_skill_count: list[int] = field(default_factory=lambda: [0, 0])
+    last_turn_opp_hp_loss: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    last_turn_opp_new_status: list[float] = field(default_factory=lambda: [0.0, 0.0])
 
     def reset(self, active0: int, active1: int) -> None:
         self.revealed_foe_slots = [{active1}, {active0}]
         self.exposed_foe_skills = [{active1: set()}, {active0: set()}]
+        self.last_own_action = [-1, -1]
+        self.last_opp_public_action = [-1, -1]
+        self.consec_skill_key = [None, None]
+        self.consec_skill_count = [0, 0]
+        self.last_turn_opp_hp_loss = [0.0, 0.0]
+        self.last_turn_opp_new_status = [0.0, 0.0]
 
     def observe_active(self, active0: int, active1: int) -> None:
         for viewer, opp_active in ((0, active1), (1, active0)):
@@ -141,10 +161,16 @@ class PublicBattleTracker:
         cmds: tuple[str, str],
         active_before: tuple[int, int],
         active_after: tuple[int, int],
+        *,
+        front_hp_before: tuple[int, int] | None = None,
+        front_hp_after: tuple[int, int] | None = None,
+        ticks_before: tuple[set[str], set[str]] | None = None,
+        ticks_after: tuple[set[str], set[str]] | None = None,
     ) -> None:
-        """仅当对手确实发动某格技能（未在出招前被吞/取消/换宠）时才标记该技能槽已暴露。"""
+        """仅当对手确实发动某格技能（未在出招前被吞/取消/换宠）时才标记该技能槽已暴露并更新公开动作记忆。"""
         self.observe_active(active_after[0], active_after[1])
         executed_move = [False, False]
+        switched_to: list[int | None] = [None, None]
         for ev in events:
             et = ev.get('event')
             sd = ev.get('side')
@@ -159,15 +185,57 @@ class PublicBattleTracker:
                 if isinstance(slot, int):
                     self.revealed_foe_slots[1 - sd].add(slot)
                     self.exposed_foe_skills[1 - sd].setdefault(slot, set())
+                    switched_to[sd] = slot
             elif et == '阵亡补位':
                 slot = ev.get('slot')
                 if isinstance(slot, int):
                     self.revealed_foe_slots[1 - sd].add(slot)
                     self.exposed_foe_skills[1 - sd].setdefault(slot, set())
+                    if switched_to[sd] is None:
+                        switched_to[sd] = slot
+
         for opp in (0, 1):
             cmd = cmds[opp]
             if executed_move[opp] and isinstance(cmd, str) and len(cmd) == 2 and cmd[0] == 'm' and cmd[1].isdigit():
                 self.reveal_skill(1 - opp, active_before[opp], int(cmd[1]))
+
+        # 更新双方动作记忆（敌方动作严格仅来自公开出招/换宠事件）
+        for s in (0, 1):
+            opp = 1 - s
+            own_cmd = cmds[s]
+            own_idx = _ACTION_INDEX.get(own_cmd, -1) if isinstance(own_cmd, str) else -1
+            if 0 <= own_idx <= 9:
+                self.last_own_action[s] = own_idx
+            else:
+                self.last_own_action[s] = -1
+
+            if 0 <= own_idx <= 3 and active_after[s] == active_before[s]:
+                key = (active_before[s], own_idx)
+                if self.consec_skill_key[s] == key:
+                    self.consec_skill_count[s] += 1
+                else:
+                    self.consec_skill_key[s] = key
+                    self.consec_skill_count[s] = 1
+            else:
+                self.consec_skill_key[s] = None
+                self.consec_skill_count[s] = 0
+
+            # 敌方公开动作：仅当本回合公开换宠或成功发动技能时才记录
+            if switched_to[opp] is not None and 0 <= switched_to[opp] < 6:
+                self.last_opp_public_action[s] = 4 + switched_to[opp]
+            elif executed_move[opp] and isinstance(cmds[opp], str) and len(cmds[opp]) == 2 and cmds[opp][0] == 'm' and cmds[opp][1].isdigit():
+                sk_i = int(cmds[opp][1])
+                if 0 <= sk_i < 4 and sk_i in self.exposed_foe_skills[s].get(active_before[opp], set()):
+                    self.last_opp_public_action[s] = sk_i
+                else:
+                    self.last_opp_public_action[s] = -1
+            else:
+                self.last_opp_public_action[s] = -1
+
+            if front_hp_before is not None and front_hp_after is not None:
+                self.last_turn_opp_hp_loss[s] = 1.0 if front_hp_after[opp] < front_hp_before[opp] else 0.0
+            if ticks_before is not None and ticks_after is not None:
+                self.last_turn_opp_new_status[s] = 1.0 if (ticks_after[opp] - ticks_before[opp]) else 0.0
 
 
 def _skill_blind_norm(mem: dict, loc: dict, sk_idx: int) -> float:
@@ -456,6 +524,85 @@ def extract_public_obs_v2(
         opp_skill_ids.append(sids)
         opp_slot_feats.append(feats)
 
+    # 当前己方前排 4 格结构化技能特征（严格仅读取己方自身技能 + 敌方前台公开属性）
+    own_active_idx = own_team.active
+    own_pet = game.spec[side][own_active_idx]
+    own_subj = own_team.members[own_active_idx]
+    own_loc = game.memory[side][own_active_idx].get('local', {})
+    own_pps = game.pp[side][own_active_idx]
+    opp_front_pet = game.spec[opp][opp_team.active]
+    opp_public_types = tuple(opp_front_pet.types[:2]) if opp_front_pet.types else ()
+
+    own_has_guard = 1.0 if (
+        _generic_guard_turns(own_loc, game.turn) > 0.0
+        or own_loc.get('immune', -1) >= game.turn
+        or own_subj.rates('免控')
+        or own_loc.get('negative', -1) >= game.turn
+        or own_subj.immune_down
+    ) else 0.0
+
+    last_own_act = tracker.last_own_action[side] if tracker is not None else -1
+    last_opp_act = tracker.last_opp_public_action[side] if tracker is not None else -1
+    consec_key = tracker.consec_skill_key[side] if tracker is not None else None
+    consec_cnt = tracker.consec_skill_count[side] if tracker is not None else 0
+    active_consec = consec_cnt if (consec_key is not None and consec_key[0] == own_active_idx) else 0
+
+    active_skill_ids: list[int] = []
+    active_skill_feats: list[list[float]] = []
+    for sk_idx in range(4):
+        if sk_idx >= len(own_pet.skills):
+            active_skill_ids.append(0)
+            active_skill_feats.append([0.0] * ACTIVE_SKILL_FEAT_DIM)
+            continue
+        sk = own_pet.skills[sk_idx]
+        cur_pp = own_pps[sk_idx] if sk_idx < len(own_pps) else 0
+        max_pp = max(1, sk.pp)
+        cat_name = getattr(sk, 'category', '') or ''
+        power = int(getattr(sk, 'power', 0) or 0)
+        is_phys = 1.0 if cat_name == '物理' else 0.0
+        is_mag = 1.0 if cat_name == '魔法' else 0.0
+        is_status = 1.0 if (cat_name == '变化' or power <= 0) else 0.0
+        power_norm = min(2.0, max(0, power) / 150.0)
+        pp_ratio = max(0.0, cur_pp) / max_pp
+        pp_zero = 1.0 if cur_pp <= 0 else 0.0
+        prio_norm = max(-1.0, min(1.0, float(getattr(sk, 'priority', 8)) / 15.0))
+        if is_status > 0.5 or not opp_public_types:
+            type_mult_norm = 0.25
+        else:
+            try:
+                sk_elem = getattr(sk, 'element', None) or '普通'
+                rel = float(type_relation(sk_elem, opp_public_types))
+                type_mult_norm = min(4.0, max(0.0, rel)) / 4.0
+            except Exception:
+                type_mult_norm = 0.25
+        used_last = 1.0 if (last_own_act == sk_idx and consec_key is not None and consec_key[0] == own_active_idx) else 0.0
+        repeat_ge2 = 1.0 if (consec_key == (own_active_idx, sk_idx) and consec_cnt >= 2) else 0.0
+        active_skill_ids.append(SKILL_VOCAB.get(int(sk.sid), 0))
+        active_skill_feats.append([
+            is_phys,
+            is_mag,
+            is_status,
+            power_norm,
+            pp_ratio,
+            pp_zero,
+            prio_norm,
+            type_mult_norm,
+            used_last,
+            repeat_ge2,
+            own_has_guard,
+            1.0,
+        ])
+
+    action_mem = (
+        _one_hot(last_own_act, 10)
+        + _one_hot(last_opp_act, 10)
+        + [
+            min(5, active_consec) / 5.0,
+            tracker.last_turn_opp_hp_loss[side] if tracker is not None else 0.0,
+            tracker.last_turn_opp_new_status[side] if tracker is not None else 0.0,
+        ]
+    )
+
     return {
         'global_ids': global_ids,
         'global_feats': global_feats,
@@ -467,6 +614,9 @@ def extract_public_obs_v2(
         'opp_type_ids': opp_type_ids,
         'opp_skill_ids': opp_skill_ids,
         'opp_slot_feats': opp_slot_feats,
+        'active_skill_ids': active_skill_ids,
+        'active_skill_feats': active_skill_feats,
+        'action_mem': action_mem,
         'turn_delta': list(turn_delta) if turn_delta is not None else zero_delta(),
     }
 

@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ai_v2 import (
     ACTION_DIM,
+    ACTION_MEM_DIM,
+    ACTIVE_SKILL_FEAT_DIM,
     ENV_VOCAB_SIZE,
     GLOBAL_FEAT_DIM,
     LadderBattleEnv,
@@ -51,6 +53,14 @@ def _check_pub_finite_and_shape(tc: unittest.TestCase, obs: dict):
         for sf in obs[f'{prefix}_slot_feats']:
             tc.assertEqual(len(sf), SLOT_FEAT_DIM)
             tc.assertTrue(all(math.isfinite(x) for x in sf))
+    tc.assertEqual(len(obs['active_skill_ids']), 4)
+    tc.assertTrue(all(0 <= i < SKILL_VOCAB_SIZE for i in obs['active_skill_ids']))
+    tc.assertEqual(len(obs['active_skill_feats']), 4)
+    for asf in obs['active_skill_feats']:
+        tc.assertEqual(len(asf), ACTIVE_SKILL_FEAT_DIM)
+        tc.assertTrue(all(math.isfinite(x) for x in asf))
+    tc.assertEqual(len(obs['action_mem']), ACTION_MEM_DIM)
+    tc.assertTrue(all(math.isfinite(x) for x in obs['action_mem']))
 
 
 class AiV2Tests(unittest.TestCase):
