@@ -275,6 +275,42 @@ class AiV2TrainTests(unittest.TestCase):
         _, _, _, (r_boost, _), _, _ = env.step('m3', 'm3')
         self.assertLessEqual(r_boost, -0.008 * 2 + 1e-6)
 
+    def test_evaluate_vs_bot_v2_error_isolation(self):
+        class _BoomOnceBot:
+            def __init__(self, seed: int = 0):
+                self.calls = 0
+
+            def select_action(self, game, side: int, legal_cmds: list[str]) -> int:
+                self.calls += 1
+                if self.calls == 1:
+                    raise ValueError('无有效异常结算')
+                from ai_v2.obs_v2 import action_to_idx
+                return action_to_idx(legal_cmds[0])
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix='roco_eval_iso_'))
+        try:
+            err_log = tmp_dir / 'ep_errs.log'
+            model = UniversalBattleAC(hidden_dim=64)
+            w, d, t = train_ppo_v2.evaluate_vs_bot_v2(
+                model,
+                _BoomOnceBot,
+                games=3,
+                mode='meta_teams',
+                max_turns=25,
+                device='cpu',
+                seed=19,
+                tag='iso_test',
+                err_log_path=err_log,
+            )
+            self.assertTrue(model.training)
+            self.assertTrue(math.isfinite(w) and math.isfinite(d) and math.isfinite(t))
+            self.assertTrue(err_log.is_file())
+            rows = [json.loads(l) for l in err_log.read_text(encoding='utf-8').splitlines() if l.strip()]
+            self.assertEqual(len(rows), 1)
+            self.assertIn('无有效异常结算', rows[0]['error'])
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
     def test_colab_notebook_v2_valid(self):
         ai_v2_dir = Path(__file__).resolve().parent / 'ai_v2'
         for py_file in sorted(ai_v2_dir.glob('*.py')):

@@ -146,12 +146,16 @@ def review_round(subjects,actions,fields,*,entries=(Entry(),Entry()),followups=(
         return ps,next_fields,log
     def statuses(i):
         p=ps[i]
+        if not p.hp:return False
         for group in GROUPS:
             for k in group:
+                if not p.hp:return False
                 if k not in p.ticks:continue
                 alive_before=[bool(x.hp) for x in ps]
                 if k in CONTROL:
                     gone=k!='迷惑' and decide(i,k,'解除')
+                    if not p.hp:return False
+                    if k not in p.ticks:continue
                     status_core.advance(p,k,released=gone)
                     emit('控制结算',i,kind=k,released=gone)
                 else:
@@ -159,7 +163,7 @@ def review_round(subjects,actions,fields,*,entries=(Entry(),Entry()),followups=(
                     killed={j for j,q in enumerate(ps) if alive_before[j] and not q.hp}
                     if engine is not None:engine.recover(False)
                     status_deaths.update(j for j in killed if not ps[j].hp)
-                if new_death(alive_before,ps):return False
+                if new_death(alive_before,ps) or not p.hp:return False
                 # 回调可能替换当前组的异常。同一组在本次结算中只推进一次。
                 break
         return True
@@ -260,6 +264,7 @@ def review_round(subjects,actions,fields,*,entries=(Entry(),Entry()),followups=(
                 if ps[j].hp and ps[i].hp and not mask:run(i,slot,'行动后')
                 reason=stop_after_action(i)
                 if reason:return finish(reason)
+            if not ps[j].hp:return finish('对方阵亡' if ps[i].hp else '双方阵亡')
             if not statuses(j):return finish('异常致死')
             if party is not None and i==first and party.suppressed==j:
                 emit('驱逐压制',j)

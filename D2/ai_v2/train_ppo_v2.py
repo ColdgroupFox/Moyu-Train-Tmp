@@ -6,6 +6,7 @@ from pathlib import Path
 import random
 import sys
 import time
+import traceback
 
 D2_DIR = Path(__file__).resolve().parent.parent
 if str(D2_DIR) not in sys.path:
@@ -58,6 +59,7 @@ def evaluate_vs_bot_v2(
     loss_report_dir: Path | None = None,
     max_loss_reports: int = 0,
     tag: str = 'eval',
+    err_log_path: Path | None = None,
 ):
     actor.eval()
     record = bool(loss_report_dir is not None and max_loss_reports > 0)
@@ -66,34 +68,67 @@ def evaluate_vs_bot_v2(
     wins = 0
     draws = 0
     total_turns = 0
+    completed = 0
+    eval_errs = 0
     exported = 0
 
     if record:
         loss_report_dir.mkdir(parents=True, exist_ok=True)
 
-    for g_idx in range(games):
-        (pub0, _), _, (m0, _) = env.reset(seed=seed + g_idx * 31)
-        h = actor.init_hidden(1, device=device)
-        done = False
-        while not done:
-            obs_t = collate_public_obs([pub0], device=device)
-            mask_t = torch.tensor([m0], dtype=torch.bool, device=device)
-            act0, _, _, h, _ = actor.act(obs_t, None, mask_t, h, deterministic=True)
-            a0 = int(act0.item())
-            a1 = bot.select_action(env.game, 1, env.legal_commands(1))
-            (pub0, _), _, (m0, _), _, done, info = env.step(a0, a1)
-        total_turns += info['turn']
-        if info['winner'] == 0:
-            wins += 1
-        elif info['winner'] == -1:
-            draws += 1
-        elif record and exported < max_loss_reports:
-            exported += 1
-            out_p = loss_report_dir / f'{tag}_loss_{exported:02d}.md'
-            out_p.write_text(env.format_battle_report_md(), encoding='utf-8')
+    try:
+        for g_idx in range(games):
+            g_seed = seed + g_idx * 31
+            try:
+                (pub0, _), _, (m0, _) = env.reset(seed=g_seed)
+                h = actor.init_hidden(1, device=device)
+                done = False
+                info = {'turn': 0, 'winner': -1}
+                while not done:
+                    obs_t = collate_public_obs([pub0], device=device)
+                    mask_t = torch.tensor([m0], dtype=torch.bool, device=device)
+                    act0, _, _, h, _ = actor.act(obs_t, None, mask_t, h, deterministic=True)
+                    a0 = int(act0.item())
+                    a1 = bot.select_action(env.game, 1, env.legal_commands(1))
+                    (pub0, _), _, (m0, _), _, done, info = env.step(a0, a1)
+                completed += 1
+                total_turns += info['turn']
+                if info['winner'] == 0:
+                    wins += 1
+                elif info['winner'] == -1:
+                    draws += 1
+                elif record and exported < max_loss_reports:
+                    exported += 1
+                    out_p = loss_report_dir / f'{tag}_loss_{exported:02d}.md'
+                    out_p.write_text(env.format_battle_report_md(), encoding='utf-8')
+            except Exception as exc:
+                eval_errs += 1
+                report = {
+                    'stage': 'eval',
+                    'tag': tag,
+                    'game_idx': g_idx,
+                    'seed': env.current_seed,
+                    'mode': env.mode,
+                    'team0': env.matchup_meta.get('team0', {}).get('names', []),
+                    'team1': env.matchup_meta.get('team1', {}).get('names', []),
+                    'recent_cmds': list(env.recent_cmds[-20:]),
+                    'error': f'{type(exc).__name__}: {exc}',
+                    'traceback': traceback.format_exc(),
+                }
+                if err_log_path is not None:
+                    err_log_path.parent.mkdir(parents=True, exist_ok=True)
+                    with err_log_path.open('a', encoding='utf-8') as efh:
+                        efh.write(json.dumps(report, ensure_ascii=False) + '\n')
+                print(
+                    f'[EvalWarn] {tag} game={g_idx} skipped due to {type(exc).__name__}: {exc}',
+                    flush=True,
+                )
+                continue
+    finally:
+        actor.train()
 
-    actor.train()
-    return wins / max(1, games), draws / max(1, games), total_turns / max(1, games)
+    if completed == 0:
+        return 0.0, 0.0, 0.0
+    return wins / completed, draws / completed, total_turns / completed
 
 
 def _sample_pfsp_snapshot(pool_paths: list[Path], pool_stats: dict, rng: random.Random) -> Path:
@@ -321,15 +356,17 @@ def train(args):
                 pool_paths.append(snap_p)
 
             if update % args.eval_interval == 0 or update == args.total_updates:
+                err_log = save_dir / 'ep_errs.log'
                 w_rand, _, _ = evaluate_vs_bot_v2(
                     model, RandomBotV2, games=args.eval_games, mode='meta_teams',
                     max_turns=args.max_turns, device=str(device), seed=args.seed + update,
+                    tag=f'u{update:06d}_rand', err_log_path=err_log,
                 )
                 w_heur, _, t_heur = evaluate_vs_bot_v2(
                     model, HeuristicBotV2, games=args.eval_games, mode='meta_teams',
                     max_turns=args.max_turns, device=str(device), seed=args.seed + update + 500,
                     loss_report_dir=loss_dir, max_loss_reports=args.export_loss_reports,
-                    tag=f'u{update:06d}',
+                    tag=f'u{update:06d}', err_log_path=err_log,
                 )
                 log_row['vs_random'] = round(w_rand, 3)
                 log_row['vs_heuristic'] = round(w_heur, 3)
