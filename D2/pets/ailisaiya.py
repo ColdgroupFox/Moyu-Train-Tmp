@@ -7,8 +7,13 @@ from pets.base import PetPlugin, cleanse, positive, reset
 class AilisaiyaPlugin(PetPlugin):
     name = '爱丽赛亚'
     default_skills = (3699, 3700, 3701, 216)
-    skill_pool = (3699, 3700, 3701, 216, 3022)
-    self_target_skills = frozenset({3699, 216})
+    skill_pool = (3699, 3700, 3701, 216, 3022, 218)
+    supplemental_skills = frozenset({218})
+    self_target_skills = frozenset({3699, 216, 218})
+    extra_skill_meta = {
+        218: dict(skill='回天', pp_max=10, priority=8, power=0, damage_type=3,
+                  attack_type=1, kind='虫系变化', hit_hints='自身'),
+    }
     repeat_skills = {3700: 2}
     crest = ('#88b836', '#4e7315', 'M24 8l12 8-4 16H16l-4-16z')
     skill_tips = {
@@ -17,6 +22,7 @@ class AilisaiyaPlugin(PetPlugin):
         '裁光匿影': '迷惑（被免删全技 1 PP），+1 闪避并波及（上限 90）；任意天气删敌 2 PP，任意环境召迷宫延长 2 回合；时轮 >50% 视敌魔防为 -1，>65% 必中+10%*时轮威（上限 60）；击杀驱逐自身。',
         '虫洞壁垒': '强化自身 1 级双防。',
         '花舞千刃': '按双方基础速度差增威（上限 100）；血不高于敌追 80 固伤；疾风回他技 1 PP；依敌血是否高于上回合末回血强制降己物攻与敌优势攻或删 PP 波及 30。必中。',
+        '回天': '回复自身 50% 最大精力。',
     }
 
     def on_enter(self, game, side, old, turn):

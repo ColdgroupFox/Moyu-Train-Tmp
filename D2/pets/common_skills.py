@@ -2749,3 +2749,13 @@ def _after_90060(cast):
 def skill_90060(c):
     reset(c.v, False)
     c.l['_shuanghan_drain'] = True
+
+
+@register_skill(
+    218,
+    name='回天',
+    target='自身',
+    tip='回复自身 50% 最大精力。',
+)
+def skill_218(c):
+    c.heal(c.u.maximum // 2)

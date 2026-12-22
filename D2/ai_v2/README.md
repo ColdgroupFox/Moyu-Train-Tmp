@@ -6,7 +6,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| `meta_teams.json` | 32 套严格合法 16 费阵容（8 套基准队 + 24 套来自 `mini_collect/results/roco_teams/all.json` 的真实天梯攻略队）+ 40 只高频主力宠池 `meta_pool_pets` |
+| `meta_teams.json` | 36 套严格合法 16 费阵容（8 套基准队 + 28 套来自 `mini_collect/results/roco_teams/all.json` 的真实天梯攻略队）+ 40 只高频主力宠池 `meta_pool_pets` |
 | `import_roco_teams.py` | 只读解析 `mini_collect/results/roco_teams/all.json`、还原性格/努力值/天赋/亲密/守护兽/装备面板并幂等更新 `meta_teams.json` |
 | `team_pool.py` | 只读 SQLite 目录缓存 `PetCatalog`、16 费校验器 `validate_team_spec()`、三种采样模式 `TeamPool` |
 | `obs_v2.py` | 通用词表（`PET`/`SKILL`/`TYPE`/`WEATHER`/`ENV`）、战争迷雾追踪器 `PublicBattleTracker`、零泄露公开观测、独立 Critic 特权观测、11 维动作掩码 |

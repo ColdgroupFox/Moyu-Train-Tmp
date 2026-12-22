@@ -36,8 +36,8 @@ class AiV2TrainTests(unittest.TestCase):
         cls.pool = TeamPool(catalog=cls.catalog)
 
     def test_all_meta_teams_valid_and_playable(self):
-        # 8 套基准队 + 24 套 roco_teams 合法队 = 32 套
-        self.assertGreaterEqual(len(self.pool.templates), 32)
+        # 8 套基准队 + 28 套 roco_teams 合法队 = 36 套
+        self.assertGreaterEqual(len(self.pool.templates), 36)
         rng = random.Random(2026)
         env = LadderBattleEnv(mode='meta_teams', team_pool=self.pool, max_turns=40, seed=7)
         for idx, tmpl in enumerate(self.pool.templates):
@@ -214,6 +214,18 @@ class AiV2TrainTests(unittest.TestCase):
             self.assertTrue(all(math.isfinite(r['pg_loss']) and math.isfinite(r['vf_loss']) for r in rows))
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_ailisaiya_huitian_218(self):
+        import ladder
+        aili = ladder.load('爱丽赛亚', skills=(3699, 3700, 3701, 218))
+        foe = ladder.load('爱丽赛亚', skills=(3699, 3700, 3701, 218))
+        g = ladder.LadderGame([[aili], [foe]], seed=42)
+        u = g.battle.teams[0].front
+        expected_heal = u.maximum // 2
+        u.hp = 100
+        g.step('m3', 'm3')
+        u_after = g.battle.teams[0].front
+        self.assertEqual(u_after.hp, min(u_after.maximum, 100 + expected_heal))
 
     def test_colab_notebook_v2_valid(self):
         ai_v2_dir = Path(__file__).resolve().parent / 'ai_v2'
