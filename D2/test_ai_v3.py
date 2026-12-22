@@ -1,0 +1,266 @@
+"""Batch 88 (Roco AI V3.1) 全量单元测试：明牌 6v6、零泄露、鏖斗保护、面板反推、PBRS、历史与端到端冒烟。"""
+import copy
+import json
+import math
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import numpy as np
+import torch
+
+from ai_v2.team_pool import TeamPool, get_catalog
+from ai_v3 import (
+    ACTION_DIM,
+    ACTIVE_SKILL_FEAT_DIM_V3,
+    GLOBAL_FEAT_DIM_V3,
+    HISTORY_LEN,
+    HISTORY_STEP_DIM,
+    PANEL_INFER_PER_SLOT_DIM,
+    SKILL_SEMANTIC_DIM,
+    SLOT_FEAT_DIM_V3,
+    EventTrackerV3,
+    LadderBattleEnvV3,
+    PanelInferV3,
+    UniversalBattleACV3,
+    collate_public_obs_v3,
+    compute_potential,
+    extract_public_obs_v3,
+    get_skill_semantic,
+    read_realtime_mechanisms,
+)
+from ai_v3 import train_ppo_v3
+from ai_v3.obs_v3 import SLOT_SKILLS_START_V3
+
+
+class AiV3Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = get_catalog()
+        cls.pool = TeamPool(catalog=cls.catalog)
+
+    def test_skill_meta_cache_and_semantics(self):
+        vec = get_skill_semantic(3810)  # 塞勒姆 瑶阶惊鸿
+        self.assertEqual(len(vec), SKILL_SEMANTIC_DIM)
+        self.assertTrue(all(math.isfinite(x) for x in vec))
+        self.assertEqual(vec[2], 1.0)  # 变化技
+
+    def test_open_6v6_all_pets_and_24_skills_visible(self):
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
+        (pub0, pub1), _, _ = env.reset(seed=42)
+        for obs in (pub0, pub1):
+            self.assertEqual(len(obs['global_feats']), GLOBAL_FEAT_DIM_V3)
+            self.assertEqual(len(obs['turn_history']), HISTORY_LEN)
+            self.assertEqual(len(obs['turn_history'][0]), HISTORY_STEP_DIM)
+            self.assertEqual(len(obs['active_skill_feats']), 4)
+            self.assertEqual(len(obs['active_skill_feats'][0]), ACTIVE_SKILL_FEAT_DIM_V3)
+            self.assertEqual(len(obs['opp_panel_infer']), 6)
+            self.assertEqual(len(obs['opp_panel_infer'][0]), PANEL_INFER_PER_SLOT_DIM)
+            for prefix in ('own', 'opp'):
+                self.assertEqual(sum(1 for pid in obs[f'{prefix}_pet_ids'] if pid > 0), 6)
+                self.assertEqual(sum(1 for row in obs[f'{prefix}_skill_ids'] for sid in row if sid > 0), 24)
+                for sf in obs[f'{prefix}_slot_feats']:
+                    self.assertEqual(len(sf), SLOT_FEAT_DIM_V3)
+                    self.assertTrue(all(math.isfinite(x) for x in sf))
+
+    def test_enemy_non_hp_stats_strict_zero_leakage(self):
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=7)
+        base_team = self.pool.templates[0]['members']
+        (pub_before, _), _, _ = env.reset(seed=7, team0=base_team, team1=base_team)
+        g = env.game
+        # 敌方 slot 0..5 的非 HP 五维在 obs_v3['opp_slot_feats'] 中恒为 0
+        for s in range(6):
+            self.assertEqual(pub_before['opp_slot_feats'][s][6:11], [0.0, 0.0, 0.0, 0.0, 0.0])
+
+        # 篡改敌方全部 6 宠真实攻击/防御/魔攻/魔防/速度（不动 HP/PP），观测必须逐字节一致
+        snap_before = json.dumps(pub_before, sort_keys=True)
+        from dataclasses import replace
+        g.spec = (
+            g.spec[0],
+            tuple(
+                replace(spec, attack=999, defense=999, magic=999, resist=999, speed=999)
+                for spec in g.spec[1]
+            ),
+        )
+        pub_after = extract_public_obs_v3(g, 0, env.tracker)
+        self.assertEqual(snap_before, json.dumps(pub_after, sort_keys=True))
+
+    def test_lizun_lion_entry_protection_and_immune(self):
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=19)
+        t_lion = [
+            {'name': '砾尊狂狮'},
+            {'name': '塞勒姆'},
+            {'name': '美狄亚'},
+            {'name': '雾影灵仙'},
+            {'name': '艾莉丝贝斯'},
+            {'name': '赤翼牦牛'},
+        ]
+        env.reset(seed=19, team0=t_lion, team1=t_lion)
+        mech = read_realtime_mechanisms(env.game, 0, 0, turns_on_field=0)
+        self.assertTrue(mech['is_immune_now'], '砾尊狂狮鏖斗刚上场时实时免疫必须为 True')
+        self.assertEqual(mech['entry_protect_uses'], 2, '砾尊狂狮鏖斗刚上场时剩余保护次数必须为 2')
+
+        # 验证特征向量已写入对应位：slot_feats[38]=imm_now, [39]=entry_protect_uses/4
+        pub0 = extract_public_obs_v3(env.game, 0, env.tracker)
+        sf0 = pub0['own_slot_feats'][0]
+        # base(6)+own_only(5)+pub_build(6)+statuses(13)+stages(8) = 38
+        self.assertEqual(sf0[38 + 1], 1.0)
+        self.assertAlmostEqual(sf0[38 + 2], 0.5, places=5)
+
+    def test_panel_infer_v3_narrows_and_contains_truth(self):
+        infer = PanelInferV3(6)
+        infer.reset([('塞勒姆', (50, 50, 50, 50, 50, 0))] + [None] * 5)
+        lo0, hi0, c0, n0 = infer.get_interval(0, 'def')
+        self.assertEqual(n0, 0)
+        self.assertEqual(c0, 0.0)
+
+        # 构造真值 D_true = 420, A_known = 500, P = 100, mult = 1.0
+        true_def = 420.0
+        base_dmg = int(42 * 100 * 500 / (50 * true_def) + 2)
+        dmg1 = int(base_dmg * 0.85)
+        dmg2 = int(base_dmg * 0.99)
+        self.assertTrue(lo0 <= true_def <= hi0)
+
+        ok1 = infer.update_from_damage(
+            0, is_opp_defending=True, is_magic=False,
+            damage=dmg1, power=100, known_stat=500.0, mult=1.0, stage_mult=1.0,
+        )
+        ok2 = infer.update_from_damage(
+            0, is_opp_defending=True, is_magic=False,
+            damage=dmg2, power=100, known_stat=500.0, mult=1.0, stage_mult=1.0,
+        )
+        self.assertTrue(ok1 and ok2)
+        lo2, hi2, c2, n2 = infer.get_interval(0, 'def')
+        self.assertEqual(n2, 2)
+        self.assertGreater(c2, 0.3)
+        self.assertLess(hi2 - lo2, (hi0 - lo0) * 0.7)
+        self.assertTrue(lo2 <= true_def <= hi2, f'真值 {true_def} 必须落在反推区间 [{lo2}, {hi2}] 内')
+
+    def test_pbrs_terminal_zero_and_no_switch_farming(self):
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, max_turns=60, use_pbrs=True, pbrs_gamma=1.0, seed=31)
+        env.reset(seed=31)
+        # 连续来回换宠：验证 PBRS 在 gamma=1.0 下净累积奖励严格等于 Phi(s_final) - Phi(s_0)（零刷分漏洞）
+        g = env.game
+        phi_0 = compute_potential(g, 0, done=False)
+        total_r = 0.0
+        bench0 = g.battle.teams[0].bench()[0]
+        _, _, _, (r1, _), _, _ = env.step(f's{bench0}', 'wait')
+        total_r += r1
+        _, _, _, (r2, _), _, _ = env.step('s0', 'wait')
+        total_r += r2
+        phi_2 = compute_potential(g, 0, done=False)
+        self.assertAlmostEqual(total_r, phi_2 - phi_0, places=6)
+        # 验证 8 回合历史正确记录了换宠而非误判回血
+        hist = env.tracker.get_history_matrix(0)
+        self.assertEqual(hist[-1][0], 1.0)  # own_switched
+        self.assertLessEqual(hist[-1][2], 0.0)  # exiting_hp_delta 未被换上满血宠误判为回血
+        # 验证终局势函数精确归零
+        self.assertEqual(compute_potential(g, 0, done=True), 0.0)
+
+    def test_v3_skill_slot_permutation_equivariance(self):
+        torch.manual_seed(13)
+        model = UniversalBattleACV3(hidden_dim=64)
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, max_turns=20, seed=11)
+        (pub0, _), _, _ = env.reset(seed=11)
+        pub_swap = copy.deepcopy(pub0)
+
+        # 交换 slot 0 的技能槽 0 (m0) 与 3 (m3)
+        pub_swap['own_skill_ids'][0][0], pub_swap['own_skill_ids'][0][3] = (
+            pub_swap['own_skill_ids'][0][3], pub_swap['own_skill_ids'][0][0],
+        )
+        pub_swap['own_skill_sem'][0][0], pub_swap['own_skill_sem'][0][3] = (
+            pub_swap['own_skill_sem'][0][3], pub_swap['own_skill_sem'][0][0],
+        )
+        sf0 = pub_swap['own_slot_feats'][0]
+        b = SLOT_SKILLS_START_V3
+        s0, s3 = sf0[b : b + 5], sf0[b + 15 : b + 20]
+        sf0[b : b + 5], sf0[b + 15 : b + 20] = s3, s0
+        pub_swap['active_skill_ids'][0], pub_swap['active_skill_ids'][3] = (
+            pub_swap['active_skill_ids'][3], pub_swap['active_skill_ids'][0],
+        )
+        pub_swap['active_skill_feats'][0], pub_swap['active_skill_feats'][3] = (
+            pub_swap['active_skill_feats'][3], pub_swap['active_skill_feats'][0],
+        )
+        pub_swap['action_mem'][0], pub_swap['action_mem'][3] = (
+            pub_swap['action_mem'][3], pub_swap['action_mem'][0],
+        )
+
+        with torch.no_grad():
+            lr, _ = model.forward_policy_logits(collate_public_obs_v3([pub0]))
+            ls, _ = model.forward_policy_logits(collate_public_obs_v3([pub_swap]))
+
+        self.assertAlmostEqual(float(lr[0, 0]), float(ls[0, 3]), delta=1e-5)
+        self.assertAlmostEqual(float(lr[0, 3]), float(ls[0, 0]), delta=1e-5)
+        for idx in (1, 2, 4, 5, 6, 7, 8, 9, 10):
+            self.assertAlmostEqual(float(lr[0, idx]), float(ls[0, idx]), delta=1e-5)
+
+    def test_demos_v3_and_bc_to_ppo_resume_smoke(self):
+        demos_path = Path(__file__).resolve().parent / 'ai_v3' / 'human_demos_v3.npz'
+        self.assertTrue(demos_path.is_file(), f'缺少 {demos_path}')
+        self.assertLess(demos_path.stat().st_size, 20 * 1024 * 1024)
+        data = np.load(str(demos_path), allow_pickle=False)
+        meta = json.loads(str(data['meta_json']))
+        self.assertEqual(meta['avg_opp_visible_pets'], 6.0)
+        self.assertGreaterEqual(meta['avg_opp_visible_skills'], 23.5)
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix='roco_v3_smoke_'))
+        try:
+            args1 = train_ppo_v3.parse_args([
+                '--bc-demos', str(demos_path),
+                '--bc-pretrain-epochs', '2',
+                '--bc-aux-coef', '0.08',
+                '--pool-mode', 'meta_teams',
+                '--num-envs', '2',
+                '--rollout-steps', '8',
+                '--total-updates', '2',
+                '--num-minibatches', '2',
+                '--ppo-epochs', '1',
+                '--hidden-dim', '64',
+                '--pool-interval', '1',
+                '--eval-interval', '2',
+                '--eval-games', '2',
+                '--export-loss-reports', '0',
+                '--save-dir', str(tmp_dir),
+                '--device', 'cpu',
+                '--seed', '7',
+            ])
+            train_ppo_v3.train(args1)
+            self.assertTrue((tmp_dir / 'best_heuristic.pt').is_file())
+            self.assertTrue((tmp_dir / 'actor_best_heuristic.pt').is_file())
+
+            args2 = train_ppo_v3.parse_args([
+                '--bc-demos', str(demos_path),
+                '--bc-pretrain-epochs', '2',
+                '--pool-mode', 'meta_teams',
+                '--num-envs', '2',
+                '--rollout-steps', '8',
+                '--total-updates', '3',
+                '--num-minibatches', '2',
+                '--ppo-epochs', '1',
+                '--hidden-dim', '64',
+                '--pool-interval', '1',
+                '--eval-interval', '3',
+                '--eval-games', '2',
+                '--export-loss-reports', '0',
+                '--save-dir', str(tmp_dir),
+                '--resume',
+                '--device', 'cpu',
+                '--seed', '7',
+            ])
+            train_ppo_v3.train(args2)
+            rows = [json.loads(l) for l in (tmp_dir / 'metrics.jsonl').read_text(encoding='utf-8').splitlines() if l.strip()]
+            self.assertEqual([r['update'] for r in rows], [0, 1, 2, 3])
+            self.assertIn('active_switch_rate', rows[0])
+            self.assertIn('repeat_noop_guard_rate', rows[0])
+            self.assertIn('human_top1', rows[-1])
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    unittest.main()

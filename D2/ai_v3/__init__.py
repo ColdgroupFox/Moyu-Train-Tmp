@@ -1,0 +1,78 @@
+"""Roco AI V3.1 明牌 6v6 通用对战环境、面板反推与训练模块（独立于 D2/ai_v2/）。"""
+from ai_v3.env_v3 import (
+    LadderBattleEnvV3,
+    SubprocLadderVecEnvV3,
+    compute_potential,
+    compute_team_resource_value,
+)
+from ai_v3.obs_v3 import (
+    ACTION_DIM,
+    ACTION_MEM_DIM_V3,
+    ACTIVE_SKILL_FEAT_DIM_V3,
+    GLOBAL_FEAT_DIM_V3,
+    HISTORY_LEN,
+    HISTORY_STEP_DIM,
+    SLOT_FEAT_DIM_V3,
+    TALENT_VOCAB,
+    TALENT_VOCAB_SIZE,
+    EventTrackerV3,
+    extract_public_obs_v3,
+    read_realtime_mechanisms,
+)
+from ai_v3.panel_infer_v3 import (
+    PANEL_INFER_PER_SLOT_DIM,
+    PanelInferV3,
+    stage_multiplier,
+)
+from ai_v3.skill_meta_v3 import (
+    SKILL_SEMANTIC_DIM,
+    get_skill_semantic,
+    is_clear_boost_skill,
+    is_guard_skill,
+    is_offense_skill,
+)
+
+__all__ = [
+    'ACTION_DIM',
+    'ACTION_MEM_DIM_V3',
+    'ACTIVE_SKILL_FEAT_DIM_V3',
+    'GLOBAL_FEAT_DIM_V3',
+    'HISTORY_LEN',
+    'HISTORY_STEP_DIM',
+    'PANEL_INFER_PER_SLOT_DIM',
+    'SKILL_SEMANTIC_DIM',
+    'SLOT_FEAT_DIM_V3',
+    'TALENT_VOCAB',
+    'TALENT_VOCAB_SIZE',
+    'EventTrackerV3',
+    'LadderBattleEnvV3',
+    'PanelInferV3',
+    'SubprocLadderVecEnvV3',
+    'compute_potential',
+    'compute_team_resource_value',
+    'extract_public_obs_v3',
+    'get_skill_semantic',
+    'is_clear_boost_skill',
+    'is_guard_skill',
+    'is_offense_skill',
+    'read_realtime_mechanisms',
+    'stage_multiplier',
+]
+
+try:
+    from ai_v3.model_v3 import (
+        UniversalBattleACV3,
+        collate_public_obs_v3,
+        load_actor_bundle_v3,
+        slice_public_obs_v3,
+        stack_public_obs_seq_v3,
+    )
+    __all__.extend([
+        'UniversalBattleACV3',
+        'collate_public_obs_v3',
+        'load_actor_bundle_v3',
+        'slice_public_obs_v3',
+        'stack_public_obs_seq_v3',
+    ])
+except Exception:
+    pass
