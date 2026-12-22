@@ -20,7 +20,7 @@ class MeiyingYoulanPlugin(PetPlugin):
     }
 
     def on_round_prepare(self, game, side, pet, mem):
-        if remaining_sustain(mem.get('local', {}), 'ningshuang', game.turn) > 0:
+        if remaining_sustain(mem.get('local', {}), 'ningshuang', game.turn) > 0 and game.battle.teams[side].front.hp > 0:
             game.heal(side, 150)
 
     def on_segment_pre(self, game, side, defender, mem, main, fixed, cap, near, shares):

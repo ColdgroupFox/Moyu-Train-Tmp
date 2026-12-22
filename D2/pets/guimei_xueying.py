@@ -25,9 +25,9 @@ class GuimeiXueyingPlugin(PetPlugin):
         if remaining_sustain(loc, 'xueyu', game.turn) > 0:
             front = game.battle.teams[side].front
             foe_front = game.battle.teams[1 - side].front
-            if foe_front.hp * 2 <= foe_front.maximum:
+            if foe_front.hp > 0 and foe_front.hp * 2 <= foe_front.maximum:
                 game.heal(1 - side, front.maximum * 25 // 100 + pet.magic * 10 // 100)
-            if loc.get('xueyu_start_turn') != game.turn and front.hp * 5 <= front.maximum and front.hp < foe_front.hp:
+            if loc.get('xueyu_start_turn') != game.turn and front.hp > 0 and front.hp * 5 <= front.maximum and front.hp < foe_front.hp:
                 game.heal(side, foe_front.hp - front.hp)
 
     def on_segment_pre(self, game, side, defender, mem, main, fixed, cap, near, shares):

@@ -390,6 +390,7 @@ class LadderGame(Phases,Game):
         self.switching=[c.startswith('s') for c in commands]
         for i,c in enumerate(commands):
             t=self.battle.teams[i]
+            if not t.front.hp:continue
             p,m=self.info(i)
             local=m['local']
             t.front.immune_down=bool(local.get('negative',0)>self.turn)
@@ -397,7 +398,12 @@ class LadderGame(Phases,Game):
             if plugin is not None:plugin.on_round_prepare(self,i,p,m)
             if local.pop('clear_shield',False):
                 t.front.shield=0
-        events=super()._advance(commands)
+            if any(not team.front.hp for team in self.battle.teams):
+                break
+        if any(not team.front.hp for team in self.battle.teams):
+            events=self._settle_prepare_ko()
+        else:
+            events=super()._advance(commands)
         for i,t in enumerate(self.battle.teams):
             old=self.before[i]
             seen=set()
@@ -409,6 +415,49 @@ class LadderGame(Phases,Game):
             if t.active!=old:
                 self.enter(i,old,self.turn+1)
             t.front.immune_down=False
+        if self.outcome is None:
+            from turn_core import elimination
+            self.outcome=elimination(self.battle.teams)
+        return events
+
+    def _settle_prepare_ko(self):
+        from turn_core import elimination
+        from lifecycle import Entry
+        b=self.battle
+        self.turn+=1
+        for i,t in enumerate(b.teams):
+            t.entry=Entry()
+            t.free_switch=False
+            b.confined[i]=max(0,b.confined[i]-1)
+        events=[]
+        def emit(event,side=None,**kw):
+            events.append(dict(event=event,side=side,hp=[t.front.hp for t in b.teams],**kw))
+        dead=[i for i,t in enumerate(b.teams) if not t.front.hp]
+        emit('准备阶段阵亡',sides=dead)
+        done=set()
+        while True:
+            side=next((i for i,t in enumerate(b.teams) if not t.front.hp and i not in done),None)
+            if side is None:break
+            done.add(side)
+            self.action_hook(side,'亡语',emit)
+        for side in (i for i,t in enumerate(b.teams) if not t.front.hp):
+            b.on_ko(side)
+        for t in b.teams:t.tick_guard()
+        self.outcome=elimination(b.teams)
+        if self.outcome is None:
+            for i,t in enumerate(b.teams):
+                if not t.front.hp and self.auto_replace:
+                    slot=b.switch(i,t.bench()[0],rng=self.rng,engine=self)
+                    events.append(dict(event='自动补位',side=i,slot=slot))
+            if self.turn>=self.limit:
+                self.outcome='limit'
+        for i in (0,1):
+            timed='restriction' in self.info(1-i)[1].get('local',{}).get('durations',{})
+            if all(not team.front.hp for team in b.teams):continue
+            if not timed and i not in getattr(self,'fresh_restrictions',()):
+                b.tick_restriction(i)
+        if self.outcome is not None:
+            events.append(dict(event='对战结束',outcome=self.outcome))
         return events
 
     def _switched(self,i,old):

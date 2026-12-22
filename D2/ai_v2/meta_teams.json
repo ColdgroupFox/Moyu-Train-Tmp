@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "max_cost": 16,
+  "team_size": 6,
+  "meta_pool_pets": [
+    "巴哈姆特", "海芙约忒",
+    "塞勒姆", "美狄亚", "弥迹辛西娅", "翡翠皇后", "戮影龙皇", "诺格佩勒", "伊瑟拉", "圣湮伊莱娜", "破晓凯瑞尔",
+    "艾莉丝贝斯", "安麦伦", "厄影潘多拉", "琴澜鸣鹤", "碎镜冰龙王", "赛诺拉斯", "混沌石王", "乾镜双凤", "朝曦冰夕", "赑瑞玄龟",
+    "螣岚", "姝绒", "审判者霜刺", "辉月土王", "玄光锦瑶",
+    "雾影灵仙", "织魇帅帅", "阿努拉尼", "赤翼牦牛", "晨曦凯露儿", "耀阳土王"
+  ],
+  "teams": [
+    {
+      "id": "mirror16_classic",
+      "name": "基准16费镜像队",
+      "source": "preset",
+      "weight": 1.0,
+      "members": [
+        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
+        {"name": "美狄亚", "talent_id": null, "skills": [2649, 2648, 2647, 2646]},
+        {"name": "雾影灵仙", "talent_id": 6, "skills": [3634, 3631, 1743, 3633]},
+        {"name": "厄影潘多拉", "talent_id": 127, "skills": [3914, 3912, 3913, 3910]},
+        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3673, 3674, 3675, 3677]},
+        {"name": "赤翼牦牛", "talent_id": 94, "skills": [3441, 3439, 3440, 3438]}
+      ]
+    },
+    {
+      "id": "ranked_sv1_anmailun_salem",
+      "name": "排位安麦伦塞勒姆美狄亚队",
+      "source": "replay:sv1/3F5D2ED941EE",
+      "weight": 1.2,
+      "members": [
+        {"name": "安麦伦", "talent_id": 88, "skills": [3405, 3410, 3404, 3402]},
+        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
+        {"name": "织魇帅帅", "talent_id": 68, "skills": [3665, 3666, 3667, 3668]},
+        {"name": "美狄亚", "talent_id": null, "skills": [2646, 2647, 2648, 2649]},
+        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3673, 3674, 3675, 3677]},
+        {"name": "阿努拉尼", "talent_id": null, "skills": [2796, 2797, 2798, 2799]}
+      ]
+    },
+    {
+      "id": "ranked_sv1_shurong_tenglan",
+      "name": "排位姝绒螣岚塞勒姆队",
+      "source": "replay:sv1/5B2C72631173",
+      "weight": 1.2,
+      "members": [
+        {"name": "雾影灵仙", "talent_id": 6, "skills": [1743, 3633, 3631, 3634]},
+        {"name": "美狄亚", "talent_id": null, "skills": [2649, 2648, 2647, 2646]},
+        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
+        {"name": "姝绒", "talent_id": 131, "skills": [3968, 3969, 3970, 3971]},
+        {"name": "螣岚", "talent_id": 101, "skills": [3600, 3598, 3601, 3602]},
+        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3677, 3675, 3674, 3673]}
+      ]
+    },
+    {
+      "id": "ranked_sv2_ice_dragon_salem",
+      "name": "排位碎镜冰龙王冰队",
+      "source": "replay:sv2/35A18D268157",
+      "weight": 1.0,
+      "members": [
+        {"name": "碎镜冰龙王", "talent_id": 9901, "skills": [90050, 90052, 90053, 90054]},
+        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3810, 3811, 3813]},
+        {"name": "朝曦冰夕", "talent_id": null, "skills": [1604, 1605, 1608, 1606]},
+        {"name": "乾镜双凤", "talent_id": 27, "skills": [2567, 2566, 2565, 2564]},
+        {"name": "螣岚", "talent_id": 101, "skills": [3600, 3602, 3601, 3598]},
+        {"name": "雾影灵仙", "talent_id": 6, "skills": [3631, 3632, 3633, 1743]}
+      ]
+    },
+    {
+      "id": "ranked_sv3_anmailun_anurani_alt",
+      "name": "排位安麦伦阿努拉尼变阵队",
+      "source": "replay:sv3/9C53A3257B80",
+      "weight": 1.0,
+      "members": [
+        {"name": "安麦伦", "talent_id": 88, "skills": [3402, 3404, 3410, 3405]},
+        {"name": "美狄亚", "talent_id": null, "skills": [2646, 2647, 2648, 2649]},
+        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
+        {"name": "阿努拉尼", "talent_id": null, "skills": [2796, 2797, 2798, 1284]},
+        {"name": "织魇帅帅", "talent_id": 68, "skills": [3667, 3665, 3666, 3668]},
+        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3677, 3675, 3674, 3673]}
+      ]
+    },
+    {
+      "id": "meta_bahamut_cynthia",
+      "name": "巴哈姆特辛西娅核心队",
+      "source": "meta_template",
+      "weight": 1.0,
+      "members": [
+        {"name": "巴哈姆特", "talent_id": 78},
+        {"name": "弥迹辛西娅", "talent_id": 99},
+        {"name": "琴澜鸣鹤", "talent_id": 98},
+        {"name": "螣岚"},
+        {"name": "雾影灵仙"},
+        {"name": "织魇帅帅"}
+      ]
+    },
+    {
+      "id": "meta_hafyote_elena",
+      "name": "海芙约忒伊莱娜核心队",
+      "source": "meta_template",
+      "weight": 1.0,
+      "members": [
+        {"name": "海芙约忒", "talent_id": 46},
+        {"name": "圣湮伊莱娜"},
+        {"name": "厄影潘多拉", "talent_id": 127},
+        {"name": "审判者霜刺"},
+        {"name": "阿努拉尼"},
+        {"name": "赤翼牦牛"}
+      ]
+    },
+    {
+      "id": "meta_nogpele_emerald",
+      "name": "诺格佩勒翡翠皇后队",
+      "source": "meta_template",
+      "weight": 1.0,
+      "members": [
+        {"name": "诺格佩勒"},
+        {"name": "翡翠皇后"},
+        {"name": "赛诺拉斯"},
+        {"name": "混沌石王"},
+        {"name": "晨曦凯露儿"},
+        {"name": "雾影灵仙"}
+      ]
+    }
+  ]
+}

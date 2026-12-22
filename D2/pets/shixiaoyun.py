@@ -58,7 +58,7 @@ class ShixiaoyunPlugin(PetPlugin):
             loc['qiangu_prev_foe_status_pp'] = cur_foe_status_pp
             prev_foe_pid = loc.get('qiangu_prev_foe_pid', foe_pet.pid)
             loc['qiangu_prev_foe_pid'] = foe_pet.pid
-            if cur_status_pp < prev_status_pp:
+            if cur_status_pp < prev_status_pp and game.battle.teams[side].front.hp > 0:
                 game.heal(side, 200)
                 if foe_pet.pid != prev_foe_pid:
                     max_slot = max(range(len(foe_pet.skills)), key=lambda idx: (game.pp[foe_side][foe_slot][idx], -idx))
