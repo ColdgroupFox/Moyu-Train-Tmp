@@ -112,7 +112,7 @@ class LightShellyPlugin(PetPlugin):
                     if m.hp > 0:
                         for k in list(m.stages):
                             if not (m.locked or k in m.locks or k in m.holy_locks):
-                                m.change(k, mode='reset', force=True, bypass_lock=False)
+                                m.change(k, mode='reset', force=True, bypass_lock=False, rule='圣光祝福')
                         m.critical = 0
                 for k in STATS:
                     team.lock_stage(k, holy=True, duration=None, source='shengguang')

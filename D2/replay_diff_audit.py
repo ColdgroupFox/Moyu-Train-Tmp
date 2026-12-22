@@ -84,6 +84,14 @@ def _augment_cats_with_p13(pets_cat, skills_cat):
                 dt = int(mv.get('damageType', 3))
                 kind = '变化' if dt == 3 else ('物理' if dt == 1 else '魔法')
                 s_out[(pid, sid)] = {'skill': mv['name'], 'kind': kind}
+    pid_by_name = {info['pet']: pid for pid, info in p_out.items() if 'pet' in info}
+    for pname, pl in pet_reg.REGISTRY.items():
+        pid = pid_by_name.get(pname)
+        if pid is None:
+            continue
+        for sid, em in getattr(pl, 'extra_skill_meta', {}).items():
+            if (pid, sid) not in s_out:
+                s_out[(pid, sid)] = {'skill': em['skill'], 'kind': em.get('kind', '')}
     return p_out, s_out
 
 

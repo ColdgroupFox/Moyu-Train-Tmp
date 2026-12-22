@@ -560,6 +560,8 @@ class Cast:
         self.scale=100
         self.hit_targets=[]
         self.output=0
+        self.power_landed=0
+        self.power_loss=0
         self.energy=self.l.get('energy',0)
         self.fire=self.m.get('fire',0)
         self.near=[x for x in self.a.bench() if abs(x-self.a.active)==1]
@@ -670,6 +672,10 @@ class Cast:
         self.log('场地固伤' if environment else '威力' if power else '固伤',raw=n,**result)
         if not environment and result.get('fixed_output'):
             self.fixed_loss=getattr(self,'fixed_loss',0)+result['fixed_loss']
+        if power:
+            self.power_loss=getattr(self,'power_loss',0)+result.get('power_loss',0)
+            landed=0 if result.get('hidden') else result.get('limited',result.get('hp_loss',0))
+            self.power_landed=getattr(self,'power_landed',0)+landed
         if power:field_core.power_event(self,result)
         notify_damage(self,result,power,False)
         if not environment and self.i!=self.j and self.plugin is not None:

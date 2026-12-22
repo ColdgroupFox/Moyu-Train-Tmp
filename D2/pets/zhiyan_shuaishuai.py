@@ -340,7 +340,8 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
                 (v for p in (cast.u, cast.v) for v in p.stages.values() if v > 0),
                 default=0,
             )
-            amt = max(80, min(120, 200 + 40 * max_pos - cast.output))
+            landed = getattr(cast, 'power_landed', cast.output)
+            amt = max(80, min(120, 200 + 40 * max_pos - landed))
             if cast.v.hp > 0:
                 cast.strike(amt)
             if amt >= 100:

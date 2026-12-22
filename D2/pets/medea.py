@@ -85,8 +85,6 @@ class MedeaPlugin(PetPlugin):
         cleanse(c.u)
         c.heal(min(600, c.u.maximum * 60 // 100))
         c.extend_sustain('immune', 6)
-        c.extend_sustain('negative', 6)
-        c.u.immune_down = True
         c.field('瘴气', 6)
         # 先按治疗前的精力确定额外回复对象。
         low = {k for k in c.a.bench() if c.a.members[k].hp * 2 < c.a.members[k].maximum}

@@ -64,6 +64,9 @@ def decide(p,key,delta=0,*,mode='add',force=False,bypass_lock=False,rule='',own=
     elif mode=='reset':
         if old>0 and (p.rates('强化反转',key)+p.rates('强化反转负向',key)):
             new=bounded(key,old+old)
+        elif old<0 and rule not in CRIT_CLEAR and (p.rates('强化减效',key)+p.rates('强化减效正向',key)):
+            pct=max(0,100+sum(p.rates('强化增效',key)+p.rates('强化增效正向',key))-sum(p.rates('强化减效',key)+p.rates('强化减效正向',key)))
+            new=bounded(key,old+(-old)*pct//100)
         else:
             new=0
     elif mode=='invert':new=-old

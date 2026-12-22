@@ -160,7 +160,7 @@ class ElisabethPlugin(PetPlugin):
                         foe_front.modify('xilun_shorten', '召唤缩短', '全部', 5, 9999)
                     cast.m['xielv'] = 3
                     cast.g.change_pp(1 - cast.i, -1)
-                    cast.restore(1, exclude=cast.k)
+                    cast.restore(1)
 
     def skill_3673(self, c):
         cleanse(c.u)

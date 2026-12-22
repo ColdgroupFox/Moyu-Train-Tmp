@@ -223,7 +223,7 @@ class TenglanPlugin(PetPlugin):
                 c.status('诅咒')
                 for k, v in list(c.v.stages.items()):
                     if v > 0:
-                        c.v.change(k, -(v // 2), force=False)
+                        c.v.change(k, -(v // 2), force=True)
             if c.g.hurt[c.i] == 0:
                 c.u.change('攻击', 1)
                 c.l['molong_after_fixed'] = False

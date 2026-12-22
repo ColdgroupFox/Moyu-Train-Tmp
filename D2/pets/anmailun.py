@@ -227,11 +227,7 @@ class AnmailunPlugin(PetPlugin):
                 c.a.members[idx].heal(self_loss)
             c.power += min(150, self_loss)
             c.l['_shixue_pending'] = min(100, self_loss * 30 // 100)
-        spent = 0
-        if sj >= 3:
-            spent = (sj + 1) // 2
-            c.m['shajin'] = sj - spent
-            c.l['_luoyue_spent'] = spent
+        will_spend = sj >= 3
         purified_ally = False
         for idx in c.a.bench():
             mate = c.a.members[idx]
@@ -246,8 +242,12 @@ class AnmailunPlugin(PetPlugin):
                     mate.deep_sleep = False
                 mate.ticks.clear()
                 purified_ally = True
-        if purified_ally or spent > 0:
+        if purified_ally or will_spend:
             clear_board(c.g, '非双指定或双锁')
+        if will_spend:
+            spent = (sj + 1) // 2
+            c.m['shajin'] = max(0, c.m.get('shajin', 0) - spent)
+            c.l['_luoyue_spent'] = spent
         if c.g.common_field():
             if c.i != c.j:
                 rounds = (c.g.fields.weather.rounds if c.g.fields.weather.active else 0) or (c.g.fields.environment.rounds if c.g.fields.environment.active else 0)
@@ -330,12 +330,6 @@ class AnmailunPlugin(PetPlugin):
         if not c.follow and c.s.category != '变化' and c.s.element == '土' and c.l.get('hanhai', -1) >= c.turn and c.output > 0:
             if c.i != c.j and c.v.hp > 0:
                 c.strike(40 + 10 * c.m.get('shajin', 0))
-        if getattr(c, 'hanhai_full', False):
-            c.u.change('攻击', 1)
-            # 3402 的“其他技能”包含主动土系招式，独立于 3405 自身的回费。
-            c.restore(1, slots=[i for i, sk in enumerate(c.p.skills) if sk.sid != 3402])
-            if c.output > 0:
-                c.m['shajin'] = max(0, ceil(1 + c.u.stages.get('攻击', 0) * 0.5))
         if c.key == 3404 and c.l.pop('_sifeng_after_halve', False):
             theo_total = c.l.pop('_sifeng_theo_total', 0)
             for k, v in list(c.u.stages.items()):
@@ -344,6 +338,12 @@ class AnmailunPlugin(PetPlugin):
             c.delete(min(2, 1 + theo_total // 2))
             if c.l.pop('_sifeng_next_prio_pending', False):
                 c.l['sifeng_next_prio'] = True
+        if getattr(c, 'hanhai_full', False):
+            c.u.change('攻击', 1)
+            # 3402 的“其他技能”包含主动土系招式，独立于 3405 自身的回费。
+            c.restore(1, slots=[i for i, sk in enumerate(c.p.skills) if sk.sid != 3402])
+            if c.output > 0 or not c.v.hp:
+                c.m['shajin'] = max(0, ceil(1 + c.u.stages.get('攻击', 0) * 0.5))
         if c.key == 3410:
             spent = c.l.pop('_luoyue_spent', 0)
             if spent > 0 and c.output > 0 and c.v.hp > 0:

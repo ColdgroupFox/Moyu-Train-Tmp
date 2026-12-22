@@ -226,7 +226,7 @@ class AudenoPlugin(PetPlugin):
 
     def skill_3385(self, c):
         if c.i != c.j and c.g.selected[c.j] is not None:
-            c.delete(1, [c.g.selected[c.j]])
+            c.delete(3, [c.g.selected[c.j]])
         slots_3384 = [idx for idx, s in enumerate(c.p.skills) if s.sid == 3384]
         if slots_3384:
             c.restore(1, slots=slots_3384)
