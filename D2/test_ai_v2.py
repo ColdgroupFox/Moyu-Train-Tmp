@@ -78,6 +78,32 @@ class AiV2Tests(unittest.TestCase):
             fighters = self.pool.compile_team(tmpl['members'])
             self.assertEqual(len(fighters), 6)
 
+    def test_all_teams_and_pools_ladder_panel_consistency(self):
+        by_pet: dict[str, list[int]] = {}
+        for tmpl in self.pool.templates:
+            for m in tmpl['members']:
+                self.assertIsInstance(m.get('stats'), dict, f"{tmpl['id']} 缺少 stats: {m['name']}")
+            fighters = self.pool.compile_team(tmpl['members'])
+            for f in fighters:
+                self.assertGreaterEqual(f.hp, 550, f"{tmpl['id']} {f.name} HP 过低: {f.hp}")
+                self.assertLessEqual(f.hp, 950, f"{tmpl['id']} {f.name} HP 异常过高: {f.hp}")
+                self.assertEqual(f.guardian, (50, 50, 50, 50, 50, 0), f"{tmpl['id']} {f.name} 守护兽未满配")
+                self.assertEqual(f.intimacy, 100, f"{tmpl['id']} {f.name} 亲密度未满配")
+                by_pet.setdefault(f.name, []).append(f.hp)
+
+        for nm, hps in by_pet.items():
+            if len(hps) > 1:
+                gap = max(hps) - min(hps)
+                self.assertLessEqual(gap, 150, f'{nm} 跨队 HP 断层过大: {min(hps)}~{max(hps)} (gap={gap})')
+
+        rng = random.Random(2026)
+        for mode in ('meta_pool', 'full_pool'):
+            for _ in range(15):
+                fighters, _ = self.pool.sample_team(mode, rng=rng)
+                for f in fighters:
+                    self.assertGreaterEqual(f.hp, 550, f'{mode} {f.name} HP 过低: {f.hp}')
+                    self.assertEqual(f.guardian, (50, 50, 50, 50, 50, 0), f'{mode} {f.name} 守护兽未满配')
+
     def test_three_sampling_modes_and_full_coverage(self):
         rng = random.Random(2026)
         seen_costs = set()

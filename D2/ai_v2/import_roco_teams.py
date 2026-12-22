@@ -15,7 +15,7 @@ import arena
 import base_panel
 import ladder
 import pets
-from ai_v2.team_pool import DEFAULT_META_PATH, get_catalog, validate_team_spec
+from ai_v2.team_pool import DEFAULT_META_PATH, build_standard_ladder_panel, get_catalog, validate_team_spec
 
 DEFAULT_ROCO_TEAMS_PATH = D2_DIR.parent / 'mini_collect' / 'results' / 'roco_teams' / 'all.json'
 _EV_KEYS = ('精力', '物攻', '物防', '魔攻', '魔防', '速度')
@@ -244,7 +244,19 @@ def merge_into_meta_teams(
     existing = json.loads(meta_path.read_text(encoding='utf-8'))
     max_cost = int(existing.get('max_cost', 16))
     team_size = int(existing.get('team_size', 6))
-    base_teams = [t for t in existing.get('teams', []) if not str(t.get('source', '')).startswith('roco_teams:')]
+    base_teams = []
+    for t in existing.get('teams', []):
+        if str(t.get('source', '')).startswith('roco_teams:'):
+            continue
+        t_copy = dict(t)
+        filled_members = []
+        for m in t.get('members', []):
+            mc = dict(m)
+            if not isinstance(mc.get('stats'), dict):
+                mc.update(build_standard_ladder_panel(mc['name'], awake=bool(mc.get('awake', True))))
+            filled_members.append(mc)
+        t_copy['members'] = filled_members
+        base_teams.append(t_copy)
     old_pool = list(existing.get('meta_pool_pets', []))
 
     valid_teams, report = parse_roco_teams(roco_path, max_cost=max_cost, team_size=team_size)

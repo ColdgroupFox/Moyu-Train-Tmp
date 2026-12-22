@@ -59,6 +59,35 @@
             3812,
             3813,
             3810
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 262,
+            "defense": 467,
+            "magic": 611,
+            "resist": 366,
+            "speed": 324
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -69,6 +98,35 @@
             2648,
             2647,
             2646
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 240,
+            "defense": 377,
+            "magic": 614,
+            "resist": 460,
+            "speed": 298
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -79,6 +137,35 @@
             3631,
             1743,
             3633
+          ],
+          "stats": {
+            "hp": 722,
+            "attack": 273,
+            "defense": 347,
+            "magic": 614,
+            "resist": 446,
+            "speed": 306
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -89,6 +176,35 @@
             3912,
             3913,
             3910
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 190,
+            "defense": 452,
+            "magic": 622,
+            "resist": 367,
+            "speed": 324
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            6,
+            0
           ]
         },
         {
@@ -99,6 +215,35 @@
             3674,
             3675,
             3677
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 208,
+            "defense": 373,
+            "magic": 589,
+            "resist": 472,
+            "speed": 286
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -109,6 +254,35 @@
             3439,
             3440,
             3438
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 611,
+            "defense": 426,
+            "magic": 201,
+            "resist": 337,
+            "speed": 296
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
           ]
         }
       ]
@@ -127,6 +301,35 @@
             3410,
             3404,
             3402
+          ],
+          "stats": {
+            "hp": 742,
+            "attack": 620,
+            "defense": 359,
+            "magic": 242,
+            "resist": 462,
+            "speed": 304
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
           ]
         },
         {
@@ -137,6 +340,35 @@
             3812,
             3813,
             3810
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 262,
+            "defense": 467,
+            "magic": 611,
+            "resist": 366,
+            "speed": 324
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -147,6 +379,35 @@
             3666,
             3667,
             3668
+          ],
+          "stats": {
+            "hp": 744,
+            "attack": 176,
+            "defense": 451,
+            "magic": 611,
+            "resist": 350,
+            "speed": 236
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -157,6 +418,35 @@
             2647,
             2648,
             2649
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 240,
+            "defense": 377,
+            "magic": 614,
+            "resist": 460,
+            "speed": 298
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -167,6 +457,35 @@
             3674,
             3675,
             3677
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 208,
+            "defense": 373,
+            "magic": 589,
+            "resist": 472,
+            "speed": 286
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -177,6 +496,35 @@
             2797,
             2798,
             2799
+          ],
+          "stats": {
+            "hp": 724,
+            "attack": 614,
+            "defense": 365,
+            "magic": 240,
+            "resist": 450,
+            "speed": 288
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
           ]
         }
       ]
@@ -195,6 +543,35 @@
             3633,
             3631,
             3634
+          ],
+          "stats": {
+            "hp": 722,
+            "attack": 273,
+            "defense": 347,
+            "magic": 614,
+            "resist": 446,
+            "speed": 306
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -205,6 +582,35 @@
             2648,
             2647,
             2646
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 240,
+            "defense": 377,
+            "magic": 614,
+            "resist": 460,
+            "speed": 298
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -215,6 +621,35 @@
             3812,
             3813,
             3810
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 262,
+            "defense": 467,
+            "magic": 611,
+            "resist": 366,
+            "speed": 324
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -225,6 +660,35 @@
             3969,
             3970,
             3971
+          ],
+          "stats": {
+            "hp": 714,
+            "attack": 172,
+            "defense": 440,
+            "magic": 611,
+            "resist": 357,
+            "speed": 292
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            6,
+            0
           ]
         },
         {
@@ -235,6 +699,35 @@
             3598,
             3601,
             3602
+          ],
+          "stats": {
+            "hp": 724,
+            "attack": 607,
+            "defense": 446,
+            "magic": 201,
+            "resist": 361,
+            "speed": 256
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
           ]
         },
         {
@@ -245,6 +738,35 @@
             3675,
             3674,
             3673
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 208,
+            "defense": 373,
+            "magic": 589,
+            "resist": 472,
+            "speed": 286
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         }
       ]
@@ -263,6 +785,35 @@
             90052,
             90053,
             90054
+          ],
+          "stats": {
+            "hp": 736,
+            "attack": 190,
+            "defense": 471,
+            "magic": 611,
+            "resist": 370,
+            "speed": 288
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -273,6 +824,35 @@
             3810,
             3811,
             3813
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 262,
+            "defense": 467,
+            "magic": 611,
+            "resist": 366,
+            "speed": 324
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -283,6 +863,35 @@
             1605,
             1608,
             1606
+          ],
+          "stats": {
+            "hp": 732,
+            "attack": 239,
+            "defense": 361,
+            "magic": 603,
+            "resist": 442,
+            "speed": 292
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -293,6 +902,35 @@
             2566,
             2565,
             2564
+          ],
+          "stats": {
+            "hp": 736,
+            "attack": 230,
+            "defense": 453,
+            "magic": 614,
+            "resist": 352,
+            "speed": 278
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -303,6 +941,35 @@
             3602,
             3601,
             3598
+          ],
+          "stats": {
+            "hp": 724,
+            "attack": 607,
+            "defense": 446,
+            "magic": 201,
+            "resist": 361,
+            "speed": 256
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
           ]
         },
         {
@@ -313,6 +980,35 @@
             3632,
             3633,
             1743
+          ],
+          "stats": {
+            "hp": 722,
+            "attack": 273,
+            "defense": 347,
+            "magic": 614,
+            "resist": 446,
+            "speed": 306
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         }
       ]
@@ -331,6 +1027,35 @@
             3404,
             3410,
             3405
+          ],
+          "stats": {
+            "hp": 742,
+            "attack": 620,
+            "defense": 359,
+            "magic": 242,
+            "resist": 462,
+            "speed": 304
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
           ]
         },
         {
@@ -341,6 +1066,35 @@
             2647,
             2648,
             2649
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 240,
+            "defense": 377,
+            "magic": 614,
+            "resist": 460,
+            "speed": 298
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -351,6 +1105,35 @@
             3812,
             3813,
             3810
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 262,
+            "defense": 467,
+            "magic": 611,
+            "resist": 366,
+            "speed": 324
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -361,6 +1144,35 @@
             2797,
             2798,
             1284
+          ],
+          "stats": {
+            "hp": 724,
+            "attack": 614,
+            "defense": 365,
+            "magic": 240,
+            "resist": 450,
+            "speed": 288
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
           ]
         },
         {
@@ -371,6 +1183,35 @@
             3665,
             3666,
             3668
+          ],
+          "stats": {
+            "hp": 744,
+            "attack": 176,
+            "defense": 451,
+            "magic": 611,
+            "resist": 350,
+            "speed": 236
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         },
         {
@@ -381,6 +1222,35 @@
             3675,
             3674,
             3673
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 208,
+            "defense": 373,
+            "magic": 589,
+            "resist": 472,
+            "speed": 286
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
           ]
         }
       ]
@@ -393,24 +1263,198 @@
       "members": [
         {
           "name": "巴哈姆特",
-          "talent_id": 78
+          "talent_id": 78,
+          "stats": {
+            "hp": 736,
+            "attack": 622,
+            "defense": 469,
+            "magic": 262,
+            "resist": 368,
+            "speed": 314
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
+          ]
         },
         {
           "name": "弥迹辛西娅",
-          "talent_id": 99
+          "talent_id": 99,
+          "stats": {
+            "hp": 734,
+            "attack": 289,
+            "defense": 458,
+            "magic": 611,
+            "resist": 377,
+            "speed": 306
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            6,
+            0
+          ]
         },
         {
           "name": "琴澜鸣鹤",
-          "talent_id": 98
+          "talent_id": 98,
+          "stats": {
+            "hp": 706,
+            "attack": 607,
+            "defense": 454,
+            "magic": 237,
+            "resist": 365,
+            "speed": 322
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
+          ]
         },
         {
-          "name": "螣岚"
+          "name": "螣岚",
+          "stats": {
+            "hp": 724,
+            "attack": 607,
+            "defense": 446,
+            "magic": 201,
+            "resist": 361,
+            "speed": 256
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
+          ]
         },
         {
-          "name": "雾影灵仙"
+          "name": "雾影灵仙",
+          "stats": {
+            "hp": 722,
+            "attack": 273,
+            "defense": 347,
+            "magic": 614,
+            "resist": 446,
+            "speed": 306
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
+          ]
         },
         {
-          "name": "织魇帅帅"
+          "name": "织魇帅帅",
+          "stats": {
+            "hp": 744,
+            "attack": 176,
+            "defense": 451,
+            "magic": 611,
+            "resist": 350,
+            "speed": 236
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
+          ]
         }
       ]
     },
@@ -422,23 +1466,197 @@
       "members": [
         {
           "name": "海芙约忒",
-          "talent_id": 46
+          "talent_id": 46,
+          "stats": {
+            "hp": 728,
+            "attack": 271,
+            "defense": 471,
+            "magic": 603,
+            "resist": 370,
+            "speed": 300
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
+          ]
         },
         {
-          "name": "圣湮伊莱娜"
+          "name": "圣湮伊莱娜",
+          "stats": {
+            "hp": 734,
+            "attack": 629,
+            "defense": 470,
+            "magic": 264,
+            "resist": 385,
+            "speed": 282
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
+          ]
         },
         {
           "name": "厄影潘多拉",
-          "talent_id": 127
+          "talent_id": 127,
+          "stats": {
+            "hp": 734,
+            "attack": 190,
+            "defense": 452,
+            "magic": 622,
+            "resist": 367,
+            "speed": 324
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            6,
+            0
+          ]
         },
         {
-          "name": "审判者霜刺"
+          "name": "审判者霜刺",
+          "stats": {
+            "hp": 724,
+            "attack": 622,
+            "defense": 453,
+            "magic": 172,
+            "resist": 352,
+            "speed": 276
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
+          ]
         },
         {
-          "name": "阿努拉尼"
+          "name": "阿努拉尼",
+          "stats": {
+            "hp": 724,
+            "attack": 614,
+            "defense": 365,
+            "magic": 240,
+            "resist": 450,
+            "speed": 288
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
+          ]
         },
         {
-          "name": "赤翼牦牛"
+          "name": "赤翼牦牛",
+          "stats": {
+            "hp": 734,
+            "attack": 611,
+            "defense": 426,
+            "magic": 201,
+            "resist": 337,
+            "speed": 296
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
+          ]
         }
       ]
     },
@@ -449,22 +1667,196 @@
       "weight": 1.0,
       "members": [
         {
-          "name": "诺格佩勒"
+          "name": "诺格佩勒",
+          "stats": {
+            "hp": 724,
+            "attack": 559,
+            "defense": 471,
+            "magic": 376,
+            "resist": 370,
+            "speed": 292
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
+          ]
         },
         {
-          "name": "翡翠皇后"
+          "name": "翡翠皇后",
+          "stats": {
+            "hp": 734,
+            "attack": 589,
+            "defense": 525,
+            "magic": 208,
+            "resist": 424,
+            "speed": 296
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            6,
+            0,
+            0,
+            0
+          ]
         },
         {
-          "name": "赛诺拉斯"
+          "name": "赛诺拉斯",
+          "stats": {
+            "hp": 726,
+            "attack": 625,
+            "defense": 454,
+            "magic": 201,
+            "resist": 367,
+            "speed": 306
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
+          ]
         },
         {
-          "name": "混沌石王"
+          "name": "混沌石王",
+          "stats": {
+            "hp": 744,
+            "attack": 644,
+            "defense": 452,
+            "magic": 296,
+            "resist": 367,
+            "speed": 192
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
+          ]
         },
         {
-          "name": "晨曦凯露儿"
+          "name": "晨曦凯露儿",
+          "stats": {
+            "hp": 728,
+            "attack": 598,
+            "defense": 450,
+            "magic": 264,
+            "resist": 367,
+            "speed": 294
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            6,
+            0
+          ]
         },
         {
-          "name": "雾影灵仙"
+          "name": "雾影灵仙",
+          "stats": {
+            "hp": 722,
+            "attack": 273,
+            "defense": 347,
+            "magic": 614,
+            "resist": 446,
+            "speed": 306
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            6,
+            252,
+            0,
+            0
+          ]
         }
       ]
     },

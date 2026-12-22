@@ -6,10 +6,83 @@ from pathlib import Path
 import random
 import sqlite3
 
+import arena
+import base_panel
 import ladder
 import pets
 
 DEFAULT_META_PATH = Path(__file__).with_name('meta_teams.json')
+_STD_PANEL_CACHE: dict[tuple[str, bool], dict] = {}
+
+
+def build_standard_ladder_panel(name: str, *, awake: bool = True) -> dict:
+    """复用 arena.build + base_panel.calculate_panel 生成统一天梯满配面板（带缓存）。"""
+    key = (name, bool(awake))
+    cached = _STD_PANEL_CACHE.get(key)
+    if cached is not None:
+        return {
+            'stats': dict(cached['stats']),
+            'hit': cached['hit'],
+            'dodge': cached['dodge'],
+            'gear_crit': cached['gear_crit'],
+            'gear_anti_crit': cached['gear_anti_crit'],
+            'intimacy': cached['intimacy'],
+            'guardian': list(cached['guardian']),
+            'ev': list(cached['ev']),
+        }
+
+    b = arena.build(name)
+    base = b['base']
+    is_phys = base[1] >= base[3]
+    if base[1] > base[3] + 10:
+        b['nature'] = '固执'
+    elif base[3] > base[1] + 10:
+        b['nature'] = '保守'
+    else:
+        b['nature'] = '认真'
+    b['bond'] = '形影' if is_phys else '灵犀'
+    b['intimacy'] = 100
+    ev = [252, 0, 0, 0, 0, 0]
+    ev[1 if is_phys else 3] = 252
+    ev[2 if base[2] <= base[4] else 4] = 6
+    b['ev'] = ev
+    b['iv'] = [31] * 6
+    bonus = [20, 0, 0, 0, 0]
+    bonus[1 if is_phys else 3] = 20
+    bonus[2 if base[2] <= base[4] else 4] = 10
+    b['bonus'] = bonus
+    b['guardian'] = [50, 50, 50, 50, 50, 0]
+    armor = '炽焰盔甲' if base[2] >= base[4] else '疾风斗篷'
+    weapon = '日冕逢辉' if is_phys else '月影流光'
+    b['gear'] = [
+        {'id': 0, 'enabled': True, 'name': '永恒时光', 'sub': '抗暴'},
+        {'id': 0, 'enabled': True, 'name': armor, 'sub': '抗暴'},
+        {'id': 0, 'enabled': True, 'name': weapon, 'sub': '命中'},
+    ]
+    b['awake'] = bool(awake)
+
+    rep = base_panel.calculate_panel(b)
+    panel = {
+        'stats': dict(zip(base_panel.ATTRS, rep['values'])),
+        'hit': int(rep['hit']),
+        'dodge': int(rep['dodge']),
+        'gear_crit': int(rep['gear_crit']),
+        'gear_anti_crit': int(rep['gear_anti_crit']),
+        'intimacy': int(b['intimacy']),
+        'guardian': list(b['guardian']),
+        'ev': list(b['ev']),
+    }
+    _STD_PANEL_CACHE[key] = panel
+    return {
+        'stats': dict(panel['stats']),
+        'hit': panel['hit'],
+        'dodge': panel['dodge'],
+        'gear_crit': panel['gear_crit'],
+        'gear_anti_crit': panel['gear_anti_crit'],
+        'intimacy': panel['intimacy'],
+        'guardian': list(panel['guardian']),
+        'ev': list(panel['ev']),
+    }
 
 
 @dataclass(frozen=True)
@@ -313,7 +386,14 @@ class TeamPool:
             overrides = {}
             if 'awake' in m:
                 overrides['awake'] = bool(m['awake'])
-            if isinstance(m.get('stats'), dict):
+            if not isinstance(m.get('stats'), dict):
+                std = build_standard_ladder_panel(m['name'], awake=bool(m.get('awake', True)))
+                overrides.update(std['stats'])
+                for int_field in ('hit', 'dodge', 'gear_crit', 'gear_anti_crit', 'intimacy'):
+                    overrides[int_field] = int(std[int_field])
+                for tup_field in ('guardian', 'ev'):
+                    overrides[tup_field] = tuple(int(x) for x in std[tup_field])
+            else:
                 overrides.update(m['stats'])
             for int_field in ('hit', 'dodge', 'gear_crit', 'gear_anti_crit', 'intimacy'):
                 if int_field in m and m[int_field] is not None:

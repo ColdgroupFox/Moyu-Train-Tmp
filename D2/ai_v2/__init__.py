@@ -36,6 +36,7 @@ from ai_v2.team_pool import (
     PetCatalog,
     PetEntry,
     TeamPool,
+    build_standard_ladder_panel,
     get_catalog,
     validate_team_spec,
 )
@@ -71,6 +72,7 @@ __all__ = [
     'WEATHER_VOCAB',
     'WEATHER_VOCAB_SIZE',
     'action_to_idx',
+    'build_standard_ladder_panel',
     'extract_privileged_obs_v2',
     'extract_public_obs_v2',
     'get_catalog',
