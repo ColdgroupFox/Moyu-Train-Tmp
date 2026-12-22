@@ -34,7 +34,10 @@ class Subject:
     modifiers:dict=field(default_factory=dict)
 
     def modify(self,source,op,key,amount,duration):
-        # 同一来源刷新，重新插入使最新的覆盖型效果优先。
+        # 同一来源刷新，重新插入使最新的覆盖型效果优先。常规比例减疗至多同时存在 1 个，后施加覆盖先施加。
+        if op=='减疗':
+            for src in [k for k,row in self.modifiers.items() if row[0]=='减疗']:
+                del self.modifiers[src]
         self.modifiers.pop(source,None)
         self.modifiers[source]=[op,key,amount,duration]
 
@@ -206,7 +209,7 @@ def field_power(n,element,physical,types,fields):
         raise ValueError('场地不合法')
     return field_damage(integer(n),w or e,element,Subject(1,1),Subject(1,1,types),physical=physical)
 
-def received(p,output,*,override=None,percent=100,multipliers=(),block=0,bypass=False,cap=None,transfer=None,keep=0,cap_keep=0,cap_keep_min=None,convert=None,rescue=None):
+def received(p,output,*,override=None,percent=100,multipliers=(),block=0,bypass=False,cap=None,transfer=None,keep=0,cap_keep=0,cap_keep_min=None,convert=None,rescue=None,step6=None):
     """从第一次输出开始复算一段，调用方显式提供已裁定的修正。"""
     integer(keep,0,p.hp)
     if transfer is not None and (transfer is p or not isinstance(transfer,Subject) or not transfer.hp or keep):
@@ -216,26 +219,30 @@ def received(p,output,*,override=None,percent=100,multipliers=(),block=0,bypass=
     row=mitigation(output,p.shield,override=override,percent=percent,multipliers=multipliers,block=block,bypass=bypass,cap=cap)
     p.shield-=row['absorbed']
     limited=row['limited']
-    moved=transfer.lose(limited) if transfer is not None else 0
-    diverted=transfer is not None or convert is not None
+    step6_meta={}
+    step6_diverted=False
+    if step6 is not None and limited>0 and transfer is None:
+        limited,step6_diverted,step6_meta=step6(limited)
+    moved=transfer.lose(limited) if transfer is not None else step6_meta.pop('transferred',0)
+    diverted=transfer is not None or step6_diverted or convert is not None
     effective_keep=keep
     if cap_keep and not diverted and cap is not None:
         threshold=cap if cap_keep_min is None else max(cap,cap_keep_min)
         if row['after_shield']>threshold:
             effective_keep=max(effective_keep,min(before,cap_keep))
     details=damage_budget(before,0 if diverted else limited,effective_keep)
-    details['diverted']=limited if diverted else 0
+    details['diverted']=row['limited'] if diverted else 0
     final=details['payable']
     if convert is None and not p.hp_floor() and final and rescue is not None and final>=p.hp and rescue():
         final=0
         details['rescued']=True
-    if convert is not None and transfer is None:
+    if convert is not None and transfer is None and not step6_diverted:
         details['converted']=p.heal(limited*integer(convert,0,100)//100)
         final=0
     floor=p.hp_floor()
     loss=p.lose(final)
     details.update(floor=floor,prevented=final-loss,rescue_prevented=details['payable']-final,
-                   shield_before=p.shield+row['absorbed'])
+                   shield_before=p.shield+row['absorbed'],**step6_meta)
     return dict(**details,**row,transferred=moved,hp_loss=loss,hp=p.hp,shield=p.shield,
                 hp_before=before,hp_delta=p.hp-before,knocked_out=bool(before and not p.hp))
 

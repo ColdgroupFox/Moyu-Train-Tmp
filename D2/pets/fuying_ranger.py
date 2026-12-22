@@ -14,7 +14,7 @@ class FuyingRangerPlugin(PetPlugin):
     )
     skill_tips = {
         '五行通变': '净化回 50%，7 回合免控召化境；降任伤 25%+5%*阴阳差；阳盛无视正双防，阴盛降暴伤 50%。必中。',
-        '乾坤倒转': '倒置负面回阴阳和*40 血；阳盛下次威力+30，阴盛下次威力后追 120 固伤；先手遇敌威力技交换基础威力至换下或重换。miss 无效。',
+        '乾坤倒转': '倒置负面回阴阳和*40 血；阳盛下次威力+30，阴盛下次威力后追 120 固伤（必中）；先手遇敌威力技交换基础威力至换下或重换。',
         '生克乘侮': '删本招 3 PP，未受伤交换属性至任一方换下（已换属性必中）；敌血低于自身必暴；奇/偶位波及/抬血 15%（上限 80）。miss 无效。',
         '晦明相依': '按阴阳和增威，诅咒删全 1，低于 1 攻置 1；已换属性多删 1 回其他 1，已换威力追差值武系物理伤固伤；追阳*50 固伤回阴*50 血；奇召化境/偶清天气。必中。',
     }
@@ -176,6 +176,14 @@ class FuyingRangerPlugin(PetPlugin):
             else:
                 from extensions214 import adjust_board
                 adjust_board(c.g, '天气', -999)
+
+    def on_cast_miss(self, cast):
+        if cast.key == 3837:
+            yang, yin = self._yy(cast.m)
+            if yang > yin:
+                cast.l['qiankun_next_up30'] = True
+            elif yin > yang:
+                cast.l['qiankun_next_fixed120'] = True
 
     def on_cast_after(self, c):
         if c.l.pop('_qiankun_fixed120_go', False) and c.v.hp > 0:

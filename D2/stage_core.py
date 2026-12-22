@@ -61,7 +61,11 @@ def decide(p,key,delta=0,*,mode='add',force=False,bypass_lock=False,rule='',own=
         cap_abs=p.defence.get('stage_abs_cap')
         if cap_abs is not None:
             new=max(-cap_abs,min(cap_abs,new))
-    elif mode=='reset':new=0
+    elif mode=='reset':
+        if old>0 and (p.rates('强化反转',key)+p.rates('强化反转负向',key)):
+            new=bounded(key,old+old)
+        else:
+            new=0
     elif mode=='invert':new=-old
     elif mode=='initial_status' and (key,delta) in [('攻击',-2),('速度',-1)]:
         return dict(stat=key,old=old,new=max(-6,old+delta),reason='已处理')

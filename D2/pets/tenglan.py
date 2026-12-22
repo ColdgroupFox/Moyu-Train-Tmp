@@ -1,6 +1,6 @@
 """螣岚 (pet_id=3277) — 恶魔/毒，单血脉：链灵引 (101)。"""
 from math import ceil
-from pets.base import PetPlugin, positive, cleanse, reset_all
+from pets.base import PetPlugin, positive, cleanse, reset, reset_all
 from phases import restart_follow
 
 
@@ -103,12 +103,12 @@ class TenglanPlugin(PetPlugin):
     def on_cast_before_script(self, cast, hit):
         if not cast.follow:
             cast.l.pop('anyun_next_prio', None)
-            cast.l.pop('_tenglan_hit_ly', None)
-        if cast.p.awake and not cast.follow and cast.s.category == '魔法' and cast.u.hp > 1:
-            loss = cast.u.maximum * 20 // 100
-            if loss > 0:
-                from segments import segment
-                segment(cast.g, cast.i, loss, source=cast.i, mercy=True)
+        if cast.p.awake and not cast.follow:
+            if cast.s.category == '魔法' and cast.u.hp > 1:
+                loss = cast.u.hp * 20 // 100
+                if loss > 0:
+                    from segments import segment
+                    segment(cast.g, cast.i, loss, source=cast.i, mercy=True)
 
     def on_attack_params(self, cast):
         if cast.p.awake and not cast.follow and cast.s.category == '魔法':
@@ -121,30 +121,25 @@ class TenglanPlugin(PetPlugin):
             return amount * 125 // 100
         return amount
 
-    def on_defend_scale(self, cast):
-        if cast.i != cast.j and cast.r.get('yongye_active', -1) >= cast.turn and cast.d.active in (0, 1, 2):
-            ly = cast.m.get('lingyin', 0)
-            cast.scale = max(0, cast.scale * (100 - (25 + 5 * ly)) // 100)
-
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
         loc = mem.get('local', {})
-        if loc.get('yongye_active', -1) >= game.turn and game.battle.teams[side].active in (3, 4, 5):
-            front = game.battle.teams[side].front
-            lost = front.maximum - front.hp
-            if n * 2 > lost:
-                n = max(0, n - min(200, 50 + lost // 2))
-            else:
-                n = max(0, n - 40)
+        if loc.get('yongye_active', -1) >= game.turn:
+            active = game.battle.teams[side].active
+            if active in (0, 1, 2):
+                ly = game.info(1 - side)[1].get('lingyin', 0)
+                dr = min(40, 25 + 5 * ly)
+                n = n * (100 - dr) // 100
+            elif active in (3, 4, 5):
+                front = game.battle.teams[side].front
+                lost = front.maximum - front.hp
+                if n * 2 > lost:
+                    n = max(0, n - min(300, 50 + lost // 2))
+                else:
+                    n = max(0, n - 40)
         return n, cap
 
-    def on_strike_post(self, c, result, power):
-        if power and c.p.awake and not c.follow and c.i != c.j and not c.l.get('_tenglan_hit_ly'):
-            c.l['_tenglan_hit_ly'] = True
-            if c.v.hp > 0:
-                self._add_ly(c.g, c.j, c.d.active, 1)
-
     def on_cast_passive(self, c):
-        if not c.p.awake:
+        if c.follow or not c.p.awake:
             return
         foe_side = 1 - c.i
         foe_front = c.b.teams[foe_side].front
@@ -152,6 +147,8 @@ class TenglanPlugin(PetPlugin):
             total = sum(abs(v) for v in c.u.stages.values())
             reset_all(c.u, force=True, bypass_lock=True)
             self._add_ly(c.g, foe_side, c.b.teams[foe_side].active, 1 + total)
+        if c.s.targets_enemy and foe_front.hp > 0:
+            self._add_ly(c.g, foe_side, c.b.teams[foe_side].active, 1)
         if c.u.hp > 0 and foe_front.hp > 0:
             ly = c.g.info(foe_side)[1].get('lingyin', 0)
             if ly > 0:
@@ -188,7 +185,7 @@ class TenglanPlugin(PetPlugin):
                     self._clear_bench_ly(c)
             else:
                 if c.i != c.j and c.v.hp > 0:
-                    c.strike(50 + 20 * ly)
+                    c.strike(min(150, 50 + 20 * ly))
                     if c.v.hp <= 0:
                         c.m['anyun_fixed_up'] = True
         elif sid == 3600:
@@ -239,6 +236,7 @@ class TenglanPlugin(PetPlugin):
                 ly = c.n.get('lingyin', 0)
                 if ly >= 3:
                     del_last += 1
+                    reset(c.v, force=True, bypass_lock=True)
                 if ly >= 5:
                     c.v.change('防御', -1, force=True)
                 if ly == 6:
@@ -265,13 +263,18 @@ class TenglanPlugin(PetPlugin):
                 c.delete(del_all)
             empty_slots = [idx for idx, pp in enumerate(c.own) if pp <= 0]
             if empty_slots:
-                non_empty = [idx for idx, pp in enumerate(c.own) if pp > 0]
                 c.restore(1, slots=empty_slots)
                 c.field('瘴气', 6)
-                if len(empty_slots) >= 2 and non_empty:
-                    c.restore(1, slots=non_empty)
+                if len(empty_slots) >= 2:
+                    other_non_empty = [idx for idx, pp in enumerate(c.own) if idx != c.k and pp > 0]
+                    if other_non_empty:
+                        c.restore(1, slots=other_non_empty)
         else:
             super().on_skill(c, sid)
+
+    def on_cast_miss(self, c):
+        if c.key == 3602 and c.i != c.j and c.g.common_field() == '瘴气' and c.v.hp > 0:
+            c.strike(min(150, 20 + (c.v.maximum - c.v.hp) * 20 // 100))
 
     def on_cast_after(self, c):
         if c.key == 3601 and c.i != c.j:

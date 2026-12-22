@@ -33,11 +33,16 @@ class Final4ThreeCostTests(TestCase):
                 g.step('s1', 'm2')
                 self.assertTrue(g.info(1)[1]['local']['power_weak'].get('perm'))
 
-                # 使用大招进入鸩兽形态并召唤瘴气
+                # 使用大招进入变身形态：幻鸩毒王(1760)召瘴气，如意毒王(2070)不召瘴气(需 2073 顺心才召)
                 g2 = self._game([ladder.load(name, skills=sids)], [ladder.load('汐纱水王', skills=(2245, 2248, 2246, 2247))], seed=8)
                 g2.step('m0', 'm2')
                 self.assertTrue(g2.info(0)[1].get('zhenshou'))
-                self.assertEqual(g2.fields.environment.active, '瘴气')
+                if name == '幻鸩毒王':
+                    self.assertEqual(g2.fields.environment.active, '瘴气')
+                else:
+                    self.assertEqual(g2.fields.environment.active, '')
+                    g2.step('m2', 'm2')  # 2073 顺心召瘴气
+                    self.assertEqual(g2.fields.environment.active, '瘴气')
 
     def test_light_shelly_intimacy_and_shengguang(self):
         p0 = ladder.load('光之雪莉', skills=(1748, 1749, 1750, 1751))

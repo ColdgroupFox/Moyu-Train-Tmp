@@ -84,8 +84,8 @@ class Audit3CostBatch3Tests(unittest.TestCase):
         g = _game([p0], [p1])
         g.step('m3', 'm0')  # p1 青钟先开雷暴，p0 不用天气技
         g.step('m0', 'm1')  # p0 赫苏再用 3176 改阴雨
-        # 右方 1 号位青钟翾狐的雷鸣千古(1)应扣掉赫苏所用 3176 的 1 PP（6->4，含常规1+额外1）
-        self.assertEqual(g.pp[0][0][0], 4)
+        # 右方 1 号位青钟翾狐的雷鸣千古(1)应扣掉赫苏所用 3176 的 2 PP（6->3，含常规1+额外2）
+        self.assertEqual(g.pp[0][0][0], 3)
 
     def test_08_qingzhong_2997_follow_uses_no_element_fixed(self):
         p0 = _pet('青钟翾狐', [2996, 2997, 2998, 2999])

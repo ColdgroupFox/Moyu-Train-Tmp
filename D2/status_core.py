@@ -28,13 +28,13 @@ def rate(kind,phase,tick,sleep_rate=None):
         if kind=='冰冻':return 10
         if not tick:return 0
         return 40 if kind=='恐惧' else sleep_rate
-    if phase=='禁行' and kind in ('麻醉','迷惑'):return 30 if kind=='麻醉' else 50
+    if phase=='禁行' and kind in ('麻醉','迷惑'):return 50
     if phase=='改向' and kind=='混乱':return 50
     raise ValueError((kind,phase,tick))
 
 def selection_status(ticks):
-    """新挂上的麻醉和迷惑须完成一次结算才参与选招判定。"""
-    return next((k for k in ('麻醉','迷惑') if ticks.get(k,0)>0),None)
+    """麻醉和迷惑只要存在（含 ticks == 0 未结算状态），次回合选招即参与禁行判定。"""
+    return next((k for k in ('麻醉','迷惑') if k in ticks),None)
 
 def may_redirect(engine,i,slot):
     if engine is None:return True
@@ -94,7 +94,7 @@ def worksheet(pet,initial,wake):
             if innate(pet.types,k) or k in initial.get('immunity',[]):result='免疫'
             loss=0 if k in CONTROL else status_loss(k,pet.hp,n+1)
             if k in HARD+('混乱',):
-                val=rate(k,'解除',n,wake[n-1] if n in (1,2) else None)
+                val=rate(k,'解除',n,wake[n-1] if 1<=n<=len(wake) else None)
                 note=f'下次解除 {val}%'
             elif k in ('麻醉','迷惑'):note=f"选招禁行 {rate(k,'禁行',n)}%"
             elif k=='束缚':note='主动先手减半，向上取整'

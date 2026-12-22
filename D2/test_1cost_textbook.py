@@ -89,13 +89,18 @@ class OneCostTextbookTests(unittest.TestCase):
         pp_foe_before = list(g.pp[1][0])
         from pets import get_plugin
         pl = get_plugin('戴安娜')
+        import ladder as _ld
         g.selected[0] = 0
+        g.selected[1] = 0
+        foe_cast = _ld.Cast(g, g.battle, 1, g.info(1)[0].skills[0], False, 0)
         pl.on_segment_post(g, 0, g.spec[0][0], g.memory[0][0], {'output': 50, 'power_output': 50})
+        pl.on_cast_reaction(foe_cast, True)
         self.assertEqual(g.memory[0][0]['local']['yueshi'], 3)
         self.assertEqual(pp_foe_before[0] - g.pp[1][0][0], 2)
 
         pp_foe_before2 = list(g.pp[1][0])
         pl.on_segment_post(g, 0, g.spec[0][0], g.memory[0][0], {'output': 50, 'power_output': 50})
+        pl.on_cast_reaction(foe_cast, True)
         self.assertEqual(g.memory[0][0]['local']['yueshi'], 4)
         self.assertEqual(pp_foe_before2[0] - g.pp[1][0][0], 1)
 

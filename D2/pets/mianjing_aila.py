@@ -18,7 +18,7 @@ class MianjingAilaPlugin(PetPlugin):
         '量子壁垒': '净化回 45% 血，本回合后手伤降 30%；敌用火武土召铁壁 6 回合；6 回合免控令带乱码敌减疗且非必中无法命中、被抵抗强消正面；首格抽队友属性额外免负。',
         '乱码连袭': '至少连发 2 回合每回合赋敌 1 段乱码；首回合混乱回 150 血并强置己强化按数追固伤；次回合删全 1 恢复半数物攻，无场下次被抵抗否则追加 2 回合。必中。',
         '像素过山车': '任意天气召曙光 4 回合；抽属性回血，+1 物攻，受伤按敌物理/魔法+1 双防并禁回血 1 回合；删本回合 1 PP（有乱码+2 必中）并清场下乱码。',
-        '精准射击': '无强化+物攻删本回合 3 PP，有强化强置获盾；铁壁下波及 30%（上限 200），否则追 30% 固伤。必中。',
+        '精准射击': '回他技 1 PP；无强化+物攻删本回合 3 PP，有强化强置获盾；铁壁下波及 30%（上限 200），否则追 30% 固伤。必中。',
     }
 
     @staticmethod
@@ -154,6 +154,7 @@ class MianjingAilaPlugin(PetPlugin):
                     c.d.members[idx].change('魔防', -1)
                     c.d.members[idx].lose(min(max(0, c.d.members[idx].hp - 1), 80))
         elif sid == 2985:
+            c.restore(1, exclude=c.k)
             if not c.u.stages:
                 gain = min(3, 1 + sum(positive(c.v).values()) // 2)
                 c.u.change('攻击', gain)

@@ -23,7 +23,7 @@ class HafyotePlugin(PetPlugin):
     skill_tips = {
         '霞姿月韵': '净化并回复 60% 最大精力，免疫异常并召唤海市蜃楼 6 回合，增强环境固伤并减免自身所受固伤。',
         '渊云点墨': 'miss 仍生效。净化异常并免疫 5 回合，消耗至多 100 怒气回血与每回合首次受击前回复，高消耗追加降防增伤与战意。',
-        '叠嶂扶影': 'miss 仍生效。冰冻或召唤阴雨，使对手下一次威力伤害归零并记录威力与克制关系，下次释放额外打出神水魔法固伤。',
+        '叠嶂扶影': '冰冻、召雨及拦截效果必中，威力和记录固伤需命中。连续使用时额外消耗连续次数减 1 点 PP。',
         '天河夜转': '必中。按对手护盾增威，低血固伤吸血或高血回 PP，删敌全技能 PP，半血以下额外回复空 PP 技能。',
         '飞星浮渡': '乘胜状态下必中。召唤海市蜃楼并按怒气增威，回复渊云/扶影 PP，删敌最近技能 PP 并可附加双损与怒气。',
     }
@@ -134,7 +134,7 @@ class HafyotePlugin(PetPlugin):
             and not {'神水', '神草'}.intersection(cast.v.types)
         ):
             rage = cast.m.get('nuqi', 0)
-            cast.scale = cast.scale * (11000 + 5 * rage) // 10000
+            cast.scale = cast.scale * min(12000, 11000 + 5 * rage) // 10000
 
     def on_check_certain(self, cast, certain):
         if cast.key == 3047 and cast.p.awake and cast.m.get('zhanyi', 0) > 0:
@@ -222,13 +222,18 @@ class HafyotePlugin(PetPlugin):
         no_field = c.g.common_field() not in ('阴雨', '海市蜃楼')
         res = c.g.apply_status(c.j, '冰冻', source=c.i)
         c.log('冰冻', result=res)
-        ice_immune = res == '免疫'
-        if ice_immune or no_field:
+        failed = res not in ('已记录', '已刷新', '已保留')
+        if failed or no_field:
             c.field('阴雨', 3, True)
-        if ice_immune and no_field:
+        if failed and no_field:
             c.l['fuying_record_turn'] = c.turn
+        if not c.follow:
+            extra = c.l.get('fuying_streak', 0) if c.l.get('previous_cast') == c.k else 0
+            c.l['fuying_streak'] = extra + 1
+            if extra:
+                c.g.change_pp(c.i, -extra, slots=[c.k])
         stored = c.m.pop('fuying_stored', None)
-        if stored:
+        if stored and c.out['check']['hit']:
             off = ability(c.u, c.p, '魔攻')
             def_cap = self._rage_def_cap(c.m) if c.p.awake else None
             dfn = ability(c.v, c.q, '魔防', max_stage=def_cap)
@@ -244,7 +249,7 @@ class HafyotePlugin(PetPlugin):
         }
 
     def skill_3046(self, c):
-        c.power += c.v.shield * 30 // 100
+        c.power += min(60, c.v.shield * 30 // 100)
         if c.u.hp <= c.v.hp:
             amt = 60 + c.m.get('nuqi', 0) * 20 // 100
             c.strike(amt)
@@ -256,7 +261,7 @@ class HafyotePlugin(PetPlugin):
             del_amt = min(2, del_amt + 1)
             c.out['bishui_pp_applied'] = True
         c.delete(del_amt)
-        if c.u.hp * 2 < c.u.maximum:
+        if c.u.hp * 2 <= c.u.maximum:
             zero_slots = [idx for idx, pp in enumerate(c.own) if pp == 0]
             if zero_slots:
                 c.restore(1, slots=zero_slots)
@@ -270,8 +275,7 @@ class HafyotePlugin(PetPlugin):
         if not ok:
             peers = [c.g.info(j)[1]['local'] for j in (0, 1)]
             pressure_cast(c.l, c.k, [c.j, c.d.active], c.turn, 4, 3, '', False, peers=peers)
-        has_both = {3045, 3016} <= {s.sid for s in c.p.skills}
-        bonus_cond = has_both or not ok
+        bonus_cond = len(target_slots) * (1 + int(not ok)) >= 2
         if c.last is not None:
             c.delete(3 + int(bonus_cond), [c.last])
         if bonus_cond and c.p.awake:
@@ -309,7 +313,7 @@ class HafyotePlugin(PetPlugin):
                 m['zhanyi'] = min(5, m.get('zhanyi', 0) + 1)
             else:
                 if c.p.talent == '凌虚含烟':
-                    heal_amt = 60 + 15 * m.get('zhanyi', 0)
+                    heal_amt = min(120, 60 + 15 * m.get('zhanyi', 0))
                     total_ovf = 0
                     for x in c.a.bench():
                         mate = c.a.members[x]
@@ -329,7 +333,7 @@ class HafyotePlugin(PetPlugin):
                                 res = foe_team.bench_damage(amt, reduction=foe_team.front.defence.get('splash_reduction', 0))
                                 c.log('波及', **res)
                                 for slot, loss in res.get('losses', {}).items():
-                                    if loss > 0 and slot < len(c.g.spec[foe_side]):
+                                    if slot < len(c.g.spec[foe_side]):
                                         pl = pets.get_plugin(c.g.spec[foe_side][slot].name)
                                         if pl is not None:
                                             pl.on_bench_splash(c.g, foe_side, slot, c.g.spec[foe_side][slot], c.g.memory[foe_side][slot], loss)

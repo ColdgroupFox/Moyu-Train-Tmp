@@ -159,9 +159,11 @@ class ExfettPlugin(PetPlugin):
 
     def skill_3916(self, c):
         c.status('恐惧')
-        gain = c.heal(c.u.maximum * 12 // 100)
-        if gain > 0:
-            c.strike(gain)
+        c.heal(c.u.maximum * 12 // 100)
+        # 游戏描述：回复自身精力与思维跳跃1PP，与首格血脉及末回合全回分开。
+        slots = [i for i, skill in enumerate(c.p.skills) if skill.sid == 3915]
+        if slots:
+            c.restore(1, slots=slots)
         if not c.l.get('siwei_final_done') and remaining_sustain(c.l, 'siwei_jump', c.turn) >= 1:
             shorten_sustain(c.l, 'siwei_jump', c.turn, 1)
             imm = c.l.get('durations', {}).get('immune')

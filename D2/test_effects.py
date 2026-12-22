@@ -38,7 +38,7 @@ class Effects(u.TestCase):
     def test_pressure(self):self.assertEqual(self.m.choose([(3,True),(1,False)]).pp,3)
     def test_cost(self):self.assertEqual(self.m.choose([(1,True),(2,True)]).pp,2)
     def test_overwrite(self):self.assertEqual(self.m.choose([(3,True),(3,False)]).pp,3)
-    def test_tie(self):self.assertRaises(NeedEvidence,self.m.choose,[(2,True),(2,False)])
+    def test_tie(self):self.assertEqual(self.m.choose([(2,True),(2,False)]).pp,2)
     def test_induced(self):
         self.assertEqual(self.m.choose(induced=True),self.m)
         self.assertRaises(ValueError,Move(0,2).choose,induced=True)
@@ -50,7 +50,7 @@ class Effects(u.TestCase):
         _,r=self.m.cast(independent=['删除PP'])
         self.assertEqual((r['hit'],r['guaranteed_parts']),(False,['删除PP']))
     def test_self(self):self.assertTrue(self.m.cast(target='自身',dodge='必闪',observed=True)[1]['hit'])
-    def test_late(self):self.assertTrue(self.m.cast(target='自身',dodge='闪避后手',later=True,observed=True)[1]['hit'])
+    def test_late(self):self.assertFalse(self.m.cast(target='自身',dodge='闪避后手',later=True,observed=True)[1]['hit'])
     def test_unsure(self):self.assertRaises(NeedEvidence,Move(1,2).cast)
     def test_reflect(self):
         self.assertEqual(recipient(0,later=True,reflect=True),0)

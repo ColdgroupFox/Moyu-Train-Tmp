@@ -42,12 +42,22 @@ class DabiziDingdongPlugin(PetPlugin):
 
     def on_stages_changed(self, game, side, pet, mem, old_own, new_own, old_foe, new_foe):
         if pet.awake:
-            if any(new_foe.get(k, 0) > old_foe.get(k, 0) for k in ('攻击', '魔攻')):
+            ac = getattr(game, '_active_cast', None)
+            if (
+                ac is not None
+                and not ac.follow
+                and ac.i == 1 - side
+                and any(new_foe.get(k, 0) > old_foe.get(k, 0) for k in ('攻击', '魔攻'))
+            ):
                 loc = mem.setdefault('local', {})
                 loc['lingluo'] = min(4, loc.get('lingluo', 0) + 1)
 
+    def on_expelled(self, game, side, slot, pet, mem):
+        if pet.awake:
+            mem['dingdong_berserk'] = True
+
     def on_bench_splash(self, game, side, slot, pet, mem, loss):
-        if pet.awake and loss > 0:
+        if pet.awake:
             mem['dingdong_berserk'] = True
 
     def on_segment_pre(self, game, side, defender, mem, main, fixed, cap, near, shares):
@@ -80,7 +90,7 @@ class DabiziDingdongPlugin(PetPlugin):
         return 0
 
     def on_cast_passive(self, c):
-        if c.p.awake:
+        if not getattr(c, 'follow', False) and c.p.awake:
             ll = c.l.get('lingluo', 0)
             if ll > 0:
                 c.g.heal(c.i, 15 * ll, source='真实回血')

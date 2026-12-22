@@ -21,3 +21,8 @@ __pycache__/
 /D2/dist/
 .DS_Store
 *.swp
+/mini_collect/.deps/
+mini_collect/**/__pycache__/
+*.pyd
+/ladder.db
+

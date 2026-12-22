@@ -10,11 +10,11 @@ class HesitiyaPlugin(PetPlugin):
     skill_pool = (1730, 1731, 90037, 90036, 90020, 90039, 90038, 394)
     supplemental_skills = frozenset({90037, 90036, 90020, 90039, 90038, 394})
     extra_skill_meta = SUPPLEMENTAL_META
-    self_target_skills = frozenset({1730, 394})
+    self_target_skills = frozenset({1730})
     crest = ('#ff80ab', '#7b1fa2', 'M24 6l8 12h10l-8 10 4 12-14-8-14 8 4-12-8-10h10z')
     skill_tips = {
         '尬舞': '净化免控 4 回合；依双方场下存活雌性宠物数回血并叠加 50% 护盾；换下后替己方场上宠物优先承受伤害直至阵亡。',
-        '最炫风': '雄性消耗护盾追固伤，雌性为我方全体雌性+1 魔攻；场上双方同性别且敌场下无异性别必暴。miss 仍触发性别效果。',
+        '最炫风': '雄性消耗护盾追固伤（miss 仍生效），雌性为我方全体雌性+1 魔攻（命中生效）；场上双方同性别且敌场下无异性别必暴。',
     }
 
     def on_enter_always(self, game, side, old, turn):

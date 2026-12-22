@@ -22,7 +22,7 @@ class SuijingBinglongwangPlugin(PetPlugin):
     repeat_skills = {90052: 2}
     crest = ('#4fc3f7', '#01579b', 'M24 3l12 11-4 23H16L12 14z')
     skill_tips = {
-        '冰霜映魄': '净化回 50% 血，6 回合免异常召冰雹，固伤-70、降克制威并限制敌强化在 ±2 级内；携带时首格回他技 1 PP、获正强叠霜契、非天气威力技叠 2 霜契并回血。',
+        '冰霜映魄': '净化回 50% 血，6 回合免异常召冰雹，固伤-70、降克制威并限制敌强化在 ±2 级内；携带时首格回他技 1 PP、获正强叠霜契、使用威力技按每层霜契回 10 精力、非天气额外叠 2 霜契。',
         '碎琼乱玉': '冰冻净化追固伤；获[冰霜]保下次登场不消霜契；记敌威力技下次追冰系魔固伤；霜契>=6 为空 PP 冰系队友回全技 1 PP；血<=200 获 2 霜契回他技 1 PP。必中。',
         '裂镜封川': '连续 3 回合删全技 PP（先手+1/后手减环境 3 回合）；非冰雹首回合依魔攻增威，后续回合造公式固伤，末回合下威技先手+1、+1 魔攻并重置冰系队友强化叠魔攻。必中。',
         '断岳凝天': '依霜契增威；敌不免疫冰冻/被抵抗各+2 霜契；非裂镜回合删本技 3 PP 并令其后续 3 次 miss；强降敌>1 级正面至 1 级叠霜契；>=6 追固伤，>12 消超额删本回合技与回己方首格各 1 PP。必中。',
@@ -57,7 +57,8 @@ class SuijingBinglongwangPlugin(PetPlugin):
             foe_front.defence['stage_abs_cap'] = cap
             for k, v in list(foe_front.stages.items()):
                 if abs(v) > cap:
-                    foe_front.stages[k] = cap if v > 0 else -cap
+                    target = cap if v > 0 else -cap
+                    foe_front.change(k, target - v, force=False)
             return
         foe_front.defence.pop('stage_abs_cap', None)
 
@@ -167,14 +168,18 @@ class SuijingBinglongwangPlugin(PetPlugin):
     def on_cast_before_script(self, cast, hit):
         if not cast.follow and cast.s.power > 0:
             cast.l.pop('liejing_next_prio', None)
-        if not self._has_yingpo(cast.p):
+            if self._has_yingpo(cast.p) and not cast.g.fields.weather.active:
+                self._add_shuangqi(cast.m, 2)
+
+    def on_post_follow_clear(self, cast):
+        # 冰霜映魄的两项被动在主动招式结算后生效，反弹导致的删 PP 先发生。
+        if cast.follow or not cast.u.hp or not self._has_yingpo(cast.p):
             return
-        if not cast.follow and cast.k == 0:
+        if cast.k == 0:
             cast.restore(1, exclude=cast.k)
-        if not cast.follow and cast.s.power > 0 and not cast.g.fields.weather.active:
-            self._add_shuangqi(cast.m, 2)
-            amt = 15 * cast.m.get('shuangqi', 0)
-            if amt > 0:
+        if cast.s.power > 0:
+            amt = 10 * cast.m.get('shuangqi', 0)
+            if amt:
                 cast.heal(amt)
 
     def on_stages_changed(self, game, side, pet, mem, old_own, new_own, old_foe, new_foe):
@@ -315,7 +320,7 @@ class SuijingBinglongwangPlugin(PetPlugin):
             foe_sel = c.g.selected[c.j]
             if foe_sel is not None:
                 c.delete(3, [foe_sel])
-                c.n.setdefault('blind', {})[str(foe_sel)] = c.n.get('blind', {}).get(str(foe_sel), 0) + 3
+                c.n.setdefault('blind', {})[str(foe_sel)] = 3
         c.l['duanyue_after'] = True
 
     def skill_90054(self, c):

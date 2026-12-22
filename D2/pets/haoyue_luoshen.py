@@ -15,9 +15,9 @@ class HaoyueLuoshenPlugin(PetPlugin):
     independent_skills = {1798: ('效果',), 1255: ('效果',)}
 
     skill_tips = {
-        '月华眷顾': '净化回 50% 血，6 回合免控召阴雨：用变化技后场下回 15% 血，上回合变化技接威力技提先手与威力；威力伤降低；阵亡使下只登场净化异常并增疗 20%。',
+        '月华眷顾': '净化回 50% 血，6 回合免控召阴雨：用变化技后场下回 15% 血（上限 100），上回合变化技接威力技提先手与威力；威力伤降低；阵亡使下只登场净化异常并增疗 20%。',
         '洛水鞭': '冰冻删最近 3 PP，威力后回 35% 威伤，+1 魔攻；我方场下最高血高于敌方时追固伤；先手召阴雨倒置正面，后手按物魔伤+双防并回空变化技。必中。',
-        '长吟永慕': '删全 1；有空 PP 技回其他 1 并为最低血队友回全 1，否则重置敌正面并波及。miss 仍重置强化与回 PP。',
+        '长吟永慕': '删全 1；有空 PP 技回其他 1 并为最高血队友回全 1，否则先统计全强化等级再重置敌正面并仅波及敌场下最高血单只。miss 仍重置强化与回 PP。',
         '伤逝': '自损 20% 最大精力固伤，冰冻对手。miss 仍受固伤。',
         '鲸涛': '非天气+1 双防回 15%，阴雨追 60 固伤，其他天气波及 15% 威伤；敌无负面删全 1。miss 无效。',
     }
@@ -47,7 +47,7 @@ class HaoyueLuoshenPlugin(PetPlugin):
             c.l['yuehua_prev_status_prio'] = c.s.priority
             for idx in c.a.bench():
                 m = c.a.members[idx]
-                m.heal(m.maximum * 15 // 100)
+                m.heal(min(100, m.maximum * 15 // 100))
         else:
             c.l.pop('yuehua_prev_status_prio', None)
 
@@ -105,12 +105,16 @@ class HaoyueLuoshenPlugin(PetPlugin):
                 c.restore(1, exclude=c.k)
                 bench = c.a.bench()
                 if bench:
-                    tgt = min(bench, key=lambda idx: (c.a.members[idx].hp, idx))
+                    tgt = max(bench, key=lambda idx: (c.a.members[idx].hp, -idx))
                     c.g.change_pp(c.i, 1, member=tgt)
             else:
+                all_stage_lv = sum(abs(v) for v in c.v.stages.values())
                 reset(c.v, force=False)
                 if hit:
-                    c.splash(c.v.maximum * 30 // 100 + 50 * sum(positive(c.v).values()))
+                    foe_bench = c.d.bench()
+                    if foe_bench:
+                        tgt = max(foe_bench, key=lambda idx: (c.d.members[idx].hp, -idx))
+                        c.splash(c.v.maximum * 30 // 100 + 50 * all_stage_lv, targets=[tgt])
         elif sid == 1255:
             from segments import segment
             segment(c.g, c.i, c.u.maximum * 20 // 100, source=c.i, skill_element='冰', enemy_skill=False)

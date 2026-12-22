@@ -14,11 +14,11 @@ class ShuijingJurenPlugin(PetPlugin):
         '电荷跃迁': '净化回血，免疫异常 6 回合；基态召陨石、激发态召雷暴且免负面；依电/机械队友降敌威或每回合叠盾。携带被动控基/激发态。',
         '极矩耦合': '低于 1 级物攻置 1，非陨石召陨石并缩短环境 3 回合叠盾；基态额外 2 回合打 50% 盾固伤删 PP 回 PP；激发态赋敌电子（双损且受电/机械伤 +25%）。必中。',
         '荷旋互生': '麻醉删全技 1 PP 回电荷跃迁 1 PP；未受击强重置敌正面双攻并复制敌双防；依敌技能召雷暴追固伤或耗电子降敌先手。',
-        '泰山压顶': '对手有正面强化则增威（上限 300），否则删全技 2 PP；威力后追加 30% 固伤，沃土回等额血否则等额波及。',
-        '钢铁战嚎': '提升 60*正面双防等级威力，威力前非强制重置敌正面（失败按敌正面波及）。必中。',
-        '雷暴一击': '雷暴必中。敌有异常负面时低血斩杀 9999 否则删最近 2 PP；无异常负面追 100+盾固伤。',
-        '静默打击': '先手 +1 物攻速度回 30% 血；未受击回 30% 血；受击依自身/敌精力区间回血与追固伤。必中。',
-        '磁场增幅': '我方全体存活暴击置 2 级，全队回复 20% 自身最大精力。',
+        '泰山压顶': '对手有正面强化则增威（上限 300），否则删全技 2 PP；威力后追加 30% 固伤，沃土回 20% 最大精力否则等额波及。',
+        '钢铁战嚎': '提升 60*正面双防等级威力，威力前非强制重置敌正面（失败按敌正面波及，上限 240）。必中。',
+        '雷暴一击': '雷暴必中。敌有异常负面时低血斩杀 9999（斩杀线上限 250）否则删最近 2 PP；无异常负面追 100+盾固伤。',
+        '静默打击': '先手 +1 物攻命中；未受击回 30% 血；受击依自身/敌精力区间回血与追固伤。必中。',
+        '磁场增幅': '我方全体存活暴击 +2 级，全队回复 20% 自身当前精力。',
         '电磁风暴': '连续 3 回合，首回合召雷暴 3 回合；每回合依敌主属性造成 25/75/100 固伤（水/翼删全技 1 PP）。',
     }
 
@@ -77,13 +77,13 @@ class ShuijingJurenPlugin(PetPlugin):
     def on_cast_before_script(self, cast, hit):
         if not hit:
             return
-        if cast.p.awake and cast.m.get('dianzi') and cast.s.element in ('电', '机械') and cast.s.power > 0:
+        if not cast.follow and cast.p.awake and cast.m.get('dianzi') and cast.s.element in ('电', '机械') and cast.s.power > 0:
             cast.power += 50
 
     def on_defend_power(self, cast, hit_power):
         if cast.r.get('dianhe_power_down', -1) >= cast.turn:
-            em_cnt = sum(1 for q in cast.g.spec[cast.j] if '电' in q.types or '机械' in q.types)
-            red = min(60, 30 + 10 * max(0, em_cnt - 1))
+            em_cnt = sum(('电' in q.types) + ('机械' in q.types) for q in cast.g.spec[cast.j])
+            red = min(60, 30 + 10 * em_cnt)
             hit_power = max(1, hit_power - red)
         return hit_power
 
@@ -159,7 +159,9 @@ class ShuijingJurenPlugin(PetPlugin):
             restart_follow(c.l, c.k, 2)
         elif c.i != c.j:
             if not c.r.get('foe_dianzi'):
-                c.r['foe_dianzi'] = {'until': c.turn + 3, 'perm': False}
+                from timing import replace_third
+                replace_third([c.g.info(x)[1]['local'] for x in (0, 1)], [c.j, c.d.active])
+                c.r['foe_dianzi'] = {'until': c.turn + 3, 'perm': False, 'pressure_active': True}
                 c.sustain('foe_dianzi_timer', 3)
                 if not c.m.get('jiju_first_dz'):
                     c.m['jiju_first_dz'] = True
@@ -216,14 +218,14 @@ class ShuijingJurenPlugin(PetPlugin):
             pos_lv = sum(positive(c.v).values())
             rst = reset(c.v, False)
             if pos_lv > 0 and rst == 0:
-                c.splash(60 * pos_lv)
+                c.splash(min(240, 60 * pos_lv))
 
     def skill_2349(self, c):
         if c.i == c.j:
             return
         cnt = len(c.v.ticks) + sum(1 for v in c.v.stages.values() if v < 0)
         if cnt > 0:
-            if c.v.hp < 50 * cnt:
+            if c.v.hp < min(250, 50 * cnt):
                 c.power = 0
                 c.strike(9999)
             else:
@@ -235,8 +237,7 @@ class ShuijingJurenPlugin(PetPlugin):
     def skill_1795(self, c):
         if c.first:
             c.u.change('攻击', 1)
-            c.u.change('速度', 1)
-            c.heal(c.u.maximum * 30 // 100)
+            c.u.change('命中', 1)
         if c.g.hurt[c.i] == 0:
             c.heal(c.u.maximum * 30 // 100)
         else:
@@ -257,10 +258,10 @@ class ShuijingJurenPlugin(PetPlugin):
                     c.strike(120)
 
     def skill_1431(self, c):
-        heal_amt = c.u.maximum * 20 // 100
+        heal_amt = c.u.hp * 20 // 100
         for mate in c.a.members:
             if mate.hp > 0:
-                mate.critical = 2
+                mate.critical = min(2, mate.critical + 2)
                 mate.heal(heal_amt)
 
     def skill_1305(self, c):

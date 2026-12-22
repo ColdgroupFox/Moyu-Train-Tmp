@@ -101,10 +101,11 @@ class Interruptions(TestCase):
     def test_new_paralysis(self):
         target=Subject(100,100)
         target.ticks={'麻醉':0}
-        ps,_,events=review_round([Subject(100,100),target],ORDER,Fields())
+        ps,_,events=review_round([Subject(100,100),target],ORDER,Fields(),
+            observations={(1,'麻醉','禁行',0):dict(roll=30)})
         self.assertEqual(ps[1].stages,{'速度':-1})
         self.assertEqual([e['side'] for e in events if e['event']=='出招'],[0,1])
-        self.assertFalse(any(e.get('phase')=='禁行' for e in events))
+        self.assertTrue(any(e.get('phase')=='禁行' and e.get('kind')=='麻醉' for e in events))
 
     def test_new_confusion(self):
         actor=Subject(100,100)

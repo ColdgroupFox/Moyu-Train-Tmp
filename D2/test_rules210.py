@@ -31,7 +31,10 @@ class Corrections(TestCase):
             for sure in (True,False):
                 hit=Move(1,1).cast(target=target,accuracy=Accuracy(extrapolate=True),
                                   sure=sure,dodge='闪避后手',later=True)[1]['hit']
-                self.assertEqual(hit,target!='对方' or sure)
+                self.assertEqual(hit,sure)
+                hit_turn=Move(1,1).cast(target=target,accuracy=Accuracy(extrapolate=True),
+                                        sure=sure,dodge='必闪',later=True)[1]['hit']
+                self.assertEqual(hit_turn,target!='对方' or sure)
         self.assertTrue(Move(1,1,blind=2).cast(target='全场',accuracy=Accuracy(extrapolate=True),dodge='必闪')[1]['hit'])
 
     def test_A3(self):

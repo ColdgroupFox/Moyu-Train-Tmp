@@ -1,7 +1,7 @@
 """砾尊狂狮插件（血脉：鏖斗）。"""
 from phases import restart_follow
 from segments import segment
-from pets.base import PetPlugin, cleanse, positive
+from pets.base import PetPlugin, cleanse, positive, try_induce
 
 
 class LizunLionPlugin(PetPlugin):
@@ -174,7 +174,7 @@ class LizunLionPlugin(PetPlugin):
                 attacked = cast.l.setdefault('attacked_foe_slots', [])
                 if cast.d.active not in attacked:
                     attacked.append(cast.d.active)
-                    self._add_baiduo(cast.m, 2)
+                    self._add_baiduo(cast.m, 1)
             if cast.s.category == '变化':
                 cast.heal(cast.u.maximum * 15 // 100)
                 empty_pw = [idx for idx, s in enumerate(cast.p.skills) if s.category != '变化' and cast.own[idx] == 0]
@@ -281,9 +281,7 @@ class LizunLionPlugin(PetPlugin):
         if c.i != c.j and c.last is not None:
             c.delete(3, [c.last])
         foe_sel = c.g.selected[c.j]
-        induce_ok = False
-        if c.i != c.j and not c.first and c.r.get('cast') is not None and foe_sel is not None and c.enemy[foe_sel] > 0:
-            induce_ok = c.g.induce(c.j, foe_sel, 1, defer_pp=True)
+        induce_ok = try_induce(c, 1, allow=(not c.first and c.r.get('cast') is not None))
         if not induce_ok:
             empty_cnt = sum(1 for v in c.enemy if v == 0)
             c.strike(min(200, c.m.get('douqi', 0) + 100 * empty_cnt))

@@ -1,12 +1,13 @@
 """寂夜魔王 (pet_id=2980) — 恶魔，单血脉：护国魔戟 (35)。"""
 from fractions import Fraction
-from pets.base import PetPlugin, positive, cleanse, reset
+from pets.base import PetPlugin, positive, cleanse, reset, is_negative_immune
 
 
 class JiyeMowangPlugin(PetPlugin):
     name = '寂夜魔王'
     crest = ('恶魔', '魔戟', '血之传承')
     default_skills = (2710, 2711, 2712, 2713)
+    skill_pool = default_skills
     self_target_skills = frozenset({2710})
 
     skill_tips = {
@@ -17,6 +18,7 @@ class JiyeMowangPlugin(PetPlugin):
     }
 
     def on_exit(self, game, side, exiting_slot, pet, mem):
+        # all.json 标注「非首次登场时置 2（2024-09-20，疑似BUG）」，不复刻疑似 BUG，按正常规则减半。
         cur = mem.get('blood_legacy', 0)
         if cur > 0:
             mem['blood_legacy'] = cur - (cur // 2)
@@ -95,7 +97,7 @@ class JiyeMowangPlugin(PetPlugin):
                     foe_sel = c.g.selected[c.j]
                     if foe_sel is not None:
                         blind = c.n.setdefault('blind', {})
-                        blind[str(foe_sel)] = blind.get(str(foe_sel), 0) + 3
+                        blind[str(foe_sel)] = 3
             else:
                 if c.i != c.j:
                     c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 15 + 5 * lg, 3 if c.first else 4)
@@ -107,7 +109,7 @@ class JiyeMowangPlugin(PetPlugin):
                     c.power += 15 * max(0, 3 - lg)
                     c.m['blood_legacy'] = min(5, lg + 1)
                     c.n['jiye_seen_2712'] = True
-                imm_neg = c.v.immune_down or c.r.get('negative', 0) > c.turn or c.v.has_buff('免疫负面', '双免')
+                imm_neg = is_negative_immune(c.v, c.r, c.turn)
                 has_pos = bool(positive(c.v))
                 has_any = bool(c.v.stages)
                 if c.last is not None:
@@ -115,7 +117,7 @@ class JiyeMowangPlugin(PetPlugin):
                         c.delete(3, slots=[c.last])
                     elif not imm_neg or not has_pos:
                         c.delete(2, slots=[c.last])
-            if c.u.hp * 10 < c.u.maximum * 3:
+            if c.u.hp * 10 <= c.u.maximum * 3:
                 c.heal((c.u.maximum - c.u.hp) * 30 // 100 + 20 * lg)
                 c.l['qigu_team_heal'] = False
             else:
@@ -125,7 +127,7 @@ class JiyeMowangPlugin(PetPlugin):
                 c.u.change('攻击', 1)
             c.restore(1, exclude=c.k)
             if c.i != c.j:
-                imm_neg = c.v.immune_down or c.r.get('negative', 0) > c.turn or c.v.has_buff('免疫负面', '双免')
+                imm_neg = is_negative_immune(c.v, c.r, c.turn)
                 if not imm_neg or not positive(c.v):
                     c.delete(1)
                 if not c.n.get('jiye_seen_2713'):
@@ -155,6 +157,9 @@ class JiyeMowangPlugin(PetPlugin):
             if c.v.hp * 100 < c.v.maximum * pct:
                 c.strike(9999)
                 c.delete(1)
+                c.restore(1)
+                cur_lg = c.m.get('blood_legacy', 0)
+                c.m['blood_legacy'] = cur_lg - (cur_lg // 2)
             else:
                 c.m['blood_legacy'] = min(5, c.m.get('blood_legacy', 0) + 1)
                 c.status('诅咒')

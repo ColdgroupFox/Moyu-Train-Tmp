@@ -1,6 +1,7 @@
 """耀阳土王（2560）宠物插件（血脉：15 日月之眼）。"""
 from affinity import TABLE
 from phases import remaining_sustain
+from timing import activate_third_plugin
 from pets.base import PetPlugin, cleanse, reset
 
 
@@ -16,7 +17,7 @@ class YaoyangTuwangPlugin(PetPlugin):
     crest = ('#ffb300', '#6d4c41', 'M24 4l5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2z')
     skill_tips = {
         '耀阳颂': '净化回满血并回其他技 5 PP，免疫后手任意伤；免疫负面 2 回合且本场永久免疫异常。PP 免删不可回。',
-        '地爆天星': '连续 5 回合降非神系克制伤 30%，每回合叠地爆固伤回等量血；首回合免控 3 回合、净负面回血回 PP、令敌额外耗 1 PP；面对水、草、冰、神草属性对手获 1 回必闪，耀阳颂耗尽另闪避后手。miss 仍生效。',
+        '地爆天星': '连续 5 回合降非神系克制伤 25%，每回合叠地爆固伤回等量血（含空 PP*10）；首回合免控 3 回合、净负面回血回 PP、令敌额外耗 1 PP；面对草/冰/水/神水/神火/神草属性对手获 1 回必闪，耀阳颂耗尽另闪避后手。miss 仍生效。',
         '圣辉地焰': '依地爆增威，召沃土 6 回合（成功回首格/失败删全 1）；耀阳颂耗尽必暴但回血减半，未耗尽强重置敌正面删回 PP；清仇恨或净阵亡辉月土王造 9999 固伤。必中。',
         '混天沌地': '回 50% 已损精力，5 回合免异常召沃土；有异常负面净化并回自身与辉月土王全技 1 PP 且 5 回合免负；召失败回最少 PP 技 2 PP。',
         '地动山摇': '恐惧（免疫回本技 1 PP）；5 回合圣辉地焰波及 50%（耀阳颂耗尽 30%）。miss 仍生效。',
@@ -50,12 +51,13 @@ class YaoyangTuwangPlugin(PetPlugin):
                 return 0, 0, cap
         return main, fixed, cap
 
-    def on_segment_after_merge(self, game, side, defender, mem, n, cap):
-        if n > 0 and remaining_sustain(mem.get('local', {}), 'dibao_red', game.turn) > 0:
-            ac = getattr(game, '_active_cast', None)
-            if ac is not None and ac.out.get('effective') and ac.s.element not in ('神火', '神水', '神草'):
-                n = n * 70 // 100
-        return n, cap
+    def on_defend_scale(self, cast):
+        if remaining_sustain(cast.r, 'dibao_red', cast.turn) > 0:
+            if cast.out.get('effective') and cast.out.get('relation_element') not in ('神火', '神水', '神草'):
+                cast.scale = cast.scale * 75 // 100
+
+    def on_foe_exit(self, game, owner_side, foe_side, exiting_slot, owner_pet, owner_mem):
+        game.memory[foe_side][exiting_slot].pop('dibao', None)
 
     def extra_pp_cost(self, game, actor_side, owner_side, owner_pet, owner_mem, skill):
         if actor_side != owner_side and remaining_sustain(owner_mem.get('local', {}), 'dibao_extra_pp', game.turn) > 0:
@@ -96,15 +98,17 @@ class YaoyangTuwangPlugin(PetPlugin):
                 c.heal(30)
                 c.restore(1, slots=[c.k])
             c.sustain('dibao_extra_pp', 5)
-            # 游戏技能说明 2041 按对手属性判定。d26-8 列举漏冰，神系仅明确神草。
-            if any(t == '神草' or TABLE.get(t, {}).get('土') == 1 for t in c.v.types):
+            opp = 1 - c.i
+            activate_third_plugin([c.g.info(x)[1]['local'] for x in (0, 1)], c.l, [opp, c.b.teams[opp].active])
+            if any(t in ('草', '冰', '水', '神水', '神火', '神草') for t in c.v.types):
                 c.sustain('dodge', 1)
             if self._2039_exhausted(c):
                 c.sustain('later', 1)
         foe_mem = c.g.info(c.j)[1]
         cnt = min(5, foe_mem.get('dibao', 0) + 1)
         foe_mem['dibao'] = cnt
-        amt = 50 + 5 * cnt
+        empty_pp = sum(1 for x in c.own if x <= 0)
+        amt = 50 + 5 * cnt + 10 * empty_pp
         c.strike(amt)
         c.heal(amt)
 
@@ -112,7 +116,9 @@ class YaoyangTuwangPlugin(PetPlugin):
         foe_mem = c.g.info(c.j)[1]
         c.power += 20 * foe_mem.get('dibao', 0)
         if c.field('沃土', 6):
-            c.restore(1, slots=[0])
+            first_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid != 2039), None)
+            if first_slot is not None:
+                c.restore(1, slots=[first_slot])
         else:
             c.delete(1)
         ex = self._2039_exhausted(c)
@@ -124,9 +130,9 @@ class YaoyangTuwangPlugin(PetPlugin):
             tot = reset(c.v, force=True, rule='穿透锁强')
             if tot > 0:
                 c.delete(min(3, tot))
-                rest = min(3, tot // 2)
+                rest = min(3, (tot + 1) // 2)
                 if rest > 0:
-                    c.restore(rest)
+                    c.restore(rest, exclude_ids=(2039,))
                     for idx, pet in enumerate(c.g.spec[c.i]):
                         if idx != c.a.active and pet.name == '辉月土王':
                             c.g.change_pp(c.i, rest, member=idx)

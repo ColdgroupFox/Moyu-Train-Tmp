@@ -41,7 +41,7 @@ class EmeraldQueenTests(unittest.TestCase):
         self.assertEqual(g.battle.teams[1].active, 1)
 
     def test_juqi_qibu_yuzhu_taishan_xiangqi_and_replay(self):
-        # 1. 举棋若定：6 回合免负面、沃土、蓄伤末回合 35% 固伤反击
+        # 1. 举棋若定：6 回合免负面、沃土、蓄伤末回合全队回复 35%
         g = _game(['翡翠皇后'], [replace(ladder.load(ladder.PAN), awake=False)])
         g.step('m0', 'm3')  # 举棋若定
         self.assertEqual(g.fields.environment.active, '沃土')
@@ -56,7 +56,7 @@ class EmeraldQueenTests(unittest.TestCase):
         g2.step('m2', 'm3')
         self.assertEqual(g2.battle.teams[0].members[1].hp, 200)
 
-        # 3. 泰山压顶(1768)：沃土下追加 30% 固伤并回等额血；非沃土则波及
+        # 3. 泰山压顶(1768)：沃土下回最大精力 20%，非沃土则波及
         g3 = _game(['翡翠皇后'], [replace(ladder.load(ladder.PAN), awake=False), ladder.INK])
         g3.step('m3', 'm3')
         foe_bench_max = g3.battle.teams[1].members[1].maximum

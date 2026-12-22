@@ -68,19 +68,33 @@ def release_gaze(memory,local):
 
 def replace_third(peers,target,*,local=None):
     # 在实际施加点顶替，保留旧技能的解除格、标记以及高优先级效果。
+    tkey=list(target)
     for owner in peers or (local,):
+        if owner is None:continue
         for task in owner.get('pressure_tasks',{}).values():
             if task.get('target')==target and task['rank']==3:
                 task['active']=False
         cp=owner.get('caixie_pressure')
         if cp and cp.get('target')==target:
             cp['active']=False
+        sup=owner.setdefault('extra_pp_suppressed',[])
+        if tkey not in sup:sup.append(tkey)
     if peers:
         receiver=peers[target[0]]
         receiver['pressure']=[row for row in receiver.get('pressure',()) if row[0]!=3]
+        dz=receiver.get('foe_dianzi')
+        if dz:dz['pressure_active']=False
         rain=peers[1-target[0]]
         if rain.get('energy')==3 and 'rain' in rain:
             rain['rain_replaced']=True
+
+def activate_third_plugin(peers,owner_local,target):
+    """插件施加 3 级双损时调用：顶替 target 上一切旧 3 级双损，再解除自身对 target 的抑制。"""
+    replace_third(peers,target,local=owner_local)
+    sup=owner_local.get('extra_pp_suppressed')
+    if sup:
+        tkey=list(target)
+        owner_local['extra_pp_suppressed']=[item for item in sup if item!=tkey]
 
 def pressure_cast(local,k,target,turn,duration,rank,exclude,new_only,*,peers=()):
     """沉彩飞光型。同目标不刷新双损，重选同槽挤占原有解除。"""

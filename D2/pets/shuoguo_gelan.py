@@ -34,6 +34,12 @@ class ShuoguoGelanPlugin(PetPlugin):
         if result.get('fixed_loss', 0) > 0:
             mem['local']['last_fixed_taken'] = result['fixed_loss']
 
+    def on_exit(self, game, side, exiting_slot, pet, mem):
+        if mem.get('local', {}).get('xiamu_parasite', -1) >= game.turn:
+            opp_team = game.battle.teams[1 - side]
+            if opp_team.next_status == '寄生':
+                opp_team.next_status = ''
+
     def on_ko(self, game, side, slot, pet, mem, emit):
         if mem['local'].get('chunshui', -1) >= game.turn:
             foe_front = game.battle.teams[1 - side].front
@@ -42,10 +48,16 @@ class ShuoguoGelanPlugin(PetPlugin):
                     cur = foe_front.stages.get(k, 0)
                     if cur != -2:
                         foe_front.change(k, -2 - cur, force=True, bypass_lock=True)
+        if mem['local'].get('xiamu_parasite', -1) >= game.turn:
+            opp_team = game.battle.teams[1 - side]
+            if opp_team.next_status == '寄生':
+                opp_team.next_status = ''
 
     def on_duration_expire(self, game, side, pet, mem, key, slot, emit):
         if key == 'xiamu_parasite':
-            game.battle.teams[1 - side].next_status = ''
+            opp_team = game.battle.teams[1 - side]
+            if opp_team.next_status == '寄生':
+                opp_team.next_status = ''
 
     def _season_link(self, c, req_elem, atk_elem):
         prev_idx = c.l.get('previous_cast')
@@ -125,20 +137,25 @@ class ShuoguoGelanPlugin(PetPlugin):
             if not c.v.ticks and not any(v < 0 for v in c.v.stages.values()):
                 c.restore(1, exclude=c.k)
             else:
-                if c.v.ticks:
-                    old_st = c.g.rng.choice(list(c.v.ticks.keys()))
-                    c.v.ticks.pop(old_st, None)
-                    from status_core import KNOWN
-                    choices = [k for k in KNOWN if k != old_st]
-                    c.g.apply_status(c.j, c.g.rng.choice(choices), source=c.i)
-                neg_keys = [k for k, v in c.v.stages.items() if v < 0]
-                if neg_keys:
-                    old_k = c.g.rng.choice(neg_keys)
-                    lv = c.v.stages[old_k]
-                    c.v.change(old_k, mode='reset', force=True)
-                    all_stats = ('攻击', '防御', '魔攻', '魔防', '速度', '命中', '闪避')
-                    new_k = c.g.rng.choice([k for k in all_stats if k != old_k])
-                    c.v.change(new_k, lv, force=True)
+                candidates = [('status', st) for st in c.v.ticks] + [
+                    ('neg', k) for k, v in c.v.stages.items() if v < 0
+                ]
+                if candidates:
+                    kind, key = c.g.rng.choice(candidates)
+                    if kind == 'status':
+                        if key == '睡眠':
+                            c.v.deep_sleep = False
+                        c.v.ticks.pop(key, None)
+                        from status_core import KNOWN
+                        choices = [k for k in KNOWN if k != key and k not in c.v.ticks]
+                        if choices:
+                            c.g.apply_status(c.j, c.g.rng.choice(choices), source=c.i)
+                    else:
+                        lv = c.v.stages[key]
+                        c.v.change(key, mode='reset', force=True)
+                        all_stats = ('攻击', '防御', '魔攻', '魔防', '速度', '命中', '闪避')
+                        new_k = c.g.rng.choice([k for k in all_stats if k != key])
+                        c.v.change(new_k, lv, force=True)
 
     def on_cast_after(self, cast):
         if cast.l.pop('xiamu_heal', False) and cast.output > 0:

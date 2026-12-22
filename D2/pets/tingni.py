@@ -18,11 +18,12 @@ class TingniPlugin(PetPlugin):
         '伤害药剂': '召雷暴 3 回合，倒置负面+1 魔攻，删最近 2 PP；威力后追 30% 固伤并概率再追 30% 固伤 / 自损 50%。必中。',
         '异常药剂': '恐惧对手并令其增耗 1 PP 直至换下；概率降敌或己 90% 回血 / 5 固伤删全 5 PP。必中。',
         '致盲药剂': '召阴雨 3 回合，非强制-1 魔防并闪避后手；概率回血 3 回合必闪 / 给敌回血 3 回合全技能失手。miss 无效。',
-        '强化药剂': '召暴晒 3 回合，下次技能自身正面与敌负面强化翻倍，未受伤威力翻倍；概率我方或敌方全体+1 双攻。miss 无效。',
-        '神秘药剂': '合成药剂觉醒后按上个专属技能追加对应效果，并概率自损。必中且 PP 免疫删除。',
+        '强化药剂': '召暴晒 3 回合，下次技能自身正面与敌负面强化翻倍，未受伤威力翻倍；概率我方或敌方场下存活全体+1 双攻。miss 无效。',
+        '神秘药剂': '合成药剂觉醒后按已持有的全部 A~E 标记依次追加效果并清空标记，并概率自损。必中且 PP 免疫删除。',
     }
 
     _EXCL_MAP = {3195: '普通', 3196: '萌', 3197: '电', 3198: '毒', 3203: '水', 3204: '火'}
+    _MARK_MAP = {3196: 'A', 3197: 'B', 3198: 'C', 3203: 'D', 3204: 'E'}
     _PASSIVE_HEAL = {3196: 1, 3197: 2, 3198: 3, 3203: 4, 3204: 5}
 
     @staticmethod
@@ -74,7 +75,7 @@ class TingniPlugin(PetPlugin):
                 segment(c.g, c.i, c.output, source=c.i)
 
     def on_cast_passive(self, c):
-        if not c.p.awake or c.p.talent_id != 64:
+        if c.follow or not c.p.awake or c.p.talent_id != 64:
             return
         if c.key != 3199:
             cnt = c.m.get('synth_count', 0) + 1
@@ -84,9 +85,14 @@ class TingniPlugin(PetPlugin):
                     if s.sid == 3199:
                         c.g.change_pp(c.i, 1, slots=[idx], allow_protected=True)
             c.m['synth_count'] = cnt
+            c.m['last_excl_elem'] = c.s.element
         if c.key in self._EXCL_MAP:
             c.m['last_excl_sid'] = c.key
-            c.m['last_excl_elem'] = self._EXCL_MAP[c.key]
+        mark = self._MARK_MAP.get(c.key)
+        if mark:
+            marks = c.m.setdefault('potion_marks', [])
+            if mark not in marks:
+                marks.append(mark)
         h = self._PASSIVE_HEAL.get(c.key, 0)
         if h and c.u.hp > 0:
             c.g.heal(c.i, h, source='真实回血')
@@ -131,9 +137,9 @@ class TingniPlugin(PetPlugin):
             pressure_cast(c.l, c.k, [c.j, c.d.active], c.turn, 999, 3, '', False, peers=peers)
             c.l['pressure_tasks'][str(c.k)]['clear_on_caster_exit'] = True
             if self._roll(c.g.rng, c.l, c.turn, 15):
-                c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 90, 1000)
+                c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 90, 2)
             if self._roll(c.g.rng, c.l, c.turn, 15):
-                c.u.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 90, 1000)
+                c.u.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 90, 2)
             if self._roll(c.g.rng, c.l, c.turn, 15) and c.v.hp > 0:
                 c.strike(5)
                 c.delete(5)
@@ -157,19 +163,19 @@ class TingniPlugin(PetPlugin):
             if c.g.hurt[c.i] == 0:
                 c.power *= 2
             if self._roll(c.g.rng, c.l, c.turn, 20):
-                for m in c.a.members:
-                    if m.hp > 0:
-                        m.change('攻击', 1)
-                        m.change('魔攻', 1)
+                for idx in c.a.bench():
+                    m = c.a.members[idx]
+                    m.change('攻击', 1)
+                    m.change('魔攻', 1)
             if self._roll(c.g.rng, c.l, c.turn, 20):
-                for m in c.d.members:
-                    if m.hp > 0:
-                        m.change('攻击', 1)
-                        m.change('魔攻', 1)
+                for idx in c.d.bench():
+                    m = c.d.members[idx]
+                    m.change('攻击', 1)
+                    m.change('魔攻', 1)
         elif sid == 3199:
             if c.p.awake and c.p.talent_id == 64:
-                prev_sid = c.m.get('last_excl_sid')
-                if prev_sid == 3196:
+                marks = list(c.m.get('potion_marks', ()))
+                if 'A' in marks:
                     c.heal(200)
                     for idx in c.a.bench():
                         c.a.members[idx].heal(200)
@@ -177,20 +183,21 @@ class TingniPlugin(PetPlugin):
                     if cands:
                         min_idx = min(cands, key=lambda idx: (c.own[idx], idx))
                         c.restore(2, slots=[min_idx])
-                elif prev_sid == 3197:
+                if 'B' in marks:
                     c.u.change('魔攻', 1)
                     c.out['force_crit'] = True
-                elif prev_sid == 3198:
+                if 'C' in marks:
                     c.status('恐惧')
-                    c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 35, 3)
-                elif prev_sid == 3203:
+                    c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 35, 4)
+                if 'D' in marks:
                     c.v.change('魔防', -1, force=False)
                     c.sustain('dodge', 1)
-                elif prev_sid == 3204:
-                    for m in c.a.members:
-                        if m.hp > 0:
-                            m.change('攻击', 1)
-                            m.change('魔攻', 1)
+                if 'E' in marks:
+                    for idx in c.a.bench():
+                        m = c.a.members[idx]
+                        m.change('攻击', 1)
+                        m.change('魔攻', 1)
+                c.m['potion_marks'] = []
             if self._roll(c.g.rng, c.l, c.turn, 5):
                 from segments import segment
                 segment(c.g, c.i, 999, source=c.i)

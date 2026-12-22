@@ -22,7 +22,7 @@ class QingzhongYaoluHuangmingTests(unittest.TestCase):
         self.assertEqual(g.fields.weather.active, '雷暴')
         pp_2667_before = g.pp[1][0][3]
         g.step('m1', 'm3')
-        self.assertEqual(pp_2667_before - g.pp[1][0][3], 2)  # 1 主动消耗 + 1 血脉删 PP
+        self.assertEqual(pp_2667_before - g.pp[1][0][3], 3)  # 1 主动消耗 + 2 血脉删 PP
 
         # 2998 翾灵击雷：后手9尾追固伤
         g2 = _make_game('青钟翾狐', '俄尔普斯')

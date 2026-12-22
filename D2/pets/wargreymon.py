@@ -15,12 +15,12 @@ class WarGreymonPlugin(PetPlugin):
     repeat_skills = {3038: 2}
 
     skill_tips = {
-        '勇气之盾': '净化回 50% 血并免疫本回合后手任意伤，5 回合免控并召龙阵；后续回合减伤（上限 100），若其余 PP 全为 0 则自损 30% 当前精力并回其他技 1 PP。',
-        '龙兽克星': '连发 3 回合：龙阵回 50 血否则 1 回合+50 威力；首回合 3 回合免控并恐惧（免疫先手禁敌回血、后手吸差值），重置自身强化并在下回合回 PP。必中。',
+        '勇气之盾': '净化回 50% 血并免疫本回合后手任意伤，5 回合免控免负并召龙阵；后续回合减伤（上限 100），若其余 PP 全为 0 则自损 30% 当前精力并回其他技 1 PP。',
+        '龙兽克星': '连发 3 回合：龙阵回 50 血否则 1 回合+50 威力；首回合 3 回合免控并恐惧（免疫先手倒置敌回血、后手吸差值），重置自身强化并在下回合回 PP。必中。',
         '盖亚能量炮': '召暴晒 3 回合删全 1 PP（失败删 2 回其他 1）；威力后非强制重置敌正面（失败回血），叠余威（被抵抗+2，克制波及）并追固伤。miss 无效。',
-        '战斗龙卷风': '净化并召龙阵 3 回合（成功闪避后手，失败-1 敌物防、半血以下强制）；威力后追固伤并令敌下回合增耗 1 PP。必中。',
+        '战斗龙卷风': '净化并召龙阵 3 回合（成功闪避后手，失败-1 敌物防、半血以上强制）；威力后追固伤并令敌下回合增耗 1 PP。必中。',
         '三叉戟臂': '按（1+敌异常与负面项数，上限 3）连发：先手获 50 护盾，后手回 50 血。miss 无效。',
-        '究极破坏炮': '混乱对手，被免疫则降敌 20% 回血 3 回合并重置正面（无正面则-1 物防），己血低于敌血时强制。miss 无效。',
+        '究极破坏炮': '混乱对手，被免疫则降敌 20% 回血 3 回合并重置正面（无正面则-1 双防），己血低于敌血时强制。miss 无效。',
         '巨角撞击': '威力前混乱并-1 物防，失败时若携带小型/超级火焰则对敌全体造成 60/90 威力火系魔法公式固伤。miss 无效。',
     }
 
@@ -80,6 +80,8 @@ class WarGreymonPlugin(PetPlugin):
             cleanse(c.u)
             c.heal(c.u.maximum * 50 // 100)
             c.extend_sustain('immune', 5)
+            c.extend_sustain('negative', 5)
+            c.u.immune_down = True
             c.sustain('courage_shield', 5)
             c.l['courage_cast_turn'] = c.turn
             c.l['courage_blocked_sum'] = 0
@@ -95,7 +97,7 @@ class WarGreymonPlugin(PetPlugin):
                 c.log('恐惧', result=res)
                 if res == '免疫':
                     if c.first:
-                        c.r['blocked'] = max(c.r.get('blocked', -1), c.turn)
+                        c.r['reverse'] = max(c.r.get('reverse', -1), c.turn)
                     elif c.u.hp < c.v.hp:
                         diff = min(200, c.v.hp - c.u.hp)
                         c.heal(diff)
@@ -115,7 +117,7 @@ class WarGreymonPlugin(PetPlugin):
             if c.field('龙阵', 3):
                 c.l['later'] = max(c.turn, c.l.get('later', -1))
             else:
-                c.v.change('防御', -1, force=(c.v.hp * 2 < c.v.maximum))
+                c.v.change('防御', -1, force=(c.v.hp * 2 > c.v.maximum))
         elif sid == 3034:
             if not c.follow:
                 extra = min(2, len(c.v.ticks) + sum(1 for v in c.v.stages.values() if v < 0))
@@ -135,6 +137,7 @@ class WarGreymonPlugin(PetPlugin):
                     reset(c.v, force=force)
                 else:
                     c.v.change('防御', -1, force=force)
+                    c.v.change('魔防', -1, force=force)
         elif sid == 3036:
             res = c.g.apply_status(c.j, '混乱', source=c.i)
             c.log('混乱', result=res)

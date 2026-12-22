@@ -13,7 +13,7 @@ class SuyePaerPlugin(PetPlugin):
     independent_skills = {2448: ('效果',)}
 
     skill_tips = {
-        '才华': '净化并刷新 150 护盾，回 35% 血（对手觉醒任意血脉翻倍）；首回合召血月（失败暗黑城）6 回合；5 回合免控免负且护盾被击破删敌当回合 2 PP。',
+        '才华': '净化并刷新 150 护盾，回 35% 血（对手觉醒任意血脉翻倍）；首回合召血月（失败暗黑城）6 回合；6 回合免控免负且护盾被击破删敌最近使用技能 2 PP。',
         '儒雅': '算强魔攻低于敌则按自身算强双防 10% 增威；按敌猎血标记追固伤（>=60）、1 层+1 魔防、2 层低血获 1 回合必闪并受威伤删全 1 PP。miss 仍生效。',
     }
 
@@ -22,6 +22,8 @@ class SuyePaerPlugin(PetPlugin):
         if loc.get('caihua_active', -1) >= game.turn and result.get('shield_broken'):
             foe_side = 1 - side
             foe_sel = game.selected[foe_side]
+            if foe_sel is None:
+                foe_sel = game.info(foe_side)[1].get('local', {}).get('last')
             if foe_sel is not None:
                 game.change_pp(foe_side, -2, slots=[foe_sel])
         if loc.get('ruya_retaliate_turn') == game.turn and getattr(game, '_segment_power', False) and result.get('power_output', 0) > 0:
@@ -36,10 +38,10 @@ class SuyePaerPlugin(PetPlugin):
             c.heal(c.u.maximum * pct // 100)
             if not c.follow and not c.field('血月', 6):
                 c.field('暗黑城', 6)
-            c.extend_sustain('immune', 5)
-            c.sustain('negative', 5)
+            c.extend_sustain('immune', 6)
+            c.sustain('negative', 6)
             c.u.immune_down = True
-            c.sustain('caihua_active', 5)
+            c.sustain('caihua_active', 6)
         elif sid == 2448:
             if fx.ability(c.u, c.p, '魔攻') < fx.ability(c.v, c.q, '魔攻'):
                 both_def = int(fx.ability(c.u, c.p, '防御')) + int(fx.ability(c.u, c.p, '魔防'))

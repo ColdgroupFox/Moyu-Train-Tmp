@@ -1,24 +1,17 @@
 """圣湮伊莱娜插件（4 魔力值·机械系·血脉：噬元械龙）。"""
 import affinity
-import pp_core
 import rules215 as fx
 from timing import pressure_cast
-from pets.base import PetPlugin, cleanse, reset
+from pets.base import PetPlugin, cleanse, cleanse_status, reset
 
 _SPECIAL_BONUS_TYPES = frozenset({'普通', '机械', '光', '神火', '神水', '神草'})
 _NO_COUNTER_MARK_TYPES = frozenset({'机械', '普通', '光', '神火', '神水', '神草'})
 
 
-def _cleanse_statuses_only(subject):
-    if '睡眠' in subject.ticks:
-        subject.deep_sleep = False
-    subject.ticks.clear()
-
-
-def _reset_dual_atk_positive(u, v):
+def _reset_dual_atk(u, v):
     for subj in (u, v):
         for k in ('攻击', '魔攻'):
-            if subj.stages.get(k, 0) > 0:
+            if subj.stages.get(k, 0):
                 subj.change(k, mode='reset', force=False)
 
 
@@ -38,10 +31,10 @@ class SaintElenaPlugin(PetPlugin):
     )
     skill_tips = {
         '壁立长云': '净化自身，回复 60% 最大精力并召唤铁壁 6 回合（成功则全技能 +1 PP，跳过析界成微）。6 回合免控免负面，受击前先回 40 精力。',
-        '析界成微': '必中，连续 4 回合造成自身已损 30%（[20,200]）固伤；后续回合若较上回合掉血 <70% 则改为对手已损 20%（[20,200]）。首回合净化、3 回合免控并回 25% 已损精力，非铁壁或受伤回其他技 1 PP，否则回自身 1 PP 并后续波及。PP 免疫删除。',
-        '沉彩飞光': '必中。恐惧对手（免疫则删全技 1 PP）；按物防与我方物攻 85% 比较增威或追加固伤；先手/锁定视物攻为 1/2 级，后手删全技 1 PP；新目标 4 回合双损。',
-        '天动地坼': '先删对手最近使用技能 2 PP，再按异常和强化群删并净化自身异常、重置双方正面双攻；召唤铁壁 5 回合（成功回最左可回技 1 PP 并回其先手值精力）。miss 仍净化异常与重置双攻；出手前掉血则必中。',
-        '烬灭响绝': '重置敌正面并束缚（成功时有负面或他异常前段 9999 固伤，否则后段 30% 已损固伤并锁定）；集齐属性标记则驱逐（免疫则禁疗 2 回合、回 30% 血与含析界成微全技 1 PP，限 2 次）。miss 仍判束缚。',
+        '析界成微': '必中，首段计入血脉，净化、免控 3 回合，回已损 25%。铁壁且未受先手伤害时回自身 1 PP 并波及四回合，否则回其他技 1 PP。固伤 20 至 200，首段或精力降幅达上限 70% 时取自身已损 30%，其余取对手已损 20%。',
+        '沉彩飞光': '必中。恐惧免疫则群删 1 PP。按敌物防与自身物攻 85% 比较增威或追加固伤。先手或锁定视物攻为 1 级，可叠加，后手群删 1 PP。新目标额外消耗 1 PP 持续 3 回合。',
+        '天动地坼': '防控 1 回合，删最近技能 2 PP 并按自身异常与双方正面强化群删。铁壁成功回复首格（跳过析界）1 PP 与对应先手值精力，失败回已损 30%。锁定目标减疗 35% 四回合。未命中仅防控和重置双方双攻。',
+        '烬灭响绝': '束缚失败永久锁定，成功且有其他异常或负面则斩杀，否则威力后追加已损 30% 固伤。命中才清正面与判驱逐，驱逐最多两次，免驱时禁疗 2 回合、回 30% 精力及全技 1 PP。',
     }
 
     def _cap_active(self, game, side, defender, mem):
@@ -61,7 +54,7 @@ class SaintElenaPlugin(PetPlugin):
 
     def _record_power_hit_marks(self, cast):
         slot_key = str(cast.d.active)
-        hits = cast.m.setdefault('type_hits', {})
+        hits = cast.l.setdefault('type_hits', {})
         hits[slot_key] = hits.get(slot_key, 0) + 1
         if hits[slot_key] < 3:
             return
@@ -73,6 +66,14 @@ class SaintElenaPlugin(PetPlugin):
             if t not in _NO_COUNTER_MARK_TYPES:
                 for ct in affinity.CHART[t][0].split():
                     counter_marks.setdefault(ct, ready)
+
+    def on_foe_exit(self, game, owner_side, foe_side, exiting_slot, owner_pet, owner_mem):
+        # 己方离场由引擎清空 local。敌方离场也结束这次接触，但掠夺和锁定永久保留。
+        loc = owner_mem['local']
+        loc.pop('type_hits', None)
+        for idx, skill in enumerate(owner_pet.skills):
+            if skill.sid == 2437:
+                loc.get('pressure_tasks', {}).pop(str(idx), None)
 
     def on_enter(self, game, side, old, turn):
         if old is None:
@@ -152,7 +153,6 @@ class SaintElenaPlugin(PetPlugin):
     def on_cast_before_script(self, cast, hit):
         cast.l['cast_hit'] = hit
         cast.l.pop('chencai_fixed', None)
-        cast.l.pop('jinmie_after_lock', None)
         if cast.p.awake and cast.power > 0:
             cast.power += self._mark_power_bonus(cast.m, cast.turn) + self._cap_power_bonus(cast.m)
 
@@ -169,29 +169,26 @@ class SaintElenaPlugin(PetPlugin):
     def skill_2434(self, c):
         if not c.follow:
             lost = c.u.maximum - c.u.hp
+            splash = c.g.common_field() == '铁壁' and not c.g.hurt[c.i]
+            dmg = max(20, min(200, lost * 30 // 100))
+            c.strike(dmg)
+            if c.p.awake and c.i != c.j:
+                self._record_power_hit_marks(c)
             cleanse(c.u)
             c.extend_sustain('immune', 3)
             c.heal(lost * 25 // 100)
-            not_iron = c.g.common_field() != '铁壁'
-            hurt_before = c.g.hurt[c.i] > 0
-            if not_iron or hurt_before:
-                c.restore(1, exclude=c.k)
-                c.l['xijie_splash'] = False
-            else:
+            c.l['xijie_splash'] = splash
+            if splash:
                 c.restore(1, slots=[c.k], allow_protected=True)
-                c.l['xijie_splash'] = True
-            dmg = max(20, min(200, lost * 30 // 100))
-            c.strike(dmg)
-            c.l['xijie_prev_hp'] = c.u.hp
-            return
-
-        prev_hp = c.l.get('xijie_prev_hp', c.u.hp)
-        delta_loss = max(0, prev_hp - c.u.hp)
-        if delta_loss * 100 < c.u.maximum * 70:
-            dmg = max(20, min(200, (c.v.maximum - c.v.hp) * 20 // 100))
+            else:
+                c.restore(1, exclude=c.k)
         else:
-            dmg = max(20, min(200, (c.u.maximum - c.u.hp) * 30 // 100))
-        c.strike(dmg)
+            delta_loss = c.l.get('xijie_prev_hp', c.u.hp) - c.u.hp
+            if delta_loss * 100 < c.u.maximum * 70:
+                dmg = max(20, min(200, (c.v.maximum - c.v.hp) * 20 // 100))
+            else:
+                dmg = max(20, min(200, (c.u.maximum - c.u.hp) * 30 // 100))
+            c.strike(dmg)
         if c.l.get('xijie_splash'):
             non_empty = sum(1 for v in c.own if v > 0)
             c.splash(dmg * 75 // 100 + 4 * non_empty)
@@ -211,9 +208,11 @@ class SaintElenaPlugin(PetPlugin):
         if not c.first:
             c.delete(1)
         peers = [c.g.info(jj)[1]['local'] for jj in (0, 1)]
-        pressure_cast(c.l, c.k, [c.j, c.d.active], c.turn, 3, 3, '', True, peers=peers)
+        if str(c.k) not in c.l.get('pressure_tasks', {}):
+            pressure_cast(c.l, c.k, [c.j, c.d.active], c.turn, 3, 3, '', True, peers=peers)
 
     def skill_2436(self, c):
+        c.extend_sustain('immune', 1)
         # 最近实际发动的主动槽。先出手时可能仍是上一招，续段不覆盖它。
         if c.i != c.j and c.last is not None:
             c.delete(2, slots=[c.last])
@@ -223,43 +222,45 @@ class SaintElenaPlugin(PetPlugin):
         del_pp = status_cnt + (pos_total + 2) // 3
         if del_pp > 0:
             c.delete(del_pp)
-        _cleanse_statuses_only(c.u)
-        _reset_dual_atk_positive(c.u, c.v)
         if c.field('铁壁', 5):
-            for idx, s in enumerate(c.p.skills):
-                # 游戏内 2436 指定首格。满 PP 仅截断回复，不把目标顺延至缺 PP 的技能。
-                if not pp_core.protected_slot(s.sid, idx, c.u.defence):
-                    c.restore(1, slots=[idx])
-                    c.heal(s.priority)
-                    break
+            idx = 1 if c.p.skills[0].sid == 2434 else 0
+            c.restore(1, slots=[idx])
+            c.heal(c.p.skills[idx].priority)
+        else:
+            c.heal((c.u.maximum - c.u.hp) * 30 // 100)
+        if c.i != c.j and c.d.active in c.m.get('locked_targets', []):
+            c.v.modify(f'{c.i}/{c.a.active}/2436', '减疗', '全部', 35, 4)
+        cleanse_status(c.u)
+        _reset_dual_atk(c.u, c.v)
 
     def _apply_jinmie_bind(self, c, *, on_miss=False):
         res = c.g.apply_status(c.j, '束缚', source=c.i)
         c.log('束缚', result=res)
         if res not in ('已记录', '已保留', '已刷新'):
-            return
-        has_neg = any(v < 0 for v in c.v.stages.values())
-        has_other_status = any(k != '束缚' for k in c.v.ticks)
-        if has_neg or has_other_status:
-            c.strike(9999)
-        elif on_miss:
-            c.strike((c.v.maximum - c.v.hp) * 30 // 100)
             if c.i != c.j:
                 locked = c.m.setdefault('locked_targets', [])
                 if c.d.active not in locked:
                     locked.append(c.d.active)
-                c.log('锁定', target=c.d.active)
+                    c.log('锁定', target=c.d.active)
+            return
+        has_neg = any(v < 0 for v in c.v.stages.values())
+        has_other_status = any(k != '束缚' for k in c.v.ticks)
+        if has_neg or has_other_status:
+            c.power = 0
+            c.strike(9999)
+        elif on_miss:
+            c.strike((c.v.maximum - c.v.hp) * 30 // 100)
         else:
-            c.l['jinmie_after_lock'] = True
+            c.jinmie_after_damage = True
 
     def skill_2435(self, c):
-        reset(c.v, False)
         self._apply_jinmie_bind(c, on_miss=False)
+        reset(c.v, False)
 
     def on_cast_miss(self, cast):
         if cast.key == 2436:
-            _cleanse_statuses_only(cast.u)
-            _reset_dual_atk_positive(cast.u, cast.v)
+            cast.extend_sustain('immune', 1)
+            _reset_dual_atk(cast.u, cast.v)
         elif cast.key == 2435:
             self._apply_jinmie_bind(cast, on_miss=True)
 
@@ -267,14 +268,8 @@ class SaintElenaPlugin(PetPlugin):
         fixed = c.l.pop('chencai_fixed', 0)
         if fixed and c.v.hp:
             c.strike(fixed)
-        if c.l.pop('jinmie_after_lock', False):
-            if c.v.hp:
-                c.strike((c.v.maximum - c.v.hp) * 30 // 100)
-            if c.i != c.j:
-                locked = c.m.setdefault('locked_targets', [])
-                if c.d.active not in locked:
-                    locked.append(c.d.active)
-                c.log('锁定', target=c.d.active)
+        if getattr(c, 'jinmie_after_damage', False) and c.v.hp:
+            c.strike((c.v.maximum - c.v.hp) * 30 // 100)
         if c.key == 2435 and c.i != c.j and c.v.hp > 0:
             if (
                 c.m.get('jinmie_expel_tries', 0) < 2

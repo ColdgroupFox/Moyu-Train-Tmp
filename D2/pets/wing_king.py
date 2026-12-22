@@ -27,8 +27,8 @@ class WingKingPlugin(PetPlugin):
         '行空驭气': '净异常与负魔攻，先回先手之和再回 50% 血，6 回合免控召疾风；限伤 220/200 并每回合首伤前回 80/100 血（溢出则威力增伤 20%~35%）。',
         '重明万方': '混乱（成功回其他 3 删敌全 3；失败致盲 3 次）；删异常+负面 PP 净异常打盾+50 固伤回血免控 4 回合；敌用记录技降自身 1 攻；敌不免控则降自身闪避/速度。miss 仍生效。',
         '虹起烟霄': '+1 魔攻（负魔攻改为-1 且视为正）；删全技 1 PP（非疾风清天气+1 删且免后手威，无场+20 威）；未受伤降闪避/速度波及，受伤自回并抬血。必中。',
-        '驰光绝景': '先手必暴免后手负面删全技 1 回全技 1（无正魔攻闪后手追 50% 全体固伤）；后手+10 威连发 2 额外回合删最近 PP 回最近 PP。',
-        '化羽归尘': '反弹后手免控 1 回合；有异常负面且敌用技-2 速清空敌 PP；无负有>=3 正强降半并回本技 1 PP。miss 仍生效。',
+        '驰光绝景': '先手群删群回 1；后手连发 2 额外回合。后手首段及续段回行空驭气 1 PP，先手续段另回上回合主动技能（本招除外）。',
+        '化羽归尘': '反弹后手免控 1 回合；有异常负面且敌用技-1 速清空敌 PP；无负有>=3 正强降半并回本技 1 PP。miss 仍生效。',
         '羽刃旋风': '按我方场下不同属性数删全技 2 PP 重置敌正面（>=4 强制，>=7 全体固伤）；我方不同属性数>=敌方时必中。miss 仍生效。',
     }
 
@@ -96,28 +96,33 @@ class WingKingPlugin(PetPlugin):
         exclude_ids = (2483, 1565)
         c.g.change_pp(c.i, n, slots=slots, exclude_ids=exclude_ids)
 
+    @staticmethod
+    def start_xingkong(local, slot, turn):
+        from phases import remaining_sustain, sustain
+        if remaining_sustain(local, 'immune', turn) < 6:
+            sustain(local, 'immune', 6, slot, turn)
+        sustain(local, 'xingkong', 6, slot, turn)
+
     def skill_2570(self, c):
         had_neg = any(v < 0 for v in c.u.stages.values())
         cleanse_status(c.u)
         if c.u.stages.get('魔攻', 0) < 0:
             c.u.change('魔攻', mode='reset', force=True)
+        pre_hp = c.u.hp
+        half_max = c.u.maximum * 50 // 100
+        ov_50 = max(0, pre_hp + half_max - c.u.maximum)
         prio_sum = sum(s.priority for s in c.p.skills)
-        g1 = c.heal(prio_sum)
-        ov1 = getattr(c.g, 'last_heal_overflow', 0)
-        g2 = c.heal(c.u.maximum * 50 // 100)
-        ov2 = getattr(c.g, 'last_heal_overflow', 0)
-        tot_ov = ov1 + ov2
-        tot_eff = max(0, g1) + max(0, g2) + tot_ov
-        c.extend_sustain('immune', 6)
+        c.heal(prio_sum)
+        c.heal(half_max)
+        self.start_xingkong(c.l, c.k, c.turn)
         c.field('疾风', 6, True)
-        c.sustain('xingkong', 6)
-        if had_neg or tot_ov == 0:
+        if had_neg or ov_50 == 0:
             c.l['xingkong_cap'] = 200
             c.l['xingkong_heal'] = 100
         else:
             c.l['xingkong_cap'] = 220
             c.l['xingkong_heal'] = 80
-        c.l['xingkong_dmg_up'] = max(20, 35 * tot_ov // tot_eff) if (tot_ov > 0 and tot_eff > 0) else 0
+        c.l['xingkong_dmg_up'] = max(20, 70 * ov_50 // c.u.maximum) if ov_50 > 0 else 0
 
     def skill_2573(self, c):
         slot_del = {}
@@ -125,13 +130,13 @@ class WingKingPlugin(PetPlugin):
             res = c.g.apply_status(c.j, '混乱', source=c.i)
             c.log('混乱', result=res)
             if res in ('已记录', '已刷新'):
-                c.restore(3, exclude=c.k)
+                self._restore_filtered(c, 3, slots=[idx for idx in range(len(c.own)) if idx != c.k])
                 changes = c.g.change_pp(c.j, -3)
                 slot_del = {k: max(0, -r['actual']) for k, r in changes.items()}
             elif c.g.selected[c.j] is not None:
                 b = c.n.setdefault('blind', {})
                 k = str(c.g.selected[c.j])
-                b[k] = max(b.get(k, 0), 3)
+                b[k] = 3
         bad = len(c.u.ticks) + sum(1 for v in c.u.stages.values() if v < 0)
         if bad > 0 and c.i != c.j:
             for idx in range(len(c.q.skills)):
@@ -141,10 +146,12 @@ class WingKingPlugin(PetPlugin):
                     c.delete(amt, [idx])
         cleanse_status(c.u)
         foe_front = c.b.teams[1 - c.i].front
-        if not self._has_skill(c.p, 2570) and foe_front.shield > 0:
-            add = max(0, min(300, c.u.shield + foe_front.shield) - c.u.shield)
-            if add > 0:
-                c.u.give_shield(add, stack=True)
+        if not self._has_skill(c.p, 2570):
+            raw_add = foe_front.shield + 50
+            if c.u.shield < 300:
+                add = min(300 - c.u.shield, raw_add)
+                if add > 0:
+                    c.u.give_shield(add, stack=True)
         if c.i != c.j and c.v.hp > 0:
             c.strike(c.v.shield + 50)
         if not self._has_skill(c.p, 2570):
@@ -162,7 +169,7 @@ class WingKingPlugin(PetPlugin):
     def skill_2571(self, c):
         ma = c.u.stages.get('魔攻', 0)
         if ma < 0:
-            if ma > -4:
+            if ma > -3:
                 c.u.change('魔攻', -1)
         elif ma < 4:
             c.u.change('魔攻', 1)
@@ -203,6 +210,7 @@ class WingKingPlugin(PetPlugin):
 
     def skill_2572(self, c):
         stage_cnt = sum(1 for v in c.u.stages.values() if v != 0)
+        xingkong = [idx for idx, s in enumerate(c.p.skills) if s.sid == 2570]
         if not c.follow:
             if c.first:
                 if not c.out['check']['hit']:
@@ -221,36 +229,33 @@ class WingKingPlugin(PetPlugin):
                 cnt = min(3, 1 + stage_cnt)
                 if c.i != c.j and c.last is not None:
                     c.delete(cnt, [c.last])
-                last_slot = c.l.get('last')
-                if last_slot is not None:
-                    self._restore_filtered(c, 1, slots=[last_slot])
+                if xingkong:
+                    self._restore_filtered(c, 1, slots=xingkong)
         else:
             if c.first:
                 c.out['force_crit'] = True
+                if not c.out['check']['hit']:
+                    return
                 cnt = min(3, 2 + stage_cnt)
                 if c.i != c.j and c.last is not None:
                     c.delete(cnt, [c.last])
-                last_slot = c.l.get('last')
-                if last_slot is not None:
+                last_slot = c.l.get('previous_cast')
+                if last_slot is not None and last_slot != c.k:
                     self._restore_filtered(c, 1, slots=[last_slot])
-                slots_2570 = [idx for idx, s in enumerate(c.p.skills) if s.sid == 2570]
-                if slots_2570:
-                    self._restore_filtered(c, 1, slots=slots_2570)
             else:
                 c.power += 10
                 cnt = min(3, 1 + stage_cnt)
                 if c.i != c.j and c.last is not None:
                     c.delete(cnt, [c.last])
-                last_slot = c.l.get('last')
-                if last_slot is not None:
-                    self._restore_filtered(c, 1, slots=[last_slot])
+            if xingkong:
+                self._restore_filtered(c, 1, slots=xingkong)
 
     def skill_1565(self, c):
         c.l['bounce'] = c.turn
         c.extend_sustain('immune', 1)
         opp = 1 - c.i
         if (c.u.ticks or any(v < 0 for v in c.u.stages.values())) and c.g.selected[opp] is not None:
-            c.u.change('速度', -2)
+            c.u.change('速度', -1)
             if c.i != c.j:
                 c.delete(999, [c.g.selected[c.j]])
         if not any(v < 0 for v in c.u.stages.values()) and any(v >= 3 for v in c.u.stages.values()):

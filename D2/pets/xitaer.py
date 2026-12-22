@@ -15,7 +15,7 @@ class XitaerPlugin(PetPlugin):
         '风烟尘晚': '净化并按双方技能不同属性总数与土系印记数回血（上限 1000）；8 回合免控免负并按首回合土印记与防控期间已用属性数减伤（上限 50%）。PP 免疫删除且不可回复。',
         '雾镜白涛': '降敌 30% 回血 3 回合，全体存活回血（上限 160）；无天气环境诅咒（免疫必暴）。必中。',
         '萤光业焰': '闪避后手技能，删敌本回合技能 2 PP 并威力后追 20% 敌已损固伤（上限 100）。必中。',
-        '寒云青凝': '威力前+1 双防（上限 3）并对敌全体追（50+30*己正面等级，上限 200）固伤；任意天气环境增威（上限 50）。必中。',
+        '寒云青凝': '威力前+1 双防（上限 3）并对敌全体追（30+30*己正面等级，上限 200）固伤；任意天气环境增威（上限 50）。必中。',
     }
 
     def on_attack_params(self, cast):
@@ -54,15 +54,16 @@ class XitaerPlugin(PetPlugin):
             cast.l['elem_mark_cnt'] = prev_cnt + 1
             return
         cast.l['xitaer_diff_elem_turn'] = cast.turn
+        cast.heal(min(200, (cast.u.maximum - cast.u.hp) * 15 * prev_cnt // 100))
         pair = (prev_el, cur_el)
         if prev_el == '土' and cur_el in ('水', '火', '冰'):
             slots = [idx for idx, s in enumerate(cast.p.skills) if s.element != '土']
             if slots:
-                cast.restore(1, slots=slots)
+                cast.restore(prev_cnt, slots=slots)
         elif prev_el in ('水', '火', '冰') and cur_el == '土':
             cast.u.shield = min(cast.u.maximum // 2, 150 * prev_cnt)
         elif pair in (('水', '火'), ('火', '水')) and cast.s.category != '变化':
-            cast.power += 20 * prev_cnt
+            cast.power += min(100, 20 * prev_cnt)
             cast.u.change('魔攻' if cast.s.magic else '攻击', 1)
         elif pair in (('火', '冰'), ('冰', '火')):
             reset(cast.v, force=True)
@@ -119,7 +120,7 @@ class XitaerPlugin(PetPlugin):
                 if c.u.stages.get(st, 0) < 3:
                     c.u.change(st, 1)
             pos_sum = sum(positive(c.u).values())
-            dmg = min(200, 50 + 30 * pos_sum)
+            dmg = min(200, 30 + 30 * pos_sum)
             if c.v.hp > 0:
                 c.strike(dmg)
             c.splash(dmg)

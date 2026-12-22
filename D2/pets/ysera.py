@@ -4,7 +4,8 @@ from __future__ import annotations
 import math
 from extensions214 import clear_board
 from phases import remaining_sustain
-from pets.base import PetPlugin, cleanse
+from pets.base import PetPlugin, cleanse, cleanse_status, reset
+from rules215 import ability
 
 
 class YseraPlugin(PetPlugin):
@@ -22,7 +23,7 @@ class YseraPlugin(PetPlugin):
     skill_tips = {
         '锦瑟': '首回合按异常数回血并置双防 -1、150 限伤（触发清非三场并删敌全技 1 PP）；下回合净化且未触发限伤回威力 PP；5 回合免负面及除烧伤外异常，全技先手 +1。',
         '摇光': '必中。净化异常并对敌全体打固伤、为己方全体存活回血；后手有天气环境回全技 PP（银心空 PP 不可回），否则删敌本回合技能 PP。',
-        '银心': '必中。按正负双攻强化增威并调整魔攻；冰冻成功取消威伤打 999 固伤，免疫则令敌威固虚弱 3 回合（换下延续）；按空 PP 技能删敌 PP 并回 PP（耗尽后不可回）。',
+        '银心': '必中。按双攻强化增威，魔攻不足 1 则置 1，否则伤后重置自身全部正面强化。冰冻成功追加 999 固伤，否则使敌虚弱。按空 PP 技能删敌 PP 并回 PP。',
         '龙星天象': '净化并回复 50% 最大精力，免疫异常负面 5 回合；首回合召唤芬芳 5 回合，失败回其他技 1 PP。',
     }
 
@@ -73,29 +74,37 @@ class YseraPlugin(PetPlugin):
                 game.change_pp(1 - side, -1)
 
     def on_cast_before_script(self, cast, hit):
+        if not cast.s.targets_enemy:
+            return
         nc = cast.g.team_no_crit[cast.i]
-        if nc and not nc.get('perm') and nc.get('source') == cast.a.active and nc.get('until') == cast.turn:
+        if nc and nc.get('source') == cast.a.active:
             cast.g.team_no_crit[cast.i] = None
-        if cast.a.immune and cast.a.immune_left == 1 and cast.a.immune_source == cast.a.active:
+        if cast.a.immune and (cast.a.immune_source == cast.a.active or
+                              (cast.a.immune_left is None and cast.a.shared.get('harp_guard') == cast.a.active)):
             cast.a.expel_guard(False)
+            cast.a.shared.pop('harp_guard', None)
 
     def on_cast_passive(self, cast):
         if cast.s.targets_enemy:
             foe = cast.b.teams[1 - cast.i].front
             if foe.hp > 0:
                 for k, v in list(foe.stages.items()):
-                    if v > 0:
+                    if k in ('攻击', '魔攻', '魔防') and v > 0:
                         foe.change(k, -((v + 1) // 2), force=True)
             cast.l['later'] = max(cast.l.get('later', -1), cast.turn)
             if cast.p.awake:
                 cast.l['report_later_miss_turn'] = cast.turn
         else:
+            if cast.p.dodge >= 285:
+                cast.u.true_loss(1)
+                cast.a.expel_guard(True, 2, source=cast.a.active)
+                if cast.a.immune_source == cast.a.active:
+                    cast.a.shared['harp_guard'] = cast.a.active
             if cast.p.hit >= 285:
+                cast.g.heal(cast.i, 1, source='真实回血')
                 cur_nc = cast.g.team_no_crit[cast.i]
                 if not (cur_nc and cur_nc.get('perm')):
                     cast.g.team_no_crit[cast.i] = {'until': cast.turn + 1, 'source': cast.a.active, 'perm': False}
-            if cast.p.dodge >= 285:
-                cast.a.expel_guard(True, 2, source=cast.a.active)
 
     def on_exit(self, game, side, exiting_slot, pet, mem):
         nc = game.team_no_crit[side]
@@ -116,7 +125,7 @@ class YseraPlugin(PetPlugin):
 
     def skill_2598(self, c):
         st_cnt = len(c.u.ticks)
-        c.heal(c.u.maximum * (50 + 15 * st_cnt) // 100)
+        c.heal(min(600, c.u.maximum * (50 + 15 * st_cnt) // 100))
         for k in ('防御', '魔防'):
             c.u.change(k, -1 - c.u.stages.get(k, 0), force=True)
         c.sustain('jinse_cap', 1)
@@ -127,11 +136,9 @@ class YseraPlugin(PetPlugin):
         c.sustain('jinse_immune', 5)
 
     def skill_2599(self, c):
-        st_cnt = len(c.u.ticks)
-        if '睡眠' in c.u.ticks:
-            c.u.deep_sleep = False
-        c.u.ticks.clear()
-        dmg = min(200, c.q.resist * 20 // 100 + 40 * st_cnt)
+        st_cnt = cleanse_status(c.u)
+        # 现有双视角动作块先列伤害，再列回复，保留实机顺序。
+        dmg = min(200, ability(c.v, c.q, '魔防') // 5 + 40 * st_cnt)
         c.strike(dmg)
         c.splash(dmg)
         lh = getattr(c.g, 'last_hurt', [0, 0])[c.i]
@@ -156,15 +163,13 @@ class YseraPlugin(PetPlugin):
         if spa_lv < 1:
             c.u.change('魔攻', 1 - spa_lv, force=True)
         else:
-            c.l['yinxin_reset_spa'] = True
+            c.yinxin_reset_positive = True
 
         res = c.g.apply_status(c.j, '冰冻', source=c.i)
         c.log('冰冻', result=res)
         if res != '免疫' and '冰冻' in c.v.ticks:
-            c.power = 0
-            c.l.pop('yinxin_reset_spa', None)
-            c.strike(999)
-        elif res == '免疫':
+            c.yinxin_frozen = True
+        else:
             neg_items = sum(1 for v in c.u.stages.values() if v < 0)
             weak_pct = min(45, 20 + 5 * neg_items)
             c.r['yinxin_weak'] = {
@@ -188,8 +193,11 @@ class YseraPlugin(PetPlugin):
             c.restore(1, slots=empty_others)
 
     def on_cast_after(self, c):
-        if c.s.sid == 2600 and c.l.pop('yinxin_reset_spa', False) and c.output > 0:
-            c.u.change('魔攻', mode='reset', force=True)
+        if c.s.sid == 2600:
+            if getattr(c, 'yinxin_reset_positive', False):
+                reset(c.u, force=True)
+            if getattr(c, 'yinxin_frozen', False) and c.v.hp:
+                c.strike(999)
 
     def skill_2225(self, c):
         cleanse(c.u)

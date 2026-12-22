@@ -97,7 +97,7 @@ class QiwangCiluPlugin(PetPlugin):
                 if c.q.skills[prev_foe].power > 0:
                     c.sustain('tanbi_red', 2)
                 else:
-                    c.v.modify(f'{c.i}/{c.a.active}/3305', '比例减疗', '全部', 20, 2)
+                    c.v.modify(f'{c.i}/{c.a.active}/3305', '减疗', '全部', 20, 2)
         elif sid == 2610:
             if c.i != c.j and (c.v.stages.get('攻击', 0) > 0 or c.v.stages.get('魔攻', 0) > 0):
                 if c.u.stages.get('攻击', 0) > 0:
@@ -108,7 +108,7 @@ class QiwangCiluPlugin(PetPlugin):
             c.u.change('攻击', 1)
             stat_cnt = sum(1 for s in c.p.skills if s.power <= 0)
             if c.i != c.j and stat_cnt > 0:
-                c.v.modify(f'{c.i}/{c.a.active}/2610', '比例减疗', '全部', min(100, 15 * stat_cnt), 3)
+                c.v.modify(f'{c.i}/{c.a.active}/2610', '减疗', '全部', min(100, 15 * stat_cnt), 3)
         else:
             super().on_skill(c, sid)
 

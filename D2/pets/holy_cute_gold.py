@@ -23,9 +23,9 @@ class HolyCuteGoldPlugin(PetPlugin):
     skill_tips = {
         '维C能量': '净化回 60%，6 回合免控召乐园降伤 30%~40%；受克制萌系威力技攻-15 威并强制-1 物攻；首回合物防>=魔防倒置负面+1 魔攻，否则复制敌正强+1 双防免负 1 回合。',
         '提神橙香': '净化免控 3 回合（净异常 3 回合限伤 150，净负面删敌 1~3 PP）；打已损固伤，<=200 血+1 命中闪避，<=100 血回至 50% 回全 2 PP；物防>=魔防正强+1，否则强倒置正强。必中。',
-        '橙皮陷阱': '非强制消敌正强删本招 3 PP，回空 PP 维 C，强-1 魔攻打固伤（消强失败按双防倒置负面或复制正强）；下下回合对手仍在场+2 魔攻打 30% 固伤强消减疗 4 回合。miss 无效。',
+        '橙皮陷阱': '非强制消敌正强删本招 3 PP，回空 PP 维 C，强-1 魔攻打固伤（消强失败按双防倒置负面或复制正强）；下下回合对手仍在场+2 魔攻打 30% 固伤强消减疗 4 回合。必中。',
         '橙能法杖': '无视负魔攻按负面增威；威力前召乐园 4 回合，双方有同类正强时强倒置并锁敌强化 1 回合（换下失效）、删最近技 PP。miss 无效。',
-        '橙光爆发': '连发 2 回合；首回合恐惧强-2 速、回维 C PP（空则+1 并删敌 4 PP）；末回合按正强增威、后强消正强回其他 1（击败强-1 魔攻），不能行动回合发动额外倒置负面+1 魔攻。必中。',
+        '橙光爆发': '连发 2 回合；首回合恐惧强-1 速、回维 C PP（空则+1 并删敌 4 PP）；末回合按正强增威、后强消正强回其他 1（击败强-1 魔攻），不能行动回合发动额外倒置负面+1 魔攻。必中。',
     }
 
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
@@ -85,7 +85,7 @@ class HolyCuteGoldPlugin(PetPlugin):
                     if ft.front.hp > 0:
                         for k in list(positive(ft.front)):
                             ft.front.change(k, mode='reset', force=True, bypass_lock=True)
-                        ft.front.modify(f'{side}/{game.battle.teams[side].active}/chengpi', '减疗', '全部', 30, 5)
+                        ft.front.modify(f'{side}/{game.battle.teams[side].active}/chengpi', '减疗', '全部', 30, 4)
 
     def on_cast_after(self, c):
         if c.key == 3899 and c.l.pop('_chengguang_end', False):
@@ -98,7 +98,7 @@ class HolyCuteGoldPlugin(PetPlugin):
 
     def skill_3896(self, c):
         if not c.follow:
-            if fx.stat(c.u, c.p, '防御') >= fx.stat(c.u, c.p, '魔防'):
+            if c.p.defense >= c.p.resist:
                 for k, v in list(c.u.stages.items()):
                     if v < 0:
                         c.u.change(k, mode='invert', force=True)
@@ -165,7 +165,7 @@ class HolyCuteGoldPlugin(PetPlugin):
         if c.i != c.j and c.v.hp > 0:
             c.strike(min(200, base_ma * 15 // 100 + 40 * neg_ma))
         if c.i != c.j and had_pos and dropped == 0:
-            if fx.stat(c.u, c.p, '防御') >= fx.stat(c.u, c.p, '魔防'):
+            if c.p.defense >= c.p.resist:
                 for k, v in list(c.u.stages.items()):
                     if v < 0:
                         c.u.change(k, mode='invert', force=True)
@@ -196,7 +196,7 @@ class HolyCuteGoldPlugin(PetPlugin):
             restart_follow(c.l, c.k, 1)
             if c.i != c.j:
                 c.status('恐惧')
-            c.u.change('速度', -2, force=True)
+            c.u.change('速度', -1, force=True)
             for idx, s in enumerate(c.p.skills):
                 if s.sid == 3896:
                     was_empty = c.own[idx] == 0

@@ -14,6 +14,16 @@ class Healing:
     reversed: bool = False
     chain: int = 0
 
+    def effective_down(self, p, *, extra_down=0, immune_down=False):
+        if immune_down or p.has_buff('免疫减疗'):
+            return 0
+        rates = p.rates('减疗')
+        if rates:
+            return max(rates[-1], extra_down)
+        if extra_down:
+            return extra_down
+        return self.reduction
+
     def apply(self, p, amount, *, source='技能', miasma=False, paradise=False, overflow=None, ceiling_overflow=None, extra_up=0, extra_down=0, immune_down=False, extra_flat=0, flat_floor=0, extra_ceiling=100):
         """返回精力净变化。场地覆盖百分比，定额修正仍有效。"""
         if source not in SOURCES:raise NeedEvidence(source)
@@ -21,7 +31,7 @@ class Healing:
         env=healing_rate(p.types,miasma,paradise)
         detail=recovery(p.hp,p.maximum,amount,source=source,blocked=self.blocked,reversed=self.reversed,
             environment=env,up=sum(p.rates('增疗'))+extra_up,chain=self.chain,
-            down=0 if (immune_down or p.has_buff('免疫减疗')) else self.reduction+sum(p.rates('减疗'))+extra_down,
+            down=self.effective_down(p,extra_down=extra_down,immune_down=immune_down),
             flat=sum(p.rates('定额增疗'))-sum(p.rates('定额减疗'))+extra_flat,
             flat_floor=max([flat_floor, *p.rates('定额减疗下限')]),
             ceiling=min([*p.rates('压低血限'),extra_ceiling],default=100))
@@ -114,6 +124,7 @@ class Team:
     def lock_stage(self,key,*,holy=False,duration=None,source='',remove=False):
         old=self.stage_locks.get(key)
         if old and old['holy'] and not holy:return False
+        if not remove and old and old['left'] is None and duration is not None:return False
         if remove:
             if old and old['holy']!=holy:return False
             self.stage_locks.pop(key,None)
@@ -266,6 +277,12 @@ class Battle:
                     t.forced_slot=member
                 else:
                     slot=self.switch(side,member,rng=rng,forced=True,engine=engine)
+                    if slot is not None and engine is not None and hasattr(engine, 'spec'):
+                        import pets as _pets_mod
+                        _ep = engine.spec[side][outgoing]
+                        _epl = _pets_mod.get_plugin(_ep.name)
+                        if _epl is not None:
+                            _epl.on_expelled(engine, side, outgoing, _ep, engine.memory[side][outgoing])
             events.append(dict(event='驱逐结算',side=side,slot=slot,reason=reason))
         return events
 
@@ -289,6 +306,8 @@ class Battle:
         t.front.modifiers.clear()
         t.front.buffs={k:v for k,v in t.front.buffs.items() if v.get('permanent')}
         t.front.ticks.pop('诅咒',None)
+        if '剧毒' in t.front.ticks:
+            t.front.ticks['剧毒']=0
         t.front.deep_sleep=False
         t.front.blocked_status=''
         if t.front.hp:

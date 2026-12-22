@@ -57,7 +57,9 @@ def defaults():
 def migrate_panel_config(config):
     """仅处理旧版配置副本，不动原记录和历史指令。"""
     cfg=deepcopy(config)
-    if 'wake' in cfg.get('rules',{}):cfg['rules']['wake']=cfg['rules']['wake'][:2]
+    if 'wake' in cfg.get('rules',{}):
+        w=cfg['rules']['wake']
+        cfg['rules']['wake']=w[:2]
     for team in cfg['teams']:
         for pet in team:
             pet['level']=100

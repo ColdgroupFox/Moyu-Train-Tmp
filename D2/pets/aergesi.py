@@ -12,13 +12,13 @@ class AergesiPlugin(PetPlugin):
     crest = ('#90caf9', '#37474f', 'M24 6L8 18l16 18 16-18z')
     skill_tips = {
         '拏云翻霄': '净化回（60% 最大-护盾，下限 20% 最大）精力；召疾风 6 回合、免控 4 回合、4 回合受非神系克制伤-30%。',
-        '覆翼蔽空': '非强重置敌正面删全 1 PP（有异常/负面/空 PP 技则删 2 PP）后净化；有天气免控 2 回合；未受伤回其他 1 PP。必中。',
-        '秉甲飞羽': '依自身正负面项数增威；恐惧并反转敌后手回血；重置敌正负面（电石机械强重置穿透锁强）成功赋己+1 级否则+1 物攻。先手必中，miss 仍触发重置。',
+        '覆翼蔽空': '净化自身，删敌全 1 PP（有负面或空 PP 技则删 2 PP）并非强重置敌正面；有天气免控 2 回合；未受伤回其他 1 PP。必中。',
+        '秉甲飞羽': '依自身正负面项数增威；恐惧并反转敌后手回血；清除敌正负面（负面强制，电石机械全强制穿透锁强）成功赋己+1 级；有强化未清成功则+1 物攻。先手必中，miss 仍触发重置。',
         '鹰眼术': '删除对手最近使用技能 10 PP。必中。',
     }
 
-    def on_cast_before_script(self, cast, hit):
-        if not cast.follow and cast.p.awake and cast.p.talent_id == 14:
+    def on_cast_passive(self, cast):
+        if not cast.follow and cast.u.hp > 0 and cast.p.awake and cast.p.talent_id == 14:
             cap_sh = cast.u.maximum // 2
             if cast.u.shield < cap_sh:
                 cast.u.shield = min(cap_sh, cast.u.shield + cast.u.maximum // 4)
@@ -44,10 +44,10 @@ class AergesiPlugin(PetPlugin):
         c.sustain('nayun_red', 4)
 
     def skill_2024(self, c):
-        reset(c.v, force=False)
-        has_issue = bool(c.u.ticks) or any(v < 0 for v in c.u.stages.values()) or any(pp <= 0 for pp in c.own)
-        c.delete(2 if has_issue else 1)
+        has_issue = any(v < 0 for v in c.u.stages.values()) or any(pp <= 0 for pp in c.own)
         cleanse(c.u)
+        c.delete(2 if has_issue else 1)
+        reset(c.v, force=False)
         if c.g.common_field():
             c.extend_sustain('immune', 2)
         if c.g.hurt[c.i] == 0:
@@ -59,14 +59,18 @@ class AergesiPlugin(PetPlugin):
             c.status('恐惧')
             if c.first:
                 c.r['reverse'] = max(c.r.get('reverse', -1), c.turn)
-        force = bool(set(c.v.types) & {'电', '石', '机械'})
+        resist_force = bool(set(c.v.types) & {'电', '石', '机械'})
+        had_any = any(v != 0 for v in c.v.stages.values())
         gained = []
         for k in list(c.v.stages):
-            row = c.v.change(k, mode='reset', force=force, rule='穿透锁强' if force else '')
+            cur_v = c.v.stages.get(k, 0)
+            force = resist_force or cur_v < 0
+            rule = '穿透锁强' if resist_force else ''
+            row = c.v.change(k, mode='reset', force=force, rule=rule)
             if row['old'] != row['new']:
                 gained.append(k)
         if gained:
             for k in gained:
                 c.u.change(k, 1)
-        else:
+        elif had_any:
             c.u.change('攻击', 1)

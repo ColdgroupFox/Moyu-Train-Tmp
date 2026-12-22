@@ -95,7 +95,7 @@ class AnmailunPlugin(PetPlugin):
         return main, fixed, cap
 
     def on_segment_post(self, game, side, defender, mem, result):
-        if defender.awake and defender.talent_id == 66 and result.get('fixed_output', 0) > 100 and game.battle.teams[side].front.hp > 0:
+        if defender.awake and defender.talent_id == 66 and result.get('fixed_output', 0) >= 100 and game.battle.teams[side].front.hp > 0:
             game.battle.teams[side].front.change('攻击', 1)
 
     def on_power_hit_reflect(self, cast, n, result):
@@ -133,9 +133,12 @@ class AnmailunPlugin(PetPlugin):
                     cast.power += up
             cast.l.pop('sifeng_next_prio', None)
             if hit and cast.s.element == '土' and cast.l.get('hanhai', -1) >= cast.turn and cast.m.get('shajin', 0) >= 5:
-                cast.u.change('攻击', 1)
-                cast.restore(1, exclude=cast.k)
-                cast.l['_hanhai_reset_shajin'] = True
+                # 威力前取层数，瀚海的强化和回费在追加固伤后结算。
+                cast.hanhai_full = True
+
+    def on_before_power_hit(self, cast):
+        if not cast.follow and cast.s.category != '变化' and cast.s.element == '土' and cast.l.get('hanhai', -1) >= cast.turn and cast.m.get('shajin', 0) >= 5:
+            cast.hanhai_full = True
 
     def skill_3402(self, c):
         streak = (c.l.get('hanhai_streak', 0) + 1) if c.l.get('previous_cast') == c.k else 1
@@ -200,7 +203,7 @@ class AnmailunPlugin(PetPlugin):
             if atk_drop > 0:
                 c.out['_sifeng_ignore_def'] = True
                 if c.first:
-                    red = min(90, 30 * (1 + atk_drop))
+                    red = min(90, 30 * atk_drop)
                     c.v.modify(f'{c.i}/{c.a.active}/3404', '定额减疗', '全部', red, 1)
             if theo_drops.get('速度', 0) > 0:
                 c.l['_sifeng_next_prio_pending'] = True
@@ -226,42 +229,56 @@ class AnmailunPlugin(PetPlugin):
             c.l['_shixue_pending'] = min(100, self_loss * 30 // 100)
         spent = 0
         if sj >= 3:
-            spent = sj // 2
+            spent = (sj + 1) // 2
             c.m['shajin'] = sj - spent
             c.l['_luoyue_spent'] = spent
+        purified_ally = False
         for idx in c.a.bench():
             mate = c.a.members[idx]
             if mate.defence.get('no_cleanse_dot'):
                 for st in [k for k in mate.ticks if k not in status_core.DOT]:
                     mate.ticks.pop(st, None)
+                    purified_ally = True
                 if '睡眠' not in mate.ticks:
                     mate.deep_sleep = False
-            else:
+            elif mate.ticks:
                 if '睡眠' in mate.ticks:
                     mate.deep_sleep = False
                 mate.ticks.clear()
-        if c.a.bench() or spent > 0:
+                purified_ally = True
+        if purified_ally or spent > 0:
             clear_board(c.g, '非双指定或双锁')
         if c.g.common_field():
             if c.i != c.j:
                 rounds = (c.g.fields.weather.rounds if c.g.fields.weather.active else 0) or (c.g.fields.environment.rounds if c.g.fields.environment.active else 0)
                 c.splash(min(80, 10 * rounds))
         else:
+            import pp_core
             foe_side = 1 - c.i
             foe_team = c.b.teams[foe_side]
             dead_bench = [idx for idx, m in enumerate(foe_team.members) if idx != foe_team.active and m.hp <= 0]
             if dead_bench:
-                tgt = max(dead_bench, key=lambda idx: (sum(c.g.pp[foe_side][idx]), -idx))
-                cur_sum = sum(c.g.pp[foe_side][tgt])
-                max_sum = sum(s.pp for s in c.g.spec[foe_side][tgt].skills)
+                def _pp_pair(idx):
+                    defence = foe_team.members[idx].defence
+                    cur_s = 0
+                    max_s = 0
+                    for si, sk in enumerate(c.g.spec[foe_side][idx].skills):
+                        if not pp_core.protected_slot(sk.sid, si, defence):
+                            cur_s += c.g.pp[foe_side][idx][si]
+                            max_s += sk.pp
+                    return cur_s, max_s
+                tgt = max(dead_bench, key=lambda idx: (_pp_pair(idx)[0], -idx))
+                cur_sum, max_sum = _pp_pair(tgt)
                 if cur_sum > 0:
-                    c.g.change_pp(foe_side, -999, member=tgt, allow_protected=True)
+                    c.g.change_pp(foe_side, -999, member=tgt, allow_protected=False)
                 if max_sum > 0:
                     if cur_sum * 2 >= max_sum:
                         self._add_shajin(c.m, 2)
                         c.strike(60)
                         c.sustain('luoyue_atk1', 4)
                     elif cur_sum * 5 >= max_sum:
+                        self._add_shajin(c.m, 1)
+                        c.strike(40)
                         c.sustain('luoyue_no_resist', 4)
 
     def skill_3403(self, c):
@@ -270,12 +287,12 @@ class AnmailunPlugin(PetPlugin):
             c.l['zhuoyun_field_snap'] = c.g.common_field()
             c.l['zhuoyun_start_turn'] = c.turn
             restart_follow(c.l, c.k, 2)
-            c.heal(c.u.maximum * 25 // 100)
+            c.heal(min(300, c.u.maximum * 25 // 100))
             c.l['later'] = max(c.turn, c.l.get('later', 0))
             c.l['zhuoyun_later_immune'] = c.turn
             sj = c.m.get('shajin', 0)
             if sj >= 3:
-                c.m['shajin'] = sj - sj // 2
+                c.m['shajin'] = sj - 1
                 foe_sel = c.g.selected[1 - c.i]
                 if foe_sel is not None:
                     c.l.setdefault('dodge_foe_slots', {})[str(foe_sel)] = c.turn + (2 if c.first else 3)
@@ -292,14 +309,20 @@ class AnmailunPlugin(PetPlugin):
         c.strike(amt)
         rounds = (c.g.fields.weather.rounds if c.g.fields.weather.active else 0) or (c.g.fields.environment.rounds if c.g.fields.environment.active else 0)
         if rounds > 0:
-            c.heal(10 * rounds)
+            c.heal(min(150, 10 * rounds))
         c.sustain('zhuoyun_fixed_down', 1)
         if is_last:
-            if c.u.hp <= 200 and c.m.get('shajin', 0) >= 1:
+            if c.u.hp <= 200 and c.m.get('shajin', 0) > 1:
                 c.m['shajin'] -= 1
                 c.heal(c.u.maximum * 20 // 100)
             own_sel = c.g.selected[c.i]
-            if own_sel is not None and c.own[own_sel] * 2 <= c.p.skills[own_sel].pp and c.m.get('shajin', 0) >= 1:
+            if (
+                own_sel is not None
+                and c.p.skills[own_sel].category != '变化'
+                and c.p.skills[own_sel].name not in ('山崩', '山崩地裂')
+                and c.own[own_sel] <= c.p.skills[own_sel].pp // 2
+                and c.m.get('shajin', 0) > 1
+            ):
                 c.m['shajin'] -= 1
                 c.restore(2, slots=[own_sel])
 
@@ -307,7 +330,11 @@ class AnmailunPlugin(PetPlugin):
         if not c.follow and c.s.category != '变化' and c.s.element == '土' and c.l.get('hanhai', -1) >= c.turn and c.output > 0:
             if c.i != c.j and c.v.hp > 0:
                 c.strike(40 + 10 * c.m.get('shajin', 0))
-            if c.l.pop('_hanhai_reset_shajin', False):
+        if getattr(c, 'hanhai_full', False):
+            c.u.change('攻击', 1)
+            # 3402 的“其他技能”包含主动土系招式，独立于 3405 自身的回费。
+            c.restore(1, slots=[i for i, sk in enumerate(c.p.skills) if sk.sid != 3402])
+            if c.output > 0:
                 c.m['shajin'] = max(0, ceil(1 + c.u.stages.get('攻击', 0) * 0.5))
         if c.key == 3404 and c.l.pop('_sifeng_after_halve', False):
             theo_total = c.l.pop('_sifeng_theo_total', 0)

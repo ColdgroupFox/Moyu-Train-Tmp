@@ -71,12 +71,17 @@ class LongjingPlugin(PetPlugin):
                 params['skill_element'] = '神草'
         return params
 
+    def on_check_certain(self, cast, certain):
+        if cast.key == 3848 and cast.first:
+            return True
+        return certain
+
     def on_attack_scale(self, cast):
-        if cast.l.get('daishan_dmg_up'):
+        if cast.l.get('biyun_dmg_up'):
             cast.scale = cast.scale * 115 // 100
 
     def on_fixed_scale(self, game, source, target, pet, mem, amount):
-        if mem.get('local', {}).get('daishan_dmg_up') and source != target:
+        if mem.get('local', {}).get('biyun_dmg_up') and source != target:
             return amount * 115 // 100
         return amount
 
@@ -88,6 +93,17 @@ class LongjingPlugin(PetPlugin):
                 cast.power += 20 * cast.energy
             elif cast.first:
                 cast.l.update(reflect=1, reflect_turn=cast.turn, reflect_energy=cast.energy)
+
+    def _consume_energy_use(self, game, side, mem):
+        loc = mem['local']
+        if not loc.get('energy'):
+            return
+        loc['uses'] = loc.get('uses', 0) + 1
+        if loc['uses'] >= 4:
+            loc.update(energy=0, uses=0)
+            game.heal(side, 100)
+            game.change_pp(side, 2)
+        self._sync_rain_immune(game, side, mem)
 
     def on_power_hit_reflect(self, cast, n, result):
         if (
@@ -102,6 +118,7 @@ class LongjingPlugin(PetPlugin):
             loss = segment(cast.g, cast.i, min(120, n * (30 + 10 * e) // 100), source=cast.j, skill_element='水', enemy_skill=False)
             cast.log('灵能反伤', **loss)
             indirect_reactions(cast.g, cast.i, loss, lambda event, side, **kw: cast.log(event, side=side, **kw))
+            self._consume_energy_use(cast.g, cast.j, cast.g.info(cast.j)[1])
 
     def skill_3846(self, c):
         c.protect(6, 50)
@@ -137,10 +154,10 @@ class LongjingPlugin(PetPlugin):
             trace = damage_core.formula(tmp_s, c.p.level, p_val, (off, dfn), aff.multiplier, roll, False, 100)
             c.strike(trace['result'], skill_element='草')
         if c.energy > 0:
-            if c.g.hurt[c.i] > 0:
-                c.l['uses'] = c.l.get('uses', 0) + 1
-                if c.u.shield < 300:
-                    c.u.shield = min(300, c.u.shield + 150)
+            if c.g.hurt[c.i] == 0:
+                if c.u.shield < 150:
+                    c.u.shield = min(150, c.u.shield + 80)
+                self._consume_energy_use(c.g, c.i, c.m)
         elif c.i != c.j and c.r.get('dew', 0) > 0 and not c.l.get('daishan_expelled'):
             c.r.pop('dew', None)
             c.l['daishan_expelled'] = True
@@ -148,7 +165,8 @@ class LongjingPlugin(PetPlugin):
             c.out['expel'] = exp_res
             if exp_res.get('reason'):
                 c.delete(2)
-                c.l['daishan_dmg_up'] = True
+            else:
+                c.restore(1, exclude=c.k)
 
     def skill_3848(self, c):
         if c.u.stages.get('攻击', 0) < 1:
@@ -160,10 +178,13 @@ class LongjingPlugin(PetPlugin):
             c.field('阴雨', 4, True)
             foe_sel = c.g.selected[c.j]
             if foe_sel is not None:
-                c.delete(3, [foe_sel])
+                c.delete(2, [foe_sel])
         if c.i != c.j and 0 in c.enemy and not c.l.get('expelled'):
             c.l['expelled'] = True
-            c.out['expel'] = c.b.expel(c.i, c.j)
+            exp_res = c.b.expel(c.i, c.j)
+            c.out['expel'] = exp_res
+            if exp_res.get('reason'):
+                c.l['biyun_dmg_up'] = True
         if not c.first:
             for p in (c.b.teams[0].front, c.b.teams[1].front):
                 p.modify(f'{c.i}/{c.a.active}/3848', '减疗', '全部', 25, 3)
@@ -178,7 +199,14 @@ class LongjingPlugin(PetPlugin):
 
     def on_cast_after(self, c):
         if c.key == 3849:
-            c.delete(1 + int(c.heal(min(150, c.output // 2)) <= 80))
+            actual_heal = c.heal(min(150, c.output // 2))
+            eff_heal = getattr(getattr(c, 'g', None), 'last_heal_effective', actual_heal)
+            if eff_heal <= 80:
+                if c.u.shield < 150:
+                    c.u.shield = min(150, c.u.shield + 60)
+                c.delete(2)
+            else:
+                c.delete(1)
 
     def status_badges(self, game, side, slot, mem):
         loc = mem.get('local', {})
@@ -200,12 +228,8 @@ class LongjingPlugin(PetPlugin):
                 if p.hp:
                     c.g.memory[1 - c.i][x]['bud'] = True
         if c.energy:
-            l['uses'] = l.get('uses', 0) + 1
-            if l['uses'] >= 4:
-                l.update(energy=0, uses=0)
-                c.heal(100)
-                c.restore(2)
-            self._sync_rain_immune(c.g, c.i, m)
+            if c.s.category != '变化':
+                self._consume_energy_use(c.g, c.i, c.m)
         elif c.s.category != '变化' and c.i != c.j and c.r.get('dew'):
             l['energy'] = 4 - c.r.pop('dew')
             c.g.activate_rain_pressure(c.i)

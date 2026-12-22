@@ -22,7 +22,7 @@ class IsisPlugin(PetPlugin):
     skill_tips = {
         '雪域誓约': '净化回 50%+50*净化项并按项回全技 PP；置 5 层望月召冰雹 7 回合，减威伤 25%，首受克制耗望月降 30 威，受控耗望月转非控异常。',
         '擎琼引雪': '冰冻删全技 PP，有异常负面无视正面魔防，低血降敌回血 50；耗 1 望月召冰雹，<=2 威翻倍追固伤，<=1 多删 PP 并下回合降回血 100。必中。',
-        '云行月涌': '删本回合 3 PP 回首格 2 PP，按异常负面追固伤；不低于敌血自损 15% 血增威；回血系数 <=80% 追损血固伤全队回血，<=70% 清盾自净回 PP。有异常必中。',
+        '云行月涌': '删本回合 3 PP 回首格 1 PP，按异常负面追固伤；不低于敌血自损 15% 血增威；回血系数 <=80% 追损血固伤全队回血，<=70% 清盾自净回 PP。有异常必中。',
         '霜华绽放': '按敌血增威，全队回 15% 血，下招威力先手 +1；有望月清场耗 1 层回上回合 2 PP；先手降敌固伤，后手降自身 10% 回血。必中。',
         '素晖疗魂': '1 回合免控并回损血，按 (200%-回血系数) 为敌回血且溢出波及；系数 <=80% 回威力 PP 追多段固伤，<=70% 删 PP 限威伤 120 赋下招额外魔攻；最后重置系数为 100%。必中。',
     }
@@ -40,41 +40,14 @@ class IsisPlugin(PetPlugin):
 
     @staticmethod
     def _heal_coeff(game, side):
-        import pets
-        p = game.battle.teams[side].front
-        h = game.battle.healing[side]
-        l = game.info(side)[1]['local']
-        extra_up = 0
-        extra_down = l['reduction'][0] if l.get('reduction', [0, -1])[1] >= game.turn else 0
-        immune_down = False
-        for owner_side in (side, 1 - side):
-            op, om = game.info(owner_side)
-            pl = pets.get_plugin(op.name)
-            if pl is not None:
-                u, d, imm = pl.on_heal_rate(game, owner_side, side, op, om)
-                extra_up += u
-                extra_down += d
-                immune_down = immune_down or imm
-        if hasattr(game, 'spec') and hasattr(game, 'memory'):
-            for owner_side in (side, 1 - side):
-                for slot, (op, om) in enumerate(zip(game.spec[owner_side], game.memory[owner_side])):
-                    pl = pets.get_plugin(op.name)
-                    if pl is not None:
-                        u, d, imm = pl.on_team_heal_rate(game, owner_side, slot, side, op, om)
-                        extra_up += u
-                        extra_down += d
-                        immune_down = immune_down or imm
-        up = sum(p.rates('增疗')) + extra_up
-        down = 0 if (immune_down or p.has_buff('免疫减疗')) else h.reduction + sum(p.rates('减疗')) + extra_down
-        return (100 + up) * max(0, 100 - down) // 100
+        return game.effective_heal_percent(side)
 
     def on_enter(self, game, side, old, turn):
         game.battle.teams[side].front.defence['status_convert'] = True
 
     def on_exit(self, game, side, exiting_slot, pet, mem):
         game.battle.teams[side].members[exiting_slot].defence.pop('status_convert', None)
-        if pet.awake:
-            mem['wangyue'] = 2 if game.fields.weather.active == '冰雹' else 0
+        mem['wangyue'] = 2 if (pet.awake and game.fields.weather.active == '冰雹') else 0
 
     def is_immune(self, game, side, pet, mem, status):
         front = game.battle.teams[side].front
@@ -171,7 +144,8 @@ class IsisPlugin(PetPlugin):
             params['ignore_positive'] = True
         ma_bonus = cast.out.get('_suhui_ma_bonus', 0)
         if ma_bonus > 0:
-            params['atk_stage_override'] = min(6, cast.u.stages.get('魔攻', 0) + ma_bonus)
+            val = cast.u.stages.get('魔攻', 0) + ma_bonus
+            params['atk_stage_override'] = 6 if val < 0 else min(6, val)
         return params
 
     def on_check_certain(self, cast, certain):
@@ -213,7 +187,7 @@ class IsisPlugin(PetPlugin):
             left = self._spend_wangyue(c.g, c.i, c.m, 1)
             c.field('冰雹', max(1, left), True)
             if left <= 2:
-                c.power *= 2
+                c.power += c.s.power
                 c.l['_qingqiong_after'] = True
             if left <= 1:
                 del_pp += 1
@@ -224,7 +198,7 @@ class IsisPlugin(PetPlugin):
     def skill_3380(self, c):
         if c.i != c.j and c.g.selected[c.j] is not None:
             c.delete(3, [c.g.selected[c.j]])
-        c.restore(2, slots=[0])
+        c.restore(1, slots=[0])
         own_bad = len(c.u.ticks) + sum(1 for v in c.u.stages.values() if v < 0)
         foe_bad = len(c.v.ticks) + sum(1 for v in c.v.stages.values() if v < 0)
         c.strike(min(150, 40 + 25 * (own_bad + foe_bad)))
@@ -235,12 +209,12 @@ class IsisPlugin(PetPlugin):
             self_dmg = self_res.get('output', 0)
             if self_dmg > 0:
                 c.g.recover(False, c.i)
-                c.power += c.power * min(80, self_dmg * 8 // 10) // 100
+                c.power += c.s.power * min(80, self_dmg) // 100
         coeff = self._heal_coeff(c.g, c.i)
         if coeff <= 80:
             lost = c.u.maximum - c.u.hp
-            c.strike(lost * 40 // 100)
-            heal_amt = lost * 30 // 100
+            c.strike(min(150, lost * 40 // 100))
+            heal_amt = min(180, lost * 30 // 100)
             if heal_amt > 0:
                 c.heal(heal_amt)
                 for idx in c.a.bench():
@@ -253,22 +227,42 @@ class IsisPlugin(PetPlugin):
 
     def skill_3382(self, c):
         c.power += min(120, c.b.teams[1 - c.i].front.hp * 10 // 100)
-        heal_amt = c.u.maximum * 15 // 100
+        heal_amt = c.u.hp * 15 // 100
         if heal_amt > 0:
             c.heal(heal_amt)
             for idx in c.a.bench():
                 c.a.members[idx].heal(heal_amt)
         c.l['shuanghua_next_prio'] = True
-        if c.m.get('wangyue', 0) > 0 and clear_board(c.g, '非双指定或双锁'):
-            self._spend_wangyue(c.g, c.i, c.m, 1)
-            prev_slot = c.l.get('previous_cast')
-            if prev_slot is not None:
-                c.restore(2, slots=[prev_slot])
+        if c.m.get('wangyue', 0) > 0:
+            old_board = c.g.board
+            cleared_any = False
+            cf = c.g.common_field()
+            if cf and cf != '冰雹':
+                for idx in (0, 1):
+                    next_b = c.g.board.clear('非双指定或双锁', idx)
+                    if next_b != c.g.board:
+                        c.g.board = next_b
+                        c.g.expired = c.g.expired.clear('非双指定或双锁', idx)
+                        cleared_any = True
+            if cleared_any:
+                from rules28 import project
+                from extensions214 import notify_board_change
+                c.g.fields = project(c.g.board)
+                notify_board_change(c.g, old_board, 'clear')
+                self._spend_wangyue(c.g, c.i, c.m, 1)
+                prev_slot = c.l.get('previous_cast')
+                if prev_slot is not None:
+                    c.restore(2, slots=[prev_slot])
         if c.first:
             c.l['shuanghua_fixed_down'] = c.turn
             c.l['shuanghua_wy'] = c.m.get('wangyue', 0)
         elif c.p.awake:
             c.l['isis_heal_down'] = min(50, c.l.get('isis_heal_down', 0) + 10)
+            bonus_p = 40 * min(3, c.l.get('isis_no_moon_cnt', 0))
+            if bonus_p > 0:
+                c.heal(bonus_p * 25 // 100)
+            for idx in c.a.bench():
+                c.a.members[idx].heal(50)
 
     def skill_3381(self, c):
         c.extend_sustain('immune', 1)

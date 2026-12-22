@@ -82,6 +82,7 @@ class Phases:
         self.induced=[False,False]
         self.before=[0,0]
         self.selected=[None,None]
+        self.dragon_hit_turn=[-1,-1]
         self.recoveries=[]
 
     def order_board(self):
@@ -89,10 +90,13 @@ class Phases:
 
     def expire_before_effects(self,first,redirect,emit):
         old_board=self.board
-        if any(x.left for x in self.expired.sides):
+        had_expired=any(x.left for x in self.expired.sides)
+        if had_expired:
             self.board=natural_clear(self.board,self.expired,first,redirect)
             emit('场地自然解除',first,partial=redirect)
         self.fields=project(self.board)
+        if had_expired:
+            self.sync_enhanced_fields()
         if old_board!=self.board:
             from extensions214 import notify_board_change
             notify_board_change(self,old_board,'expire')
@@ -106,17 +110,18 @@ class Phases:
     def enhanced_field(self,value):
         self.enhanced_fields=[value,value] if value else ['','']
 
-    def sync_enhanced_fields(self):
+    def sync_enhanced_fields(self,*,keep_expired=False):
         ef=getattr(self,'enhanced_fields',None)
         if not ef:return
+        board=self.order_board() if keep_expired else self.board
         for side in (0,1):
-            if ef[side] and self.board.sides[side].name!=ef[side]:
+            if ef[side] and board.sides[side].name!=ef[side]:
                 ef[side]=''
 
     def end_fields(self):
         self.board,self.expired=finish_board(self)
         self.fields=project(self.board)
-        self.sync_enhanced_fields()
+        self.sync_enhanced_fields(keep_expired=True)
         for team in self.battle.teams:
             team.tick_locks()
             from rules215 import tick
@@ -219,14 +224,14 @@ class Phases:
         other=self.info(1-i)[1]['local']
         if other.get('rain',0)>=self.turn and other.get('energy')==3 and not other.get('rain_replaced'):pressure.append((3,True))
         dz=m['local'].get('foe_dianzi')
-        if dz and (dz.get('perm') or dz.get('until',-1)>=self.turn):pressure.append((3,True))
+        if dz and dz.get('pressure_active',True) and (dz.get('perm') or dz.get('until',-1)>=self.turn):pressure.append((3,True))
         for _ps in (0,1):
             _pp,_pm=self.info(_ps)
             _ppl=pets.get_plugin(_pp.name) if 'pets' in globals() else None
             if _ppl is None:
                 import pets as _pets_ep
                 _ppl=_pets_ep.get_plugin(_pp.name)
-            if _ppl is not None and _ppl.extra_pp_cost(self,i,_ps,_pp,_pm,p.skills[k]):
+            if _ppl is not None and [i,slot] not in _pm['local'].get('extra_pp_suppressed',()) and _ppl.extra_pp_cost(self,i,_ps,_pp,_pm,p.skills[k]):
                 pressure.append((3,True))
         cp=other.get('caixie_pressure')
         if cp and cp.get('active') and cp.get('target')==[i,slot]:pressure.append((3,True))
@@ -234,14 +239,19 @@ class Phases:
             pressure.append((rank,p.skills[k].element!=exclude))
         for side in (0,1):
             pressure.extend(pressures(self.info(side)[1]['local'],[i,slot],p.skills[k].element))
-            if self.info(side)[1]['local'].get('yongwei_nonfire_until',-1)>=self.turn and p.skills[k].element!='火':
-                pressure.append((1,True))
+            if self.info(side)[1]['local'].get('yongwei_nonfire_until',-1)>=self.turn:
+                pressure.append((2,p.skills[k].element!='火'))
         _ef=getattr(self,'enhanced_fields',['',''])[i]
         _side_field=self.order_board().sides[i].name
-        if _ef=='暴晒' and _side_field=='暴晒':
-            pressure.append((1,p.skills[k].element not in ('火','神火')))
-        elif _ef=='风林火山' and _side_field=='风林火山':
-            pressure.append((1,p.skills[k].element!='神火'))
+        _nog_on_field=any(
+            self.info(s)[0].name=='诺格佩勒' and self.info(s)[0].awake and self.battle.teams[s].front.hp>0
+            for s in (0,1)
+        )
+        if _nog_on_field:
+            if _ef=='暴晒' and _side_field=='暴晒':
+                pressure.append((1,p.skills[k].element not in ('火','神火')))
+            elif _ef=='风林火山' and _side_field=='风林火山':
+                pressure.append((1,p.skills[k].element!='神火'))
         detail=charge(self.pp_book,i,slot,n,k,p.skills[k].pp,pressure,induced=self.induced[i])
         m['local']['last_pay_before']=detail['before']
         m['local']['last_pay_spent']=detail['spent']
@@ -264,31 +274,19 @@ class Phases:
         """离线复核可记录来自某个队格的修正。普通对战沿用插件返回值。"""
         return value
 
-    def heal(self,i,amount,source='技能'):
+    def _heal_context(self,i,*,record_team=True):
+        import pets
         p,m=self.info(i)
         l=m['local']
-        t=self.battle.teams[i].front
         h=self.battle.healing[i]
         if l.get('blocked',-1)>=self.turn or l.get('both_no_heal') or self.info(1-i)[1].get('local',{}).get('both_no_heal'):h=replace(h,blocked=True)
         if l.get('reverse',-1)>=self.turn:
             h=replace(h,reversed=True)
-            if l.get('reverse_neg_bonus',-1)>=self.turn:
-                amount+=min(250,50*sum(-v for v in t.stages.values() if v<0))
         if l.get('reduction',[0,-1])[1]>=self.turn:
-            h=replace(h,reduction=min(100,h.reduction+l['reduction'][0]))
+            h=replace(h,reduction=l['reduction'][0])
         field=self.board.local(i)
-        key=t.defence.get('overflow_mark')
-        overflow=[]
-        ceil_ov=[]
-        import pets
-        if not h.blocked and not h.reversed:
-            _pl_self=pets.get_plugin(p.name)
-            if _pl_self is not None and _pl_self.on_heal_intercept(self,i,p,m,amount,source):
-                self.last_heal_overflow=0
-                self.last_heal_ceiling_overflow=0
-                self.last_heal_effective=0
-                return 0
         extra_up=extra_down=extra_flat=flat_floor=0
+        miasma_up=0
         extra_ceiling=100
         immune_down=False
         for owner_side in (i,1-i):
@@ -296,8 +294,11 @@ class Phases:
             pl=pets.get_plugin(op.name)
             if pl is not None:
                 u,d,imm=pl.on_heal_rate(self,owner_side,i,op,om)
+                if owner_side==i and pl.miasma_self_boost:
+                    miasma_up=u
                 extra_up+=u
-                extra_down+=d
+                if d>extra_down:
+                    extra_down=d
                 immune_down=immune_down or imm
                 fl,cl=pl.on_heal_mods(self,owner_side,i,op,om)
                 extra_flat+=fl
@@ -310,16 +311,54 @@ class Phases:
                     pl=pets.get_plugin(op.name)
                     if pl is not None:
                         u,d,imm=pl.on_team_heal_rate(self,owner_side,slot,i,op,om)
-                        if u or d or imm:
+                        if record_team and (u or d or imm):
                             u,d,imm=self.team_modifier('治疗',owner_side,slot,i,(u,d,imm))
                         extra_up+=u
-                        extra_down+=d
+                        if d>extra_down:
+                            extra_down=d
                         immune_down=immune_down or imm
         lp=getattr(self,'link_pair',None)
         if lp and [i,self.battle.teams[i].active] in lp:
             other=lp[1] if lp[0]==[i,self.battle.teams[i].active] else lp[0]
             if self.battle.teams[other[0]].members[other[1]].hp>0:
-                extra_down+=20
+                h=replace(h,chain=100-(100-h.chain)*80//100)
+        return h,extra_up,extra_down,immune_down,extra_flat,flat_floor,extra_ceiling,miasma_up,field
+
+    def effective_heal_percent(self,i,*,include_field=True):
+        from field_core import healing_rate
+        t=self.battle.teams[i].front
+        h,extra_up,extra_down,immune_down,_,_,_,_,field=self._heal_context(i,record_team=False)
+        if include_field:
+            env=healing_rate(t.types,field=='瘴气',field=='乐园')
+            if env is not None:
+                return env
+        up=sum(t.rates('增疗'))+extra_up
+        down=h.effective_down(t,extra_down=extra_down,immune_down=immune_down)
+        return (100+up)*max(0,100-down)*(100-h.chain)//10000
+
+    def heal(self,i,amount,source='技能'):
+        import pets
+        p,m=self.info(i)
+        l=m['local']
+        t=self.battle.teams[i].front
+        h,extra_up,extra_down,immune_down,extra_flat,flat_floor,extra_ceiling,miasma_up,field=self._heal_context(i,record_team=True)
+        if h.reversed and l.get('reverse_neg_bonus',-1)>=self.turn:
+            amount+=min(250,50*sum(-v for v in t.stages.values() if v<0))
+        key=t.defence.get('overflow_mark')
+        overflow=[]
+        ceil_ov=[]
+        if not h.blocked and not h.reversed:
+            _pl_self=pets.get_plugin(p.name)
+            if _pl_self is not None and _pl_self.on_heal_intercept(self,i,p,m,amount,source):
+                self.last_heal_overflow=0
+                self.last_heal_ceiling_overflow=0
+                self.last_heal_effective=0
+                return 0
+        if miasma_up and field=='瘴气' and '毒' not in t.types and not h.reversed:
+            from hp_core import EXEMPT
+            if source not in EXEMPT and source!='真实回血':
+                # 瘴气会覆盖常规百分比。仅保留自身标记带来的增疗，再由场地减半。
+                amount=amount*(100+miasma_up)//100
         gain=h.apply(t,amount,source=source,miasma=field=='瘴气',paradise=field=='乐园',overflow=overflow,
                      ceiling_overflow=ceil_ov,
                      extra_up=extra_up,extra_down=extra_down,immune_down=immune_down,

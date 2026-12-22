@@ -15,7 +15,7 @@ class WuyingLingxianPlugin(PetPlugin):
     skill_tips = {
         '腾雾游空': '强重置自身速度强化并减本回合后手任意伤；速度置 -2，净化回 50% 血，免疫异常负面 6 回合；每回合叠盾（上限 300），无正面速度时威力技先手 +1，主动威力技先手 +2 速度。',
         '霞明川静': '受击必中。敌低血斩杀 9999；否则冰冻、致盲敌本回合技 2 次、2 回合跟随回血（上限 100）、全队回 25% 血并叠 100 盾、净化全队（触发回他技 1 PP 否则双方强降 1 闪避）。',
-        '纤云飞星': '有正面强化必中。按双方速度等级差增威、删敌 PP、回己前格 PP；有正面魔攻+速度时追固伤；最后低于 2 级魔攻置 2 级。',
+        '纤云飞星': '有正面速度强化必中。按双方速度等级差增威、删敌 PP、从左往右回己其他技等量 PP；有正面魔攻+速度时追固伤；最后低于 2 级魔攻置 2 级。',
         '浪涌虹流': '删敌全技 1 PP（无盾 +1），强重置敌负面与双防（无盾扩至全正面）并强降 1 魔防；连用 +40 威；无盾召阴雨 4 回合，有盾清非阴雨场地打双方 35% 固伤且仍有盾则追加 1 回合。必中。',
         '飒沓流星': '连续 2 回合；每回合倒置自身负面并转给对手；首回合召梦境 2 回合、受后手威力反等额固伤（上限 200）、血低于敌先耗盾回血再换血。必中。',
         '水月倒影': '净化获 100% 最大精力盾并重置敌正面；免疫异常负面 4 回合，期间全队免驱（提前换下延续），4 回合后清盾。必中。',
@@ -59,17 +59,6 @@ class WuyingLingxianPlugin(PetPlugin):
         if key == 'tengwu':
             self._tengwu_shield(game, side, mem)
 
-    def on_cast_before_script(self, cast, hit):
-        if not hit:
-            return
-        if (
-            not cast.follow
-            and cast.l.get('tengwu', -1) >= cast.turn
-            and cast.s.power > 0
-            and cast.first
-        ):
-            cast.u.change('速度', 2)
-
     def on_heal_after(self, game, owner_side, target_side, pet, mem, gain, source):
         if target_side != owner_side and game.battle.teams[owner_side].front.hp > 0 and mem.get('local', {}).get('xiaming_heal', -1) >= game.turn:
             amt = min(100, gain)
@@ -80,7 +69,7 @@ class WuyingLingxianPlugin(PetPlugin):
     def on_check_certain(self, cast, certain):
         if cast.key == 3631 and cast.g.hurt[cast.i] > 0:
             return True
-        if cast.key == 3632 and positive(cast.u):
+        if cast.key == 3632 and cast.u.stages.get('速度', 0) > 0:
             return True
         return certain
 
@@ -130,7 +119,7 @@ class WuyingLingxianPlugin(PetPlugin):
             foe_sel = c.g.selected[c.j]
             if foe_sel is not None:
                 blind = c.g.info(c.j)[1].setdefault('blind', {})
-                blind[str(foe_sel)] = blind.get(str(foe_sel), 0) + 2
+                blind[str(foe_sel)] = 2
         c.sustain('xiaming_heal', 2)
         heal_amt = c.u.maximum * 25 // 100
         c.heal(heal_amt)
@@ -159,9 +148,12 @@ class WuyingLingxianPlugin(PetPlugin):
         diff = abs(c.u.stages.get('速度', 0) - foe_front.stages.get('速度', 0))
         c.power += min(120, 20 * diff)
         if c.i != c.j and c.last is not None and diff > 0:
+            before_pp = c.enemy[c.last]
             c.delete(min(3, diff), [c.last])
-        for idx in range(min(4, diff, len(c.own))):
-            c.restore(1, slots=[idx])
+            deleted = max(0, before_pp - c.enemy[c.last])
+            other_slots = [idx for idx in range(len(c.own)) if idx != c.k]
+            for idx in other_slots[:deleted]:
+                c.restore(1, slots=[idx])
         if c.u.stages.get('魔攻', 0) > 0:
             bench_pos = sum(len(positive(c.a.members[idx])) for idx in c.a.bench())
             c.power += min(60, 10 * bench_pos)
@@ -181,19 +173,18 @@ class WuyingLingxianPlugin(PetPlugin):
         if c.l.get('previous_cast') == c.k:
             c.power += 40
         if c.i != c.j:
-            rst = 0
+            rst_mdef = 0
             for k, v in list(c.v.stages.items()):
                 if v < 0:
                     row = c.v.change(k, mode='reset', force=True)
-                    rst += abs(row['old'] - row['new'])
-            if has_shield:
-                for k in ('防御', '魔防'):
-                    if c.v.stages.get(k, 0) > 0:
-                        row = c.v.change(k, mode='reset', force=True)
-                        rst += abs(row['old'] - row['new'])
-            else:
-                rst += reset(c.v, True)
-            if rst > 0:
+                    rst_mdef += abs(row['old'] - row['new'])
+            for k in ('防御', '魔防'):
+                if c.v.stages.get(k, 0) > 0:
+                    row = c.v.change(k, mode='reset', force=True)
+                    rst_mdef += abs(row['old'] - row['new'])
+            if not has_shield:
+                reset(c.v, True)
+            if rst_mdef > 0:
                 c.v.change('魔防', -1, force=True)
         if not has_shield:
             c.field('阴雨', 4, True)
@@ -228,6 +219,14 @@ class WuyingLingxianPlugin(PetPlugin):
                 if cast.u.shield > 0:
                     cast.l['langyong_extra_pow'] = amt
                     restart_follow(cast.l, cast.k, 1)
+        if (
+            not cast.follow
+            and cast.u.hp > 0
+            and cast.l.get('tengwu', -1) >= cast.turn
+            and cast.s.power > 0
+            and cast.first
+        ):
+            cast.u.change('速度', 2)
 
     def skill_3409(self, c):
         foe_side = 1 - c.i
@@ -245,18 +244,19 @@ class WuyingLingxianPlugin(PetPlugin):
             c.field('梦境', 2, False)
             c.l['sata_reflect_turn'] = c.turn
             if c.u.hp < foe_front.hp:
-                if c.u.shield > 0:
-                    cost = min(100, c.u.shield * 20 // 100)
+                if c.u.hp * 5 <= c.u.maximum and c.u.shield > 0:
+                    cost = min(100, c.u.shield)
                     if cost > 0:
                         c.u.shield -= cost
                         c.heal(cost * 15 // 10)
-                own_hp, foe_hp = c.u.hp, foe_front.hp
-                c.u.hp = min(c.u.maximum, foe_hp)
-                foe_front.hp = min(foe_front.maximum, own_hp)
+                if c.u.hp < foe_front.hp:
+                    own_hp, foe_hp = c.u.hp, foe_front.hp
+                    c.u.hp = min(c.u.maximum, foe_hp)
+                    foe_front.hp = min(foe_front.maximum, own_hp)
 
     def skill_1743(self, c):
         cleanse(c.u)
-        c.u.shield += c.u.maximum
+        c.u.shield = c.u.maximum
         reset(c.b.teams[1 - c.i].front, False)
         c.extend_sustain('immune', 4)
         c.sustain('negative', 4)

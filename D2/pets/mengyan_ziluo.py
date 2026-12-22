@@ -1,6 +1,7 @@
 """梦魇紫罗（2792）宠物插件。"""
 from phases import remaining_sustain
 from segments import segment
+from timing import activate_third_plugin
 from pets.base import PetPlugin, cleanse
 
 
@@ -69,6 +70,8 @@ class MengyanZiluoPlugin(PetPlugin):
             c.l['hanyin_pp_turn'] = c.turn
         if c.g.common_field() == '迷雾':
             c.sustain('hanyin_extra_pp', 3)
+            opp = 1 - c.i
+            activate_third_plugin([c.g.info(x)[1]['local'] for x in (0, 1)], c.l, [opp, c.b.teams[opp].active])
         else:
             c.r['lost_mark'] = True
             if c.first:

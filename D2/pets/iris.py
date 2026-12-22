@@ -12,7 +12,7 @@ class _RefractionPlugin(PetPlugin):
         '幻彩陆离': '净化回血 50%，6 回合免控并召曙光；期间减伤（70+10*技能属性数）、受非神克制无视敌双攻、非光技增伤 20%。必中。',
         '独步云霓': '删敌全技 1 PP 并回自身其他技 1 PP；敌用变化技追加 2 段固伤；后手召疾风并按受击类型回血/追固伤/再删 PP。必中。',
         '光风绣虹': '无正面魔攻先手 +1；恐惧并删敌本回合技能 3 PP；克制回血否则降魔防；按技能属性数赋下次光追固伤或非光 +1 魔攻。必中。',
-        '一啸长空': '敌用变化技删全技 PP 并回独步云霓 PP；敌同属性或未主动动回 100 血连发 2 回合（光增威/非光补魔攻）。折射 3 次必中。',
+        '一啸长空': '敌用变化技删全技 2 PP 并回独步云霓 1 PP；敌同属性或未主动行动回 100 血连发 2 回合（光增威/非光补魔攻）。折射 3 次必中。',
     }
 
     def on_ally_enter(self, game, side, ally_slot, active_slot, old, turn):
@@ -152,7 +152,7 @@ class _RefractionPlugin(PetPlugin):
             opp_pet, opp_mem = c.g.info(opp)
             cur_sel = c.g.selected[opp]
             if cur_sel is not None and opp_pet.skills[cur_sel].category == '变化':
-                c.delete(1)
+                c.delete(2)
                 slots = [idx for idx, s in enumerate(c.p.skills) if s.sid == 3939]
                 if slots:
                     c.restore(1, slots=slots)

@@ -1,7 +1,7 @@
 """汐纱水王插件（血脉：清露晨流）。"""
 from math import ceil
 import rules215 as fx
-from pets.base import PetPlugin, cleanse, positive, reset
+from pets.base import PetPlugin, cleanse, positive, reset, is_negative_immune
 
 
 class WaterKingPlugin(PetPlugin):
@@ -21,7 +21,7 @@ class WaterKingPlugin(PetPlugin):
         '碧天清晓': '储能免删；按储能与我方异常负面项数回血并净化全队，召阴雨 6 回合免控 4 回合且 4 回合受任意伤-80；满储能按项数为受净化者回 PP 并清空储能。',
         '灵渊移星': '冰冻对手（免疫则为下只登场宠提供可叠至 30% 最大精力的护盾）；无正面强化回 1 储能；非冰雹+1 魔攻。miss 仍生效。',
         '湍玉漱石': '降 1 魔防（失败加删 1 PP，对手有正强多删变化 1 PP，免负威力后追固伤），按储能删敌全技 PP 并增威，全队回血。必中。',
-        '烟波长静': '80% 已损固伤；非强制重置双方正强（成功删最近技 PP 并回储能，失败强降 1 级并回最高血队友 50% 血与全技 1 PP）；缺冰/睡抗性追减疗/下只额外耗 PP。受伤必中。',
+        '烟波长静': '80% 已损固伤；非强制重置双方正强（成功删最近技 PP 并回储能，失败强降 1 级并回最高血队友 50% 血与全技 1 PP）；缺冰/睡抗性各回非储能技能 1 PP，并分别追减疗/下只额外耗 PP。受伤必中。',
     }
     NO_ALLY_RESTORE_IDS = (1605, 1827, 1871)
 
@@ -143,7 +143,7 @@ class WaterKingPlugin(PetPlugin):
                 status_slots = [idx for idx, sk in enumerate(c.q.skills) if sk.category == '变化']
                 if status_slots:
                     c.delete(1, status_slots)
-            if c.v.immune_down or bool(fx.active(c.v, '免疫负面')) or c.v.has_buff('免疫负面', '双免') or c.r.get('negative', -1) >= c.turn:
+            if is_negative_immune(c.v, c.r, c.turn):
                 c.l['_tuanyu_after_fixed'] = True
         c.power += 15 * layers
         heal_amt = fx.stat(c.u, c.p, '魔攻') * 20 // 100
@@ -189,11 +189,13 @@ class WaterKingPlugin(PetPlugin):
             if own_c > 0:
                 self._gain_energy(c.g, c.i, c.p, ceil(own_c * 0.5))
         opp = 1 - c.i
+        # 每缺一种抗性独立回一次，烟波本格参与，储能另走专门结算。
         if not c.g.immune(opp, '冰冻'):
-            c.restore(1, exclude=c.k)
+            c.restore(1, exclude_ids=(2245,))
             until = c.turn + (3 if c.first else 4)
             c.b.teams[opp].front.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 50, until - c.turn + 1)
         if not c.g.immune(opp, '睡眠'):
+            c.restore(1, exclude_ids=(2245,))
             c.b.teams[opp].shared['next_entry_extra_pp'] = True
 
     def on_cast_after(self, cast):

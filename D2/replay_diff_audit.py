@@ -20,7 +20,7 @@ from replay_state import alias
 _WEATHER_ID_TO_FIELD = {
     1: '暴晒', 2: '阴雨', 3: '冰雹', 4: '雷暴', 5: '暗黑城', 6: '疾风',
     7: '梦境', 8: '瘴气', 9: '沃土', 10: '龙阵', 11: '化境', 13: '血月', 14: '迷宫',
-    15: '铁壁', 16: '芬芳', 17: '迷雾', 18: '陨石', 20: '星云', 21: '锁定',
+    15: '铁壁', 16: '芬芳', 17: '迷雾', 18: '陨石', 19: '海市蜃楼', 20: '星云', 21: '锁定',
     22: '曙光', 23: '风林火山', 24: '乐园',
     100: '',
 }
@@ -152,46 +152,88 @@ def _infer_match_talents(ctxs, obs, talent_stats=None):
     return inferred
 
 
-def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=None, panel_stats=None, opening=None, rival_panels=None, battle_bonuses=False):
+def _panel_ev(panel):
+    """协议快照为攻、防、魔攻、魔抗、速、精力。裸模拟面板沿用精力在首。"""
+    ev = tuple(int(x) for x in panel['efforts'])
+    # 己方 contexts 用 matched 标记，反向配对直接保留 ownTeamSnapshot。
+    if panel.get('source') == 'ownTeamSnapshot' or panel.get('matched'):
+        return ev[-1:] + ev[:-1]
+    return ev
+
+
+def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=None, panel_stats=None, opening=None, rival_panels=None, battle_bonuses=False, slot_to_idx_out=None):
     """预扫描整局录像，还原双方出场宠物阵容与实测使用技能。"""
     side_pets = {0: [], 1: []}
+    side_entries = {0: [], 1: []}  # [(obs_slot_or_None, pid), ...]
+    seen_slots = {0: set(), 1: set()}
     used_sids = {0: defaultdict(list), 1: defaultdict(list)}
+    used_sids_by_slot = {0: defaultdict(list), 1: defaultdict(list)}
     observed_slot_order = {0: {}, 1: {}}
+    observed_slot_order_by_slot = {0: {}, 1: {}}
     panel_hp = {}
+    panel_hp_by_slot = {}
     panel_full = {}
     bonuses = {}
+    bonuses_by_slot = {}
+    unawakened = {}
+    unawakened_by_slot = {}
     inferred_talents = _infer_match_talents(ctxs, obs, talent_stats=talent_stats)
+    inferred_talents_by_slot = {}
 
-    # 按开局真实站位保留未登场的相邻队友。缺少开局数据时仍走前排扫描。
+    # 按开局真实站位保留未登场的相邻队友（支持同队重复 pid 按槽位区分）。
     for si, side in enumerate(('self', 'rival')):
         team = (opening or {}).get('teams', {}).get(side, {})
         members = team.get('pets', [])
         for pet in sorted(members, key=lambda x: x.get('slot') or 0):
             pid = pet.get('id')
-            if not pid or pid in side_pets[si]:
+            obs_slot = pet.get('slot') or None
+            if not pid:
                 continue
-            side_pets[si].append(pid)
+            if obs_slot is not None:
+                if obs_slot in seen_slots[si]:
+                    continue
+                seen_slots[si].add(obs_slot)
+            elif pid in side_pets[si]:
+                continue
+            if pid not in side_pets[si]:
+                side_pets[si].append(pid)
+            side_entries[si].append((obs_slot, pid))
             if battle_bonuses:
                 # 与 replay_lineup.build 同口径，录制的是背包面板。精力上限已含加成，守护兽不加速。
                 from replay_lineup import gear
                 equipment = gear(pet) if pet.get('equipment') else Counter()
                 guardian = team.get('guardian') or {}
-                bonuses[si, pid] = {
+                bmap = {
                     attr: equipment[code] + (guardian.get(gkey) or 0)
                     for code, attr, gkey in ((1, 'attack', 'attack'), (2, 'defense', 'defense'),
                                              (3, 'magic', 'magic'), (4, 'resist', 'magicDefense'))
                 }
+                bonuses[si, pid] = bmap
+                if obs_slot is not None:
+                    bonuses_by_slot[si, obs_slot] = bmap
             # 以录像明示的分支为准；缺失或未识别的编号才沿用动作推断。
-            tid = (pet.get('blood') or {}).get('id')
-            if tid in {3266: (57, 98), 3362: (118, 119)}.get(pid, ()):
+            blood = pet.get('blood') or {}
+            tid = blood.get('id')
+            if tid in {3266: (57, 98), 3362: (118, 119), 3262: (99, 100), 3172: (78, 79), 3092: (46, 48), 3152: (52, 81), 3138: (6, 61, 62), 3226: (55, 66, 88), 3294: (6, 71)}.get(pid, ()):
                 inferred_talents[si, pid] = tid
+                if obs_slot is not None:
+                    inferred_talents_by_slot[si, obs_slot] = tid
                 if talent_stats is not None:
                     talent_stats[f'开局:{pid}->{tid}'] += 1
+            if tid and int(tid) > 0 and blood.get('level') == 0:
+                unawakened[si, pid] = True
+                if obs_slot is not None:
+                    unawakened_by_slot[si, obs_slot] = True
             if pet.get('maxHp'):
-                panel_hp[pid] = max(panel_hp.get(pid, 0), int(pet['maxHp']))
+                hpv = int(pet['maxHp'])
+                panel_hp[pid] = max(panel_hp.get(pid, 0), hpv)
+                if obs_slot is not None:
+                    panel_hp_by_slot[si, obs_slot] = max(panel_hp_by_slot.get((si, obs_slot), 0), hpv)
             ids = [sk['id'] for sk in pet.get('skills') or [] if sk.get('id')]
             if len(ids) == 4:
                 observed_slot_order[si][pid] = ids
+                if obs_slot is not None:
+                    observed_slot_order_by_slot[si][obs_slot] = ids
 
     for n, view, panel, _ in ctxs:
         if not view:
@@ -201,21 +243,35 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
                 if pinfo.get('bagMaxHp'):
                     panel_hp[pid] = max(panel_hp.get(pid, 0), int(pinfo['bagMaxHp']))
                 if pinfo.get('panelSpeed'):
+                    panel_full[slot, pid] = dict(pinfo)
                     panel_full[pid] = dict(pinfo)
         for si, skey in ((0, 'clientOwn'), (1, 'clientRival')):
             vs = view.get(skey)
             if not vs:
                 continue
             pid = vs['id']
+            obs_slot = vs.get('index') or None
+            if obs_slot is not None:
+                if obs_slot not in seen_slots[si] and pid not in side_pets[si]:
+                    seen_slots[si].add(obs_slot)
+                    side_entries[si].append((obs_slot, pid))
+            elif pid not in side_pets[si]:
+                side_entries[si].append((None, pid))
             if pid not in side_pets[si]:
                 side_pets[si].append(pid)
             if vs.get('maxHp'):
-                panel_hp[pid] = max(panel_hp.get(pid, 0), int(vs['maxHp']))
+                hpv = int(vs['maxHp'])
+                panel_hp[pid] = max(panel_hp.get(pid, 0), hpv)
+                if obs_slot is not None:
+                    panel_hp_by_slot[si, obs_slot] = max(panel_hp_by_slot.get((si, obs_slot), 0), hpv)
             v_skills = vs.get('skills') or []
-            if len(v_skills) >= 4 and pid not in observed_slot_order[si]:
+            if len(v_skills) >= 4:
                 ordered_ids = [int(sk['id']) for sk in v_skills if sk.get('id')]
                 if len(ordered_ids) >= 4:
-                    observed_slot_order[si][pid] = ordered_ids[:4]
+                    if pid not in observed_slot_order[si]:
+                        observed_slot_order[si][pid] = ordered_ids[:4]
+                    if obs_slot is not None and obs_slot not in observed_slot_order_by_slot[si]:
+                        observed_slot_order_by_slot[si][obs_slot] = ordered_ids[:4]
         ev = obs.get(n)
         if not ev:
             continue
@@ -226,15 +282,18 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
                 if not vs:
                     continue
                 pid = vs['id']
+                obs_slot = b['actor'].get('slot') or vs.get('index') or None
                 sid = alias(b.get('skillId'))
                 if sid and sid not in used_sids[si][pid]:
                     used_sids[si][pid].append(sid)
+                if sid and obs_slot is not None and sid not in used_sids_by_slot[si][obs_slot]:
+                    used_sids_by_slot[si][obs_slot].append(sid)
 
     teams = {}
     pid_to_slot = {0: {}, 1: {}}
     for si in (0, 1):
         row = []
-        for pid in side_pets[si][:6]:
+        for obs_slot, pid in side_entries[si][:6]:
             pinfo = pets_cat.get(pid)
             if not pinfo:
                 if skip_reasons is not None:
@@ -247,7 +306,10 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
                 continue
             pl = pet_reg.get_plugin(pname)
             allowed = pl.allowed_skills()
-            obs_order = observed_slot_order[si].get(pid)
+            obs_order = (
+                observed_slot_order_by_slot[si].get(obs_slot)
+                if obs_slot is not None else None
+            ) or observed_slot_order[si].get(pid)
             if obs_order:
                 mapped_obs = [alias(rs) for rs in obs_order]
                 if all(ms in allowed for ms in mapped_obs) and len(set(mapped_obs)) == len(mapped_obs):
@@ -256,14 +318,24 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
                     skills = list(pl.default_skills)
             else:
                 skills = list(pl.default_skills)
-            for raw_sid in used_sids[si][pid]:
+            s_used = (
+                used_sids_by_slot[si].get(obs_slot)
+                if obs_slot is not None and used_sids_by_slot[si].get(obs_slot)
+                else used_sids[si][pid]
+            )
+            for raw_sid in s_used:
                 mapped = alias(raw_sid)
                 if mapped in allowed and mapped not in skills:
                     for idx in range(len(skills) - 1, -1, -1):
-                        if alias(skills[idx]) not in used_sids[si][pid]:
+                        if alias(skills[idx]) not in s_used:
                             skills[idx] = mapped
                             break
-            tid = inferred_talents.get((si, pid))
+            tid = (
+                inferred_talents_by_slot.get((si, obs_slot))
+                if obs_slot is not None else None
+            )
+            if tid is None:
+                tid = inferred_talents.get((si, pid))
             if tid is None and pid == 3362 and talent_stats is not None:
                 talent_stats['默认:3362->118'] += 1
             try:
@@ -273,9 +345,15 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
                     skip_reasons[f'加载失败:{pname}({type(exc).__name__}:{exc})'] += 1
                 continue
             rep = {}
-            if pid in panel_hp and panel_hp[pid] > 0:
-                rep['hp'] = panel_hp[pid]
-            pf = (panel_full if si == 0 else (rival_panels or {})).get(pid)
+            hpv = panel_hp_by_slot.get((si, obs_slot)) if obs_slot is not None else None
+            if not hpv:
+                hpv = panel_hp.get(pid)
+            if hpv and hpv > 0:
+                rep['hp'] = hpv
+            if (unawakened_by_slot.get((si, obs_slot)) if obs_slot is not None else False) or (obs_slot is None and unawakened.get((si, pid))):
+                rep['awake'] = False
+            panels = panel_full if si == 0 else (rival_panels or {})
+            pf = panels.get((obs_slot, pid)) or panels.get(pid)
             if pf:
                 for src_k, dst_k in (
                     ('panelSpeed', 'speed'),
@@ -287,16 +365,22 @@ def _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=None, talent_stats=No
                     if pf.get(src_k) and int(pf[src_k]) > 0:
                         rep[dst_k] = int(pf[src_k])
                 if pf.get('efforts') and len(pf['efforts']) == 6:
-                    rep['ev'] = tuple(int(x) for x in pf['efforts'])
+                    rep['ev'] = _panel_ev(pf)
                 if panel_stats is not None:
                     panel_stats['panel_loaded' if si == 0 else 'paired_rival'] += 1
             elif panel_stats is not None:
                 panel_stats['default_fallback'] += 1
-            for attr, bonus in bonuses.get((si, pid), {}).items():
+            bmap = bonuses_by_slot.get((si, obs_slot)) if obs_slot is not None else None
+            if bmap is None:
+                bmap = bonuses.get((si, pid), {})
+            for attr, bonus in bmap.items():
                 rep[attr] = rep.get(attr, getattr(f, attr)) + bonus
             if rep:
                 f = ladder.replace(f, **rep)
-            pid_to_slot[si][pid] = len(row)
+            sim_idx = len(row)
+            pid_to_slot[si].setdefault(pid, sim_idx)
+            if slot_to_idx_out is not None and obs_slot is not None:
+                slot_to_idx_out[si][obs_slot] = sim_idx
             row.append(f)
         teams[si] = row
     return teams, pid_to_slot
@@ -329,6 +413,10 @@ def _apply_guards_to_active(g, side, view_side, guard_turns_default=6):
             p9.sustain(loc, key, max(1, turns), 0, g.turn)
             if gsid == 2646:
                 loc['anyue_mode'] = 'mag_to_phys' if pet.defense >= pet.resist else 'phys_to_mag'
+            elif gsid == 2622 and pet.name == '雪莉再生机' and loc.get('shelly_overdrive', -1) < g.turn:
+                slot_2622 = next((idx for idx, s in enumerate(pet.skills) if s.sid == 2622), None)
+                if slot_2622 is not None and gd.get('turns'):
+                    p9.sustain(loc, 'shelly_overdrive', max(1, int(gd['turns'])), slot_2622, g.turn)
 
 
 def _after_items(view, previous):
@@ -355,14 +443,23 @@ def _after_items(view, previous):
     return result
 
 
-def _sync_round_state(g, view, pid_to_slot, round_no=None, bench_state=None):
+def _resolve_sim_slot(si, vs, pid_to_slot, slot_to_idx=None):
+    """优先使用录像 1-based 槽位解析模拟器索引（兼容同队重复 pid），缺省回退 pid。"""
+    if slot_to_idx is not None:
+        obs_slot = vs.get('index')
+        if obs_slot is not None and obs_slot in slot_to_idx[si]:
+            return slot_to_idx[si][obs_slot]
+    return pid_to_slot[si].get(vs['id'])
+
+
+def _sync_round_state(g, view, pid_to_slot, round_no=None, bench_state=None, slot_to_idx=None):
     """将官方可观测前态同步到本地 LadderGame（静默同步场地，保留跨回合隐藏状态）。"""
     entered_sides = []
     for si, skey in ((0, 'clientOwn'), (1, 'clientRival')):
         vs = view.get(skey)
         if not vs:
             return False
-        slot = pid_to_slot[si].get(vs['id'])
+        slot = _resolve_sim_slot(si, vs, pid_to_slot, slot_to_idx)
         if slot is None:
             return False
         team = g.battle.teams[si]
@@ -414,21 +511,137 @@ def _sync_round_state(g, view, pid_to_slot, round_no=None, bench_state=None):
                     team.members[b_slot].stages['速度'] = -1
 
     _sync_board_silent(g, view.get('clientField') or {})
-    # 若本回合同步阶段有宠刚完成非首发入场（如艾莉丝贝斯），补触发该自然回合末的快照记录（rewind_snap）
+    # 先同步双方与场地，供回溯类血脉记录。只补隐藏态，不重复叠加前态已含的强化。
     for si, old_slot in entered_sides:
-        pet = g.info(si)[0]
-        import pets as _pets_pkg
-        pl = _pets_pkg.get_plugin(pet.name)
-        if pl is not None:
-            pl.on_round_end_team(g, si, old_slot)
+        plugin = pet_reg.get_plugin(g.info(si)[0].name)
+        if plugin is not None:
+            front = g.battle.teams[si].front
+            observed = front.stages.copy()
+            plugin.on_round_end_team(g, si, old_slot)
+            front.stages.clear()
+            front.stages.update(observed)
     # 若双方官方前排均存活，重置上一模拟回合可能误判的对战结束状态
     if g.outcome is not None and all(g.battle.teams[si].front.hp > 0 for si in (0, 1)):
         g.outcome = None
     return True
 
 
+def _sync_prior_rival_pp(g, previous, opening, indices):
+    """只读本视角上一轮明确给出的对侧 PP。按原始队伍槽和开局技能序核验。"""
+    lineup = opening.get('teams', {}).get('rival', {}).get('pets', [])
+    by_slot = {pet.get('slot'): pet for pet in lineup}
+    for block in previous.get('blocks', []):
+        for imp in block.get('impacts', []):
+            if imp.get('side') != 'rival' or not imp.get('pp'):
+                continue
+            slot = imp.get('slot')
+            index = indices[1].get(slot)
+            pet = by_slot.get(slot)
+            if index is None or not pet:
+                continue
+            skills = pet.get('skills') or []
+            values = imp['pp']
+            if len(values) != len(skills) or not all(type(v) is int and v >= 0 for v in values):
+                continue
+            order = [alias(s['id']) for s in skills if s.get('id')]
+            if len(order) != len(values) or order != [s.sid for s in g.spec[1][index].skills]:
+                continue
+            g.pp[1][index][:] = values
+
+
+def _expire_skipped_yanxia(g, view, obs, n):
+    """用同一前排连续道具、来源带出和当前防控快照共同确认燕侠已过期。"""
+    for side, key, owner in ((0, 'clientOwn', 'self'), (1, 'clientRival', 'rival')):
+        pet, mem = g.info(side)
+        if pet.name != '革凡普王':
+            continue
+        vs = view[key]
+        guards = vs.get('guards')
+        if not vs.get('index') or guards is None or any(x.get('skillId') == 2228 for x in guards):
+            continue
+        local = mem.get('local', {})
+        timer = local.get('durations', {}).get('yanxia')
+        if not timer or pet.skills[timer[0]].sid != 2228:
+            continue
+        # 道具回合没有调用 step。缺帧、异槽或中途重新出招均不据此消除。
+        observed = False
+        for previous in range(n - 1, n - timer[1] - 1, -1):
+            actions = [b for b in obs.get(previous, {}).get('blocks', [])
+                       if b.get('kind') == 'action' and (b.get('actor') or {}).get('side') == owner]
+            if (not actions or actions[0].get('skillType') != 3
+                    or any(b['actor'].get('slot') != vs['index'] or b.get('skillType') == 2
+                           or (b.get('skillType') == 1 and b.get('skillId') == 2228)
+                           for b in actions)):
+                break
+            observed |= any(b.get('skillType') == 5 and b.get('skillId') == 2228 for b in actions)
+        else:
+            if observed:
+                plugin = pet_reg.get_plugin(pet.name)
+                plugin._cancel_from_slot(local, 'yanxia', timer[0])
+                plugin._cancel_from_slot(local, 'immune', timer[0])
+
+
+def _sync_skipped_sources(g, blocks, indices):
+    """只补确有来源格的前态；跳过回合不推进模拟时钟，不把录像末值写回。"""
+    seen, advanced = set(), set()
+    for b in blocks:
+        # 缺指令/道具回合没有 g.step。下一次换入前必须保存离场者最后的实测精力，
+        # 否则阵亡的邻位仍会被当作潘多拉可以消耗的存活队友。PP 帧的零值无效。
+        for imp in b.get('impacts', []):
+            if not imp.get('hpObserved') or imp.get('side') not in ('self', 'rival'):
+                continue
+            side = int(imp['side'] == 'rival')
+            team = g.battle.teams[side]
+            if indices[side].get(imp.get('slot')) == team.active and imp.get('hpLeft') is not None:
+                team.front.hp = max(0, min(team.front.maximum, int(imp['hpLeft'])))
+        actor = b.get('actor') or {}
+        if b.get('kind') != 'action' or actor.get('side') not in ('self', 'rival'):
+            continue
+        i = int(actor['side'] == 'rival')
+        if indices[i].get(actor.get('slot')) != g.battle.teams[i].active:
+            continue
+        pet, mem = g.info(i)
+        local = mem['local']
+        sid, typ = b.get('skillId'), b.get('skillType')
+        k = next((k for k, skill in enumerate(pet.skills) if skill.sid == sid), None)
+        first = i not in seen
+        if typ in (1, 3):
+            seen.add(i)
+        if k is None:
+            continue
+        if typ == 1 and first and sid == 2570 and pet.name == '凌羽圣翼王' and not b.get('miss'):
+            # 行空驭气的防控与最近主动槽，天气由下一帧正常同步。
+            from pets.wing_king import WingKingPlugin
+            WingKingPlugin.start_xingkong(local, k, g.turn)
+            local['last'] = k
+        if typ == 5 and sid == 3915 and pet.name == '艾克斯菲特':
+            # 无动画来源帧仅推进已经存在的计时器，不触发任何有动画的回复/强化。
+            if i in advanced:
+                continue
+            advanced.add(i)
+            # g.turn 是上一个已结算的回合。仅折算到本地时钟，不提前推进整局。
+            from phases import tick_durations
+            timers = local.get('durations', {})
+            keys = ('siwei_jump', 'immune', 'siwei_cap_150')
+            shadow = {'durations': {key: list(timers[key]) for key in keys if key in timers}}
+            expired = tick_durations(shadow, k, g.turn + 1)
+            for key in keys:
+                if key in expired:
+                    del timers[key]
+                    local.pop(key, None)
+                elif key in shadow:
+                    left = shadow['durations'][key][1]
+                    timers[key] = [k, left, g.turn]
+                    local[key] = g.turn + left
+            if 'siwei_jump' in expired and local.get('siwei_final_done'):
+                pet_reg.get_plugin(pet.name).on_duration_expire(
+                    g, i, pet, mem, 'siwei_jump', k, None)
+
+
 def _record_bench_from_blocks(g, blocks, bench_state, skipped_turn=False, indices=None, pending=None):
     """从官方结算块记录 teamHp 与潘多拉触发的队友厄影(speed -1)状态；跳过回合严格遵守 B34，仅在观测到 3913 魔攻+1 时补记魔能。"""
+    if skipped_turn and indices is not None:
+        _sync_skipped_sources(g, blocks, indices)
     acted = set()
     for b in blocks:
         b_sid = b.get('skillId')
@@ -479,8 +692,8 @@ def _record_bench_from_blocks(g, blocks, bench_state, skipped_turn=False, indice
                 tloc = g.info(si_t)[1].setdefault('local', {})
                 tloc['suiyan_mark'] = True
                 plist = tloc.setdefault('pressure', [])
-                if (3, '石') not in plist:
-                    plist.append((3, '石'))
+                if (2, '石') not in plist:
+                    plist.append((2, '石'))
                 cloc = g.info(si_c)[1].setdefault('local', {})
                 cloc['suiyan_clear'] = g.turn + 3
                 cloc['suiyan_target'] = [si_t, tgt_slot]
@@ -526,7 +739,7 @@ def _record_bench_from_blocks(g, blocks, bench_state, skipped_turn=False, indice
                 }
 
 
-def _official_slots(opening, ctxs, pid_to_slot):
+def _official_slots(opening, ctxs, pid_to_slot, slot_to_idx=None):
     """录像为一基队伍槽，模拟器按实际出场顺序压缩，必须经身份转换。"""
     slots = {0: {}, 1: {}}
     for si, side in enumerate(('self', 'rival')):
@@ -539,10 +752,17 @@ def _official_slots(opening, ctxs, pid_to_slot):
             if slot and pid:
                 row = slots[si]
                 row[slot] = pid if row.get(slot, pid) == pid else None
-    return slots, {si: {n: pid_to_slot[si].get(p) for n, p in row.items()} for si, row in slots.items()}
+    indices = {
+        si: {
+            n: (slot_to_idx[si].get(n) if slot_to_idx is not None and n in slot_to_idx[si] else pid_to_slot[si].get(p))
+            for n, p in row.items()
+        }
+        for si, row in slots.items()
+    }
+    return slots, indices
 
 
-def _extract_cmds(g, ev, view, pid_to_slot, slots=None, next_view=None, issues=None, switches=None):
+def _extract_cmds(g, ev, view, pid_to_slot, slots=None, next_view=None, issues=None, switches=None, slot_to_idx=None):
     """只读首次行动。明示槽位优先，缺槽时才由次回合换入身份补全。"""
     issues = [] if issues is None else issues
     cmds = {}
@@ -573,7 +793,11 @@ def _extract_cmds(g, ev, view, pid_to_slot, slots=None, next_view=None, issues=N
             if slot not in row and (not slot or nxt.get('index') == slot):
                 pid = nxt.get('id')
                 source = '下一回合前排'
-            idx = pid_to_slot[si].get(pid)
+            idx = (
+                slot_to_idx[si].get(slot)
+                if slot_to_idx is not None and slot in slot_to_idx[si]
+                else pid_to_slot[si].get(pid)
+            )
             if idx is not None and idx in g.battle.teams[si].bench() and g.spec[si][idx].pid == pid:
                 cmds[si] = f's{idx}'
             else:
@@ -596,12 +820,12 @@ def _field_name(g):
 
 
 
-def _sync_own_pp(g, own_view, pid_to_slot):
+def _sync_own_pp(g, own_view, pid_to_slot, slot_to_idx=None):
     """回合开始同步己方前排 4 格技能的实际 PP（clientOwn.skills），返回 {sid: pp} 快照。"""
     skills_obs = own_view.get('skills') or []
     if not skills_obs:
         return {}
-    slot = pid_to_slot[0].get(own_view.get('id'))
+    slot = _resolve_sim_slot(0, own_view, pid_to_slot, slot_to_idx)
     if slot is None:
         return {}
     obs_map = {}
@@ -619,17 +843,19 @@ def _sync_own_pp(g, own_view, pid_to_slot):
     return synced
 
 
-def _check_own_pp_diff(g, j, n, own_v, nxt_view, pid_to_slot, pre_own_pp, pets_cat, skills_cat, switched, used_item):
+def _check_own_pp_diff(g, j, n, own_v, nxt_view, pid_to_slot, pre_own_pp, pets_cat, skills_cat, switched, used_item, slot_to_idx=None):
     """回合结束后逐技能比对己方前排引擎 PP 与官方下回合开场 clientOwn.skills PP。"""
     if not nxt_view or switched or used_item or not pre_own_pp:
         return []
     nown = nxt_view.get('clientOwn') or {}
     if nown.get('id') != own_v.get('id') or int(nown.get('hp', 0)) <= 0:
         return []
+    if own_v.get('index') is not None and nown.get('index') is not None and own_v.get('index') != nown.get('index'):
+        return []
     next_obs = nown.get('skills') or []
     if not next_obs:
         return []
-    slot = pid_to_slot[0].get(own_v.get('id'))
+    slot = _resolve_sim_slot(0, own_v, pid_to_slot, slot_to_idx)
     if slot is None:
         return []
     off_map = {}
@@ -659,11 +885,12 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
     m = q.p.inspect(d, raw_txt)
     obs = {e['round']: e for e in q.p.raw.settlements(m)}
     ctxs = list(q.contexts(d, m))
-    teams, pid_to_slot = _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=skip_reasons, talent_stats=talent_stats, panel_stats=panel_stats, opening=m.get("opening"), rival_panels=rival_panels, battle_bonuses=battle_bonuses)
+    slot_to_idx = {0: {}, 1: {}}
+    teams, pid_to_slot = _build_match_rosters(ctxs, obs, pets_cat, skip_reasons=skip_reasons, talent_stats=talent_stats, panel_stats=panel_stats, opening=m.get("opening"), rival_panels=rival_panels, battle_bonuses=battle_bonuses, slot_to_idx_out=slot_to_idx)
     def skip(n, reason, detail=''):
         if unexecuted is not None:
             unexecuted.append(dict(局=j, 回合=n, 原因=reason, 详情=detail))
-    slots, indices = _official_slots(m.get('opening') or {}, ctxs, pid_to_slot)
+    slots, indices = _official_slots(m.get('opening') or {}, ctxs, pid_to_slot, slot_to_idx=slot_to_idx)
     if not teams[0] or not teams[1]:
         for n in obs:
             skip(n, '队伍未加载')
@@ -681,12 +908,14 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
         if not view:
             skip(n, '无前态')
             continue
-        view = _after_items(view, obs.get(n - 1, {}))
-        if not _sync_round_state(g, view, pid_to_slot, round_no=n, bench_state=bench_state):
+        previous = obs.get(n - 1, {})
+        _sync_prior_rival_pp(g, previous, m.get('opening') or {}, indices)
+        view = _after_items(view, previous)
+        if not _sync_round_state(g, view, pid_to_slot, round_no=n, bench_state=bench_state, slot_to_idx=slot_to_idx):
             skip(n, '前排未加载')
             continue
         issues, moves = [], []
-        c0, c1 = _extract_cmds(g, ev, view, pid_to_slot, slots, ctx_by_round.get(n+1), issues, moves)
+        c0, c1 = _extract_cmds(g, ev, view, pid_to_slot, slots, ctx_by_round.get(n+1), issues, moves, slot_to_idx=slot_to_idx)
         for move in moves:
             move.update(局=j, 回合=n, 已执行=False)
             if switches is not None:
@@ -695,8 +924,9 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
             skip(n, issues[0][0], ' / '.join(f'{a} {b}' for a,b in issues))
             _record_bench_from_blocks(g, ev.get('blocks', []), bench_state, skipped_turn=True, indices=indices)
             continue
+        _expire_skipped_yanxia(g, view, obs, n)
         own_v, riv_v = view['clientOwn'], view['clientRival']
-        pre_own_pp = _sync_own_pp(g, own_v, pid_to_slot)
+        pre_own_pp = _sync_own_pp(g, own_v, pid_to_slot, slot_to_idx=slot_to_idx)
         for si, cmd in ((0, c0), (1, c1)):
             if cmd.startswith('m'):
                 k = int(cmd[1:])
@@ -817,7 +1047,7 @@ def audit_match(j, d, raw_txt, pets_cat, skills_cat, skip_reasons=None, talent_s
         if c0 != 'wait' and c1 != 'wait':
             diffs.extend(_check_own_pp_diff(
                 g, j, n, own_v, nxt_view, pid_to_slot, pre_own_pp,
-                pets_cat, skills_cat, switched, used_item,
+                pets_cat, skills_cat, switched, used_item, slot_to_idx=slot_to_idx,
             ))
 
         _record_bench_from_blocks(g, blocks, bench_state, indices=indices, pending=pending)
@@ -889,7 +1119,7 @@ def _perspective_key(m, reverse=False):
     for side in sides:
         pets = teams.get(side, {}).get('pets', [])
         roster = [(p.get('slot'), p.get('id'), p.get('maxHp')) for p in pets]
-        if not roster or not all(all(x) for x in roster) or len({x[1] for x in roster}) != len(roster):
+        if not roster or not all(all(x) for x in roster) or len({x[0] for x in roster}) != len(roster):
             return None
         lineup.append(tuple(sorted(roster)))
     actions = []
@@ -920,7 +1150,12 @@ def _paired_panels(matches):
         if len(candidates) != 1 or candidates[0] == k or len(by_key.get(_perspective_key(match), [])) != 1:
             continue
         pets = matches[candidates[0]]['opening']['teams']['self']['pets']
-        result[k] = {p['id']: p['panel'] for p in pets if (p.get('panel') or {}).get('panelSpeed')}
+        # 允许同种多只。镜像匹配仍要求站位、最大精力、逐动签名双向唯一。
+        counts = Counter(p['id'] for p in pets)
+        result[k] = {
+            ((p['slot'], p['id']) if counts[p['id']] > 1 else p['id']): p['panel']
+            for p in pets if (p.get('panel') or {}).get('panelSpeed')
+        }
     return result
 
 

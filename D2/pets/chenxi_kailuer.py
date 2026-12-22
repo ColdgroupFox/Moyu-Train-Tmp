@@ -1,5 +1,6 @@
 """晨曦凯露儿（2629）宠物插件。"""
 from extensions214 import clear_board
+from timing import activate_third_plugin
 from pets.base import PetPlugin, cleanse_status, reset
 
 
@@ -12,6 +13,7 @@ class ChenxiKailuerPlugin(PetPlugin):
     self_target_skills = frozenset({2331})
     repeat_skills = {2332: 2}
     protected_skills = frozenset({2331})
+    own_restore_exception_skills = frozenset({2331})
     crest = ('#ffd54f', '#ff6f00', 'M24 4l4 10 10 4-10 4-4 10-4-10-10-4 10-4z')
     skill_tips = {
         '华景长明': '1 回合免任意伤，回满血并回上回合技（无则最靠前可回技）10 PP，本场永久免疫异常。PP 免删不可回。',
@@ -44,8 +46,11 @@ class ChenxiKailuerPlugin(PetPlugin):
         return {}
 
     def extra_pp_cost(self, game, actor_side, owner_side, owner_pet, owner_mem, skill):
-        if actor_side != owner_side and owner_mem.get('local', {}).get('hongjing_extra_pp', -1) >= game.turn:
-            return True
+        loc = owner_mem.get('local', {})
+        if actor_side != owner_side and loc.get('hongjing_extra_pp', -1) >= game.turn:
+            tgt = loc.get('hongjing_extra_pp_target')
+            if tgt is None or tgt == [actor_side, game.battle.teams[actor_side].active]:
+                return True
         return False
 
     def on_cast_before_script(self, cast, hit):
@@ -68,9 +73,6 @@ class ChenxiKailuerPlugin(PetPlugin):
                 cast.splash(cast.output * pct // 100, targets=targets)
         if cast.l.pop('qingxiao_heal', False) and cast.output > 0 and cast.u.hp > 0:
             cast.heal(cast.output * 40 // 100)
-        if cast.l.pop('qingxiao_chenxi_splash', False) and cast.i != cast.j:
-            foe_u = cast.b.teams[1 - cast.i].front
-            cast.splash(cast.p.speed * 20 // 100 + (foe_u.maximum - foe_u.hp) * 15 // 100)
 
     def on_post_follow_clear(self, cast):
         if not cast.follow and cast.u.hp > 0:
@@ -113,7 +115,7 @@ class ChenxiKailuerPlugin(PetPlugin):
             if cnt > 0:
                 c.u.change('攻击', cnt)
             if c.u.stages.get('攻击', 0) > 4:
-                c.u.change('攻击', 4 - c.u.stages['攻击'], force=False)
+                c.u.change('攻击', 4 - c.u.stages['攻击'], force=True)
 
     def skill_2331(self, c):
         c.l['huajing_inv_until'] = c.turn + 1
@@ -132,6 +134,9 @@ class ChenxiKailuerPlugin(PetPlugin):
                     if s.sid != 2331:
                         c.restore(10, slots=[idx])
                         break
+        empty = [idx for idx, pp in enumerate(c.own) if pp <= 0 and c.p.skills[idx].sid != 2331]
+        if empty:
+            c.restore(1, slots=empty)
 
     def skill_2330(self, c):
         cleanse_status(c.u)
@@ -156,11 +161,14 @@ class ChenxiKailuerPlugin(PetPlugin):
             c.l['hongjing_step'] = 1
             if not c.g.common_field():
                 c.sustain('hongjing_extra_pp', 3)
+                if c.i != c.j:
+                    c.l['hongjing_extra_pp_target'] = [c.j, c.d.active]
+                    activate_third_plugin([c.g.info(x)[1]['local'] for x in (0, 1)], c.l, [c.j, c.d.active])
             if c.i != c.j:
                 foe_sel = c.g.selected[c.j]
                 if foe_sel is not None:
                     blind = c.g.info(c.j)[1].setdefault('blind', {})
-                    blind[str(foe_sel)] = blind.get(str(foe_sel), 0) + 3
+                    blind[str(foe_sel)] = 3
                 bench_zs = [
                     (c.d.members[idx].hp, idx)
                     for idx in c.d.bench()
@@ -169,7 +177,7 @@ class ChenxiKailuerPlugin(PetPlugin):
                 if bench_zs:
                     _, tgt_idx = max(bench_zs, key=lambda x: (x[0], -x[1]))
                     mate = c.d.members[tgt_idx]
-                    want = max(80, mate.maximum * 20 // 100)
+                    want = max(80, mate.hp * 20 // 100)
                     take = min(want, max(0, mate.hp - 1))
                     if take > 0:
                         mate.lose(take)
@@ -198,6 +206,7 @@ class ChenxiKailuerPlugin(PetPlugin):
             c.field('锁定', 3)
         c.l['qingxiao_heal'] = True
         if self._is_chenxi(c.p, c.own):
-            c.l['qingxiao_chenxi_splash'] = True
+            foe_u = c.b.teams[1 - c.i].front
+            self._qingxiao_form(c, foe_u.maximum - foe_u.hp)
         else:
             self._qingxiao_form(c, 0)

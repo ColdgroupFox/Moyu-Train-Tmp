@@ -86,7 +86,7 @@ class NitianXuanwuPlugin(PetPlugin):
                 if amt > 0:
                     c.strike(amt)
                     c.heal(amt)
-            if any(v != 0 for v in c.u.stages.values()) or any(v != 0 for v in c.v.stages.values()):
+            if any(v > 0 for v in c.u.stages.values()) or any(v > 0 for v in c.v.stages.values()):
                 c.restore(1, exclude=c.k)
             if c.g.hurt[c.i] == 0:
                 c.restore(1, slots=[c.k])

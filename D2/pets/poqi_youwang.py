@@ -44,10 +44,12 @@ class PoqiYouwangPlugin(PetPlugin):
         loc = mem.get('local', {})
         if loc.get('lunhui_active', -1) >= game.turn:
             if loc.get('lunhui_pending_revive'):
+                game.battle.teams[side].front.hp = 1
                 return True
             slot = game.battle.teams[side].active
             non_empty = sum(1 for pp in game.pp[side][slot] if pp > 0)
             if non_empty >= 3:
+                game.battle.teams[side].front.hp = 1
                 loc['lunhui_pending_revive'] = True
                 saved.append('轮回续命')
                 return True

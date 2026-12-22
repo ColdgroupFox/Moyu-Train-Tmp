@@ -153,7 +153,7 @@ class SelenasPlugin(PetPlugin):
                 c.strike(trace['result'], skill_element=el)
 
     def on_cast_passive(self, c):
-        if c.follow:
+        if c.follow or not c.p.awake:
             return
         state, gs, gslot = self._ghost_state(c.g, c.i)
         if state == 'active' and c.s.category != '变化' and c.j == gs and c.d.active == gslot:
@@ -162,7 +162,7 @@ class SelenasPlugin(PetPlugin):
             gm = c.b.teams[gs].members[gslot]
             if c.s.category == '变化':
                 gm.heal(min(150, gm.maximum * 20 // 100))
-            elif c.u.hp * 2 <= c.u.maximum:
+            elif c.u.hp * 2 < c.u.maximum:
                 amt = min(120, gm.maximum * 20 // 100)
                 loss = gm.lose(min(max(0, gm.hp - 1), amt))
                 if loss > 0:
@@ -281,7 +281,7 @@ class SelenasPlugin(PetPlugin):
         c.restore(1, exclude=c.k)
         if state == 'bench_alive':
             gm = c.b.teams[gs].members[gslot]
-            c.power += gm.hp * 20 // 100
+            c.power += gm.maximum * 20 // 100
             neg_cnt = 0
             for k, v in list(gm.stages.items()):
                 if v < 0:
@@ -300,7 +300,7 @@ class SelenasPlugin(PetPlugin):
         elif state == 'dead':
             c.field('迷雾', 3, True)
             if c.i != c.j and c.v.hp > 0:
-                reset(c.v, force=False)
+                reset(c.v, force=True, bypass_lock=True)
 
     def on_post_follow_clear(self, c):
         pending = c.l.pop('_jihun_pending_pct', 0)

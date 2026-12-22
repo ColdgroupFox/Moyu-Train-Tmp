@@ -13,8 +13,8 @@ class CangyiTianshiPlugin(PetPlugin):
     crest = ('#ffd54f', '#29b6f6', 'M24 4l6 12h12l-10 8 4 12-12-8-12 8 4-12L6 16h12z')
     skill_tips = {
         '钟灵': '净化回 200 血（毓秀加钟灵点数）免控免负召曙光 6 回合；未毓秀限伤至 50% 血并下回合进毓秀；毓秀后免伤并获 50% 钟灵（上限 650）。',
-        '明目': '依钟灵增威；非强降双防（失败本回合威伤+15%）；依上回合为物理/魔法回 PP 或删 PP 锁强；毓秀获 1 回合必闪。必中。',
-        '龙吟': '依现血增威，删自身魔法技各 1 PP 并依删除量+1 魔攻/回 200 追固伤/下招威+30；有空 PP 技回 1 PP 并删敌全 1 PP。必中。',
+        '明目': '依钟灵增威；非强降双防（失败本回合威伤+15%）；依上回合为物理/魔法回 PP 或删 PP 锁强。必中。',
+        '龙吟': '依现血增威，删自身魔法技各 1 PP 并依删除量+1 魔攻/回 100 追固伤/下招威+30；有空 PP 技回 1 PP 并删敌全 1 PP。必中。',
         '光影斩杀': '连续 2 回合，首回合+1 物攻并 1 回合受威力伤-30%。miss 仍触发。',
         '寒冰裁决': '虚弱对手 25% 威力伤害 3 回合。必中。',
         '绝境祷言': '依自身血量删敌全技 PP、增威并全队回血。miss 仍生效。',
@@ -110,8 +110,6 @@ class CangyiTianshiPlugin(PetPlugin):
                     c.d.lock_stage(st, duration=1, source=src)
         else:
             c.d.stage_locks.clear()
-        if c.m.get('yuxiu'):
-            c.sustain('dodge', 1)
 
     def skill_3800(self, c):
         c.power += c.u.hp * 15 // 100
@@ -124,7 +122,7 @@ class CangyiTianshiPlugin(PetPlugin):
         if del_cnt >= 1:
             c.u.change('魔攻', 1)
         if del_cnt >= 2:
-            c.heal(200)
+            c.heal(100)
             c.strike(min(120, c.u.hp * 20 // 100))
         if del_cnt >= 3:
             c.l['longyin_next_pw30'] = True

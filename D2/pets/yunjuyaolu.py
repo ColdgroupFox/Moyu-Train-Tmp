@@ -19,7 +19,7 @@ class YunjuyaoluPlugin(PetPlugin):
         '日月齐光': '净化回 50%，不低于 75% 自损固伤否则多回 100 血；6 回合免控免负召曙光，先手降敌回血 30%。miss 仍生效。',
         '远举云中': '连发 2 回合；首回合任意天气召疾风，自净免控 2 回合强置双攻防、回 30% 损血与上回合 PP、闪后手删同类 2 PP、打固伤（先手自损）；次回合追固伤。必中。',
         '华采若英': '非强制消敌正双攻，删全技 PP（敌连用同类 +1）；>=75% 血强置魔攻 <=1 对双方打固伤，<75% 血置 0 魔攻增伤 40% 回队友血；波及 20%；通灵限 3 次清场。必中。',
-        '极横四海': '敌不免疫睡/冰/恐则删敌同类技 4 PP 回全技 1 PP 免控 3 回合，否则删上回合 3 PP 回其他 1 PP；>=75% 同华采，<75% 按已损比增伤。miss 仍生效。',
+        '极横四海': '敌不免疫睡/冰/恐则删敌同类技 4 PP 回全技 1 PP 免控 3 回合，否则删上回合 3 PP 回其他 1 PP；>=75% 对双方造成固伤，魔攻为 0 时升至 1 级、高于 1 级时降至 1 级，<75% 按已损比增伤。miss 仍生效。',
         '风铃光羽': '净化回 40%，5 回合免控免负召疾风；主动威力被抵抗追等额固伤，受克制后 +1 速度。',
     }
 
@@ -67,7 +67,7 @@ class YunjuyaoluPlugin(PetPlugin):
         if defender.awake and loc.pop('_lingqi_shield_after', False) and p.hp > 0:
             sh = mem.get('lingqi', 0) // 100
             if sh > 0:
-                p.give_shield(sh, stack=True)
+                p.give_shield(sh, stack=False)
         if defender.awake and loc.pop('_tongling_just_triggered', False) and p.hp > 0:
             target = p.maximum * 70 // 100
             if p.hp < target:
@@ -98,8 +98,9 @@ class YunjuyaoluPlugin(PetPlugin):
     def _high_low_branch(self, c, low_mode):
         thresh = c.u.maximum * 75 // 100
         if c.u.hp * 100 >= c.u.maximum * 75:
-            if c.u.stages.get('魔攻', 0) > 1:
-                c.u.change('魔攻', 1 - c.u.stages['魔攻'], force=True, bypass_lock=True)
+            magic = c.u.stages.get('魔攻', 0)
+            if magic > 1:
+                c.u.change('魔攻', 1 - magic, force=True, bypass_lock=True)
             amt = min(120, 50 + (c.u.hp - thresh) * 45 // 100)
             if c.i != c.j and c.v.hp > 0:
                 c.strike(amt)
@@ -107,6 +108,9 @@ class YunjuyaoluPlugin(PetPlugin):
                 res = segment(c.g, c.i, min(c.u.hp - 1, amt), source=c.i, skill_element=c.s.element, enemy_skill=False)
                 if res.get('output'):
                     c.g.recover(False, c.i)
+            # 极横四海“保留一级”在零级也生效。负级与华采若英不外推。
+            if low_mode == 'jiheng' and magic == 0 and c.u.hp > 0:
+                c.u.change('魔攻', 1)
         else:
             if c.u.stages.get('魔攻', 0) != 0:
                 c.u.change('魔攻', mode='reset', force=True, bypass_lock=True)
@@ -158,11 +162,11 @@ class YunjuyaoluPlugin(PetPlugin):
                 if del_slots:
                     c.delete(2, del_slots)
             foe_front = c.b.teams[1 - c.i].front
-            amt = min(120, 80 + (foe_front.maximum - foe_front.hp) * 10 // 100)
+            raw_amt = 80 + (foe_front.maximum - foe_front.hp) * 10 // 100
             if c.i != c.j and c.v.hp > 0:
-                c.strike(amt)
+                c.strike(min(120, raw_amt))
             if c.first and c.u.hp > 1:
-                res = segment(c.g, c.i, min(c.u.hp - 1, amt), source=c.i, skill_element='翼', enemy_skill=False)
+                res = segment(c.g, c.i, min(c.u.hp - 1, raw_amt), source=c.i, skill_element='翼', enemy_skill=False)
                 if res.get('output'):
                     c.g.recover(False, c.i)
         else:
@@ -221,7 +225,7 @@ class YunjuyaoluPlugin(PetPlugin):
             if c.p.awake and c.u.hp > 0:
                 lq = c.m.get('lingqi', 0)
                 if lq > 0:
-                    c.heal(c.output * lq // 1000)
+                    c.heal(min(180, c.output * lq // 1000))
             if c.i != c.j and c.l.get('fengling', -1) >= c.turn and str(c.out.get('relation', '')).startswith('1/') and c.v.hp > 0:
                 c.strike(c.output)
         if c.key == 2857 and c.l.pop('_huacai_after', False) and c.output > 0 and c.i != c.j:
@@ -231,7 +235,7 @@ class YunjuyaoluPlugin(PetPlugin):
         if not c.follow and c.u.hp > 0:
             if c.m.get('tongling') and c.key in (2855, 2856, 2857, 2858):
                 c.m['tongling_transformed'] = True
-            seen = c.m.setdefault('yaolu_seen_sids', [])
+            seen = c.l.setdefault('yaolu_seen_sids', [])
             if c.key not in seen:
                 seen.append(c.key)
             need = 4 if c.m.get('tongling') else 3

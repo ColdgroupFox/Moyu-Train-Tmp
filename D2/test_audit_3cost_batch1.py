@@ -119,6 +119,7 @@ class Audit3CostBatch1Tests(unittest.TestCase):
         self.assertIn(1, g.memory[0][0]['local'].get('follow', ()))
 
     def test_11_xikeli_3618_force_enemy_atk_ma_to_minus1(self):
+        # 已按 Moyu 原文与 M11/M12 R27 实机帧校准：3618 裁虹箑影降低对手 1 级双攻强化（非强制置 -1）
         p0 = build_pet('希柯莉', [3615, 3616, 3618, 3619])
         p1 = build_pet('乾坤武圣', [3694, 3695, 3696, 3697])
         g = _make_game([p0], [p1])
@@ -126,8 +127,8 @@ class Audit3CostBatch1Tests(unittest.TestCase):
         g.battle.teams[1].front.stages['攻击'] = 2
         g.battle.teams[1].front.stages['魔攻'] = 2
         g.step('m2', 'm0')
-        self.assertEqual(g.battle.teams[1].front.stages.get('攻击'), -1)
-        self.assertEqual(g.battle.teams[1].front.stages.get('魔攻'), -1)
+        self.assertEqual(g.battle.teams[1].front.stages.get('攻击'), 1)
+        self.assertEqual(g.battle.teams[1].front.stages.get('魔攻'), 1)
 
     def test_12_qinlan_uses_hunt_mark_and_heming_restores_after_cast(self):
         p0 = build_pet('琴澜鸣鹤', [3497, 3495, 3496, 3494], talent_id=98)

@@ -5,7 +5,7 @@ import rules215 as fx
 from extensions214 import adjust_board
 from phases import restart_follow
 from segments import segment
-from pets.base import PetPlugin, cleanse, reset
+from pets.base import PetPlugin, cleanse, reset, try_induce
 
 
 class CalliopePlugin(PetPlugin):
@@ -22,7 +22,7 @@ class CalliopePlugin(PetPlugin):
     )
     skill_tips = {
         '怀珠韫玉': '净化回 60% 血与威力技 2 PP，免控免负面召乐园；主动技后回 100 血（攻击命中追 50% 固伤），降非抵抗威伤 35%，降暴伤 25%。',
-        '流景逐君': '按环境回合删全技 PP，回首格 2 PP 追 100% 固伤；无乐园/梦境时必中+1 魔攻并召乐园 5 回合、首格多回 1 PP 且下招先手 +1。',
+        '流景逐君': '回首格 1 PP，追加等额固伤（上限 200）。乐园/梦境按余期群删，否则必中、魔攻 +1，召乐园 5 回合，非首格各回 1 PP，下次本招先手 +1。',
         '致论精微': '重置敌正面并诱导，乐园下删本回合 2 PP；被诱导空 PP 则禁回 PP；下招威力后追受击总伤 60% 固伤并等量回血。有强化必中。',
         '刻笔鸣弦': '连发 3 回合；首回合必中迷惑（成功必暴）、自净并净后手异常（回靠前技 2 PP 并额外 1 回合增威）；每回合降敌回血 40，相邻同编号删全技 1 PP。',
         '南雁思归': '记录敌技并延长/召乐园或梦境；束缚成功强降 2 魔防并锁强 4 回合；净化回 10% 血 4 回合免控，敌用技附混乱、换下后虚弱敌 20%、敌再用记录技追无属性固伤。必中。',
@@ -66,12 +66,57 @@ class CalliopePlugin(PetPlugin):
             return 1
         return 0
 
+    def on_round_prepare(self, game, side, pet, mem):
+        loc = mem.get('local', {})
+        loc.pop('_zhilun_turn', None)
+        loc.pop('_zhilun_last_seq', None)
+        loc.pop('_zhilun_last_dmg', None)
+
+    def on_segment_post(self, game, side, defender, mem, result):
+        loss = result.get('hp_loss', 0)
+        if loss <= 0:
+            return
+        ac = getattr(game, '_active_cast', None)
+        foe = 1 - side
+        if ac is None or ac.i != foe:
+            return
+        foe_sel = game.selected[foe]
+        if foe_sel is None or game.info(foe)[0].skills[foe_sel].category == '变化':
+            return
+        seq = getattr(game, '_active_cast_seq', None)
+        loc = mem['local']
+        if loc.get('_zhilun_turn') != game.turn or loc.get('_zhilun_last_seq') != seq:
+            loc['_zhilun_turn'] = game.turn
+            loc['_zhilun_last_seq'] = seq
+            loc['_zhilun_last_dmg'] = loss
+        else:
+            loc['_zhilun_last_dmg'] = loc.get('_zhilun_last_dmg', 0) + loss
+
+    def on_cast_reaction(self, cast, hit):
+        if cast.i == cast.j or not cast.follow:
+            return
+        foe_sel = cast.g.selected[cast.i]
+        if foe_sel is None or cast.p.skills[foe_sel].category == '变化':
+            return
+        seq = getattr(cast.g, '_active_cast_seq', None)
+        if cast.r.get('_zhilun_turn') == cast.turn and cast.r.get('_zhilun_last_seq') != seq:
+            cast.r['_zhilun_last_seq'] = seq
+            cast.r['_zhilun_last_dmg'] = 0
+
+    def on_attack_params(self, cast):
+        params = {}
+        if cast.l.get('nanyan_ma_plus1', -1) >= cast.turn:
+            cur_ma = cast.u.stages.get('魔攻', 0)
+            if cur_ma < 6:
+                params['atk_stage_override'] = cur_ma + 1
+        return params
+
     def on_check_certain(self, cast, certain):
         if cast.p.awake and not cast.follow and cast.s.category != '变化' and cast.g.common_field() == '梦境':
             return True
         if cast.key == 3353 and cast.g.common_field() not in ('乐园', '梦境'):
             return True
-        if cast.key == 3350 and (any(cast.u.stages.values()) or any(cast.v.stages.values())):
+        if cast.key == 3350 and any(cast.u.stages.values()):
             return True
         if cast.key == 3351 and not cast.follow:
             return True
@@ -84,6 +129,13 @@ class CalliopePlugin(PetPlugin):
     def on_immune_block(self, game, side, pet, mem, status):
         loc = mem['local']
         if loc.get('kebi_immune_turn') == game.turn and getattr(game, 'first', None) == side and getattr(game, '_status_source', None) == 1 - side:
+            # 仅在需要刻笔净化时触发。已被其他防控挡下的异常没有被净化。
+            window = loc.pop('kebi_immune_turn')
+            try:
+                if game.immune(side, status):
+                    return
+            finally:
+                loc['kebi_immune_turn'] = window
             cnt = loc.get('kebi_purify_count', 0) + 1
             loc['kebi_purify_count'] = cnt
             slot = loc.get('kebi_slot')
@@ -120,29 +172,27 @@ class CalliopePlugin(PetPlugin):
                 cast.l.pop('liujing_next_prio', None)
 
     def skill_3349(self, c):
+        if c.u.ticks or any(v < 0 for v in c.u.stages.values()):
+            c.sustain('nanyan_ma_plus1', 4)
         cleanse(c.u)
         c.heal(c.u.maximum * 60 // 100)
         slots = [idx for idx, s in enumerate(c.p.skills) if s.category != '变化']
         if slots:
             c.restore(2, slots=slots)
         c.extend_sustain('immune', 6)
-        c.sustain('negative', 6)
-        c.u.immune_down = True
         c.field('乐园', 6)
         c.sustain('huaizhu', 6)
 
     def skill_3353(self, c):
         cf = c.g.common_field()
+        c.restore(1, slots=[0])
         if cf in ('乐园', '梦境'):
             rounds = c.g.fields.environment.rounds
             del_pp = min(3, (rounds + 3) // 4)
             if del_pp > 0:
                 c.delete(del_pp)
-            c.restore(2, slots=[0])
         else:
             c.u.change('魔攻', 1)
-            c.restore(3, slots=[0])
-            c.l['liujing_next_prio'] = True
             c.l['_liujing_summon'] = True
         c.l['_liujing_after'] = True
 
@@ -155,15 +205,14 @@ class CalliopePlugin(PetPlugin):
             foe_sel = c.g.selected[c.j]
             if c.g.common_field() == '乐园' and foe_sel is not None:
                 c.delete(2, [foe_sel])
-            if foe_sel is not None:
-                c.g.induce(c.j, foe_sel, 1, defer_pp=True)
-                if c.enemy[foe_sel] == 0:
+            try_induce(c, 1)
+            if foe_sel is not None and c.enemy[foe_sel] == 0:
                     c.r.setdefault('no_restore_slots', [])
                     if foe_sel not in c.r['no_restore_slots']:
                         c.r['no_restore_slots'].append(foe_sel)
                     c.r['zhilun_no_restore_slot'] = foe_sel
-        if c.g.hurt[c.i] > 0:
-            c.l['zhilun_next_60'] = min(150, c.g.hurt[c.i] * 60 // 100)
+        if not c.first and c.l.get('_zhilun_turn') == c.turn and c.l.get('_zhilun_last_dmg', 0) > 0:
+            c.l['zhilun_next_60'] = min(180, c.l['_zhilun_last_dmg'] * 60 // 100)
 
     def skill_3351(self, c):
         if not c.follow:
@@ -220,6 +269,8 @@ class CalliopePlugin(PetPlugin):
                 c.r['nanyan_locked'] = True
                 c.sustain('nanyan_lock_timer', 4)
                 c.l['nanyan_lock_target'] = [c.j, c.d.active]
+        if c.u.ticks or any(v < 0 for v in c.u.stages.values()):
+            c.sustain('nanyan_ma_plus1', 4)
         cleanse(c.u)
         c.heal(c.u.maximum * 10 // 100)
         c.extend_sustain('immune', 4)
@@ -237,10 +288,12 @@ class CalliopePlugin(PetPlugin):
     def on_cast_after(self, c):
         if c.key == 3353 and c.l.pop('_liujing_after', False):
             if c.i != c.j and c.output > 0 and c.v.hp > 0:
-                c.strike(c.output)
-            if c.u.hp > 0 and c.l.pop('_liujing_summon', False):
+                c.strike(min(200, c.output))
+            if c.l.pop('_liujing_summon', False) and c.u.hp > 0:
                 c.field('乐园', 5)
-        if not c.follow and c.key != 405 and c.u.hp > 0 and c.l.get('huaizhu', -1) >= c.turn:
+                c.restore(1, exclude=0)
+                c.l['liujing_next_prio'] = True
+        if not c.follow and c.key not in (3349, 394) and c.u.hp > 0 and c.l.get('huaizhu', -1) >= c.turn:
             gain = c.heal(100)
             if gain > 0 and c.s.targets_enemy and c.i != c.j and c.out.get('check', {}).get('hit') and c.v.hp > 0:
                 c.strike(gain * 50 // 100)
@@ -252,7 +305,7 @@ class CalliopePlugin(PetPlugin):
                 c.heal(amt)
 
     def on_cast_miss(self, cast):
-        if not cast.follow and cast.key != 405 and cast.l.get('huaizhu', -1) >= cast.turn and cast.u.hp > 0:
+        if not cast.follow and cast.key not in (3349, 394) and cast.l.get('huaizhu', -1) >= cast.turn and cast.u.hp > 0:
             cast.heal(100)
         if not cast.follow and cast.s.category != '变化':
             cast.l.pop('zhilun_next_60', None)

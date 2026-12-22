@@ -68,12 +68,12 @@ class Focus19Batch2AuditTests(unittest.TestCase):
         self.assertEqual(hp_bench_before - g2.battle.teams[1].members[1].hp, 100)
 
     def test_jiye_mowang_duohun_blind_stacks_and_qigu_double_immune(self):
-        # 堕魂冥焰致盲叠加 += 3 而非覆盖
+        # 堕魂冥焰同技致盲后盖前：覆写为 3 而非叠加 += 3
         g = ladder.LadderGame([[ladder.load('寂夜魔王')], [ladder.load('戴安娜', ev=(0, 0, 0, 0, 0, 252))]], seed=1)
         g.memory[0][0]['local']['immune'] = g.turn + 5
         g.memory[1][0].setdefault('blind', {})['1'] = 2
-        g.step('m1', 'm1')  # 戴安娜高速先手造成伤害并消耗 1 层致盲(2->1)，寂夜后手堕魂冥焰 +3 -> 4
-        self.assertEqual(g.memory[1][0]['blind']['1'], 4)
+        g.step('m1', 'm1')  # 戴安娜高速先手消耗 1 层致盲(2->1)，寂夜后手堕魂冥焰覆写为 3
+        self.assertEqual(g.memory[1][0]['blind']['1'], 3)
 
     def test_dark_peacock_biri_slot1_bloodmoon_and_eye_prev(self):
         # 蔽日长翎在 1 号位（p1）正确读取血月剩余回合（>3 删全 2 PP）

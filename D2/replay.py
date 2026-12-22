@@ -82,7 +82,7 @@ def review_round(subjects,actions,fields,*,entries=(Entry(),Entry()),followups=(
         args=observations.get(key,{})
         if simulation_rng is not None and not args:
             args=dict(roll=simulation_rng.randrange(100))
-        if engine is not None and k=='睡眠' and ps[i].ticks[k] in (1,2):
+        if engine is not None and k=='睡眠' and 1<=ps[i].ticks[k]<=len(engine.rules['wake']):
             args=dict(args,sleep_rate=engine.rules['wake'][ps[i].ticks[k]-1])
         info=decision(k,when,ps[i].ticks[k],**args)
         emit('判定',i,slot=slot,**info)
@@ -176,92 +176,96 @@ def review_round(subjects,actions,fields,*,entries=(Entry(),Entry()),followups=(
             reason=interruption(ps[i].hp,ps[1-i].hp)
         return reason
 
-    for i in (first,1-first):
-        j=1-i
-        if passive[i]=='逃跑':
-            if masked(entries[i],i,first,0):
-                emit('出招',i,slot=0,masked=True,kind='逃跑')
-                continue
-            emit('逃跑',i)
-            return finish('逃跑')
-        switched=False
-        cancel=None
-        if passive[i] in ('换宠','药剂'):
-            cancel='禁锢' if entries[i].confined else active_control(ps[i])
-            if not cancel and passive[i]=='换宠' and party is not None and switch_targets[i] is not None:
-                cancel=switch_block(party.teams[i],party.restricted[i],switch_targets[i])
-        if cancel:
-            emit('主动取消',i,reason=cancel,target=switch_targets[i])
-            if engine is not None:engine.notify_cannot_act(i)
-        elif passive[i] in ('换宠','药剂') and masked(entries[i],i,first,0):
-            emit('出招',i,slot=0,masked=True,kind=passive[i])
-        elif passive[i] in ('换宠','药剂') and on_switch:
-            switched=passive[i]=='换宠'
-            detail=on_switch(party,i)
-            ps[i]=party.teams[i].front
-            emit('主动换宠' if passive[i]=='换宠' else '药剂',i,**detail)
-            if engine is not None:
-                if switched:
-                    engine.action_hook(i,'主动换入',emit)
-                    # 初等洛学 p53 注69。主动换宠的自身判定落在换入者，另一侧由 finished 处理。
-                    field_core.fog(engine,i,emit,switch_in=True)
-                engine.finished(i,0,emit)
-            reason=stop_after_action(i)
-            if reason:return finish(reason)
-        timer_slots=set()
-        if engine is not None and not switched:
-            local=engine.info(i)[1]['local']
-            timer_slots={k+1 for k,left,prev in local.get('durations',{}).values()
-                         if k!=engine.selected[i] and prev<engine.turn}
-            timer_slots.update(m.source_slot+1 for m in party.marks if m.remaining is not None
-                               and m.source==(i,party.teams[i].active) and m.source_slot is not None
-                               and m.source_slot!=engine.selected[i])
-            timer_slots.update(pressure_slots(local,engine.turn,engine.selected[i]))
-        sequence=action_plan(followups[i],switched=switched,kind=passive[i],timers=timer_slots)
-        for slot,task in sequence:
-            if task=='带出' and engine is not None and engine.delay_follow(i,slot):
-                emit('追击延后',i,slot=slot)
-                continue
-            if slot and engine is not None:
-                if pressure_expire(local,slot-1,engine.turn):emit('双损解除',i,slot=slot)
-                engine.tick_slot(i,slot-1,emit)
-                if task=='计时':
-                    engine.silent_follow(i,slot-1,emit)
+    try:
+        for i in (first,1-first):
+            if engine is not None:engine._acting_side=i
+            j=1-i
+            if passive[i]=='逃跑':
+                if masked(entries[i],i,first,0):
+                    emit('出招',i,slot=0,masked=True,kind='逃跑')
                     continue
-            if not slot and (blocked[i] or active_control(ps[i])):
-                emit('主动取消',i,reason=blocked[i] or active_control(ps[i]))
-                if engine is not None and blocked[i] not in ('换宠','药剂','逃跑'):engine.notify_cannot_act(i)
-                continue
-            mask=masked(entries[i],i,first,slot)
-            emit('出招',i,slot=slot,masked=mask)
-            if engine is not None:engine.started(i,slot,mask,emit)
-            if not mask:
-                if engine is not None and not slot and i!=first:fogged[i]=field_core.fog(engine,i,emit)
-                if (fogged[i] or ps[i].ticks.get('混乱',0)>0) and status_core.may_redirect(engine,i,slot):
-                    redirected=early_redirect if i==first and not slot and early_redirect is not None else decide(i,'混乱','改向',slot)
-                    emit('目标复核',i,slot=slot,self_target=redirected)
-                    if redirected and (i,slot,'效果') in effects and (i,slot,'改向效果') not in effects:raise NeedEvidence('需要改向后的效果')
-                    run(i,slot,'改向效果' if redirected else '效果')
-                else:run(i,slot,'效果')
-                if not slot:
-                    active_fields=current_fields() if current_fields else fields
-                    heal=0 if engine is not None else (active_fields.after_active(ps[i]) if party is None else party.after_active(i,active_fields))
-                    if heal:emit('场地回复',i,amount=heal)
-                    run(i,slot,'主动附加')
+                emit('逃跑',i)
+                return finish('逃跑')
+            switched=False
+            cancel=None
+            if passive[i] in ('换宠','药剂'):
+                cancel='禁锢' if entries[i].confined else active_control(ps[i])
+                if not cancel and passive[i]=='换宠' and party is not None and switch_targets[i] is not None:
+                    cancel=switch_block(party.teams[i],party.restricted[i],switch_targets[i])
+            if cancel:
+                emit('主动取消',i,reason=cancel,target=switch_targets[i])
+                if engine is not None:engine.notify_cannot_act(i)
+            elif passive[i] in ('换宠','药剂') and masked(entries[i],i,first,0):
+                emit('出招',i,slot=0,masked=True,kind=passive[i])
+            elif passive[i] in ('换宠','药剂') and on_switch:
+                switched=passive[i]=='换宠'
+                detail=on_switch(party,i)
+                ps[i]=party.teams[i].front
+                emit('主动换宠' if passive[i]=='换宠' else '药剂',i,**detail)
                 if engine is not None:
-                    engine.finished(i,slot,emit)
-                    if engine.pending_exits:
-                        from rules215 import flush_exits
-                        old=party.teams[i].active
-                        flush_exits(engine,ps,emit)
-                        if old!=party.teams[i].active and all(p.hp for p in ps):break
-            if ps[j].hp and ps[i].hp and not mask:run(i,slot,'行动后')
-            reason=stop_after_action(i)
-            if reason:return finish(reason)
-        if not statuses(j):return finish('异常致死')
-        if party is not None and i==first and party.suppressed==j:
-            emit('驱逐压制',j)
-            return finish('驱逐压制')
+                    if switched:
+                        engine.action_hook(i,'主动换入',emit)
+                        # 初等洛学 p53 注69。主动换宠的自身判定落在换入者，另一侧由 finished 处理。
+                        field_core.fog(engine,i,emit,switch_in=True)
+                    engine.finished(i,0,emit)
+                reason=stop_after_action(i)
+                if reason:return finish(reason)
+            timer_slots=set()
+            if engine is not None and not switched:
+                local=engine.info(i)[1]['local']
+                timer_slots={k+1 for k,left,prev in local.get('durations',{}).values()
+                             if k!=engine.selected[i] and prev<engine.turn}
+                timer_slots.update(m.source_slot+1 for m in party.marks if m.remaining is not None
+                                   and m.source==(i,party.teams[i].active) and m.source_slot is not None
+                                   and m.source_slot!=engine.selected[i])
+                timer_slots.update(pressure_slots(local,engine.turn,engine.selected[i]))
+            sequence=action_plan(followups[i],switched=switched,kind=passive[i],timers=timer_slots)
+            for slot,task in sequence:
+                if task=='带出' and engine is not None and engine.delay_follow(i,slot):
+                    emit('追击延后',i,slot=slot)
+                    continue
+                if slot and engine is not None:
+                    if pressure_expire(local,slot-1,engine.turn):emit('双损解除',i,slot=slot)
+                    engine.tick_slot(i,slot-1,emit)
+                    if task=='计时':
+                        engine.silent_follow(i,slot-1,emit)
+                        continue
+                if not slot and (blocked[i] or active_control(ps[i])):
+                    emit('主动取消',i,reason=blocked[i] or active_control(ps[i]))
+                    if engine is not None and blocked[i] not in ('换宠','药剂','逃跑'):engine.notify_cannot_act(i)
+                    continue
+                mask=masked(entries[i],i,first,slot)
+                emit('出招',i,slot=slot,masked=mask)
+                if engine is not None:engine.started(i,slot,mask,emit)
+                if not mask:
+                    if engine is not None and not slot and i!=first:fogged[i]=field_core.fog(engine,i,emit)
+                    if (fogged[i] or ps[i].ticks.get('混乱',0)>0) and status_core.may_redirect(engine,i,slot):
+                        redirected=early_redirect if i==first and not slot and early_redirect is not None else decide(i,'混乱','改向',slot)
+                        emit('目标复核',i,slot=slot,self_target=redirected)
+                        if redirected and (i,slot,'效果') in effects and (i,slot,'改向效果') not in effects:raise NeedEvidence('需要改向后的效果')
+                        run(i,slot,'改向效果' if redirected else '效果')
+                    else:run(i,slot,'效果')
+                    if not slot:
+                        active_fields=current_fields() if current_fields else fields
+                        heal=0 if engine is not None else (active_fields.after_active(ps[i]) if party is None else party.after_active(i,active_fields))
+                        if heal:emit('场地回复',i,amount=heal)
+                        run(i,slot,'主动附加')
+                    if engine is not None:
+                        engine.finished(i,slot,emit)
+                        if engine.pending_exits:
+                            from rules215 import flush_exits
+                            old=party.teams[i].active
+                            flush_exits(engine,ps,emit)
+                            if old!=party.teams[i].active and all(p.hp for p in ps):break
+                if ps[j].hp and ps[i].hp and not mask:run(i,slot,'行动后')
+                reason=stop_after_action(i)
+                if reason:return finish(reason)
+            if not statuses(j):return finish('异常致死')
+            if party is not None and i==first and party.suppressed==j:
+                emit('驱逐压制',j)
+                return finish('驱逐压制')
+    finally:
+        if engine is not None:engine._acting_side=None
     return finish('正常')
 
 

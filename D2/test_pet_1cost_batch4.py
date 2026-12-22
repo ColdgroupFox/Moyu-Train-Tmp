@@ -51,8 +51,9 @@ class Test1CostBatch4(TestCase):
 
     def test_yanlin_xiyi_shoulie_and_replay(self):
         a = _arena('岩鳞蜥蜴侠', pet1=ladder.INK, seed=305, skills0=(3647, 3648, 3649, 1916))
-        a.step('m0', 'm0')  # 狩猎本能
-        self.assertGreaterEqual(a.game.info(0)[1].get('shoulie_rec', 0), 80)
+        a.step('m0', 'm0')  # 狩猎本能（Batch 69：按 all.json 移除错误下限 80，记录值为实际受击总伤上限 120）
+        self.assertIn('shoulie_rec', a.game.info(0)[1])
+        self.assertLessEqual(a.game.info(0)[1]['shoulie_rec'], 120)
         a.step('m1', 'm1')  # 穿林箭
         self.assertEqual(a.game.fields.weather.active, '陨石')
         self.assertEqual(arena.Arena.replay(a.record()).observe()['battle'], a.observe()['battle'])

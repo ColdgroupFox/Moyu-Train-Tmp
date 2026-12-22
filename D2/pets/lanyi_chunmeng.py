@@ -1,6 +1,6 @@
 """蓝漪水灵·醇梦 (pet_id=3391) — 水，无血脉。"""
 from math import ceil
-from pets.base import PetPlugin, positive, cleanse, reset
+from pets.base import PetPlugin, positive, cleanse, reset, is_negative_immune
 
 
 class LanyiChunmengPlugin(PetPlugin):
@@ -70,7 +70,7 @@ class LanyiChunmengPlugin(PetPlugin):
                     c.delete(ceil(1 + 0.6 * cur_j), slots=[foe_sel])
                 if dmg1 > 0 and c.v.hp > 0:
                     c.strike(dmg1)
-                extra_cost += int(had_pos and (c.v.immune_down or c.v.has_buff('免疫负面', '双免') or c.r.get('negative', -1) >= c.turn))
+                extra_cost += int(had_pos and is_negative_immune(c.v, c.r, c.turn))
             if extra_cost > 0 and j_slot is not None:
                 c.g.change_pp(c.i, -extra_cost, slots=[j_slot], allow_protected=True)
             if c.i != c.j and j_slot is not None:

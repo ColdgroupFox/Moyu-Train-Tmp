@@ -10,11 +10,11 @@ class DaiannaPlugin(PetPlugin):
     self_target_skills = frozenset({2379})
     crest = ('#80deea', '#5c6bc0', 'M24 6a14 14 0 1 0 12 22A10 10 0 1 1 24 6z')
     skill_tips = {
-        '玉凝': '净化回 40% 血，5 回合免控；受任意伤-30% 并+1 月蚀（上限 10）；受威力伤概率冰冻对手，失败删敌全技并回己其他技 1 PP（月蚀<=2 时 2 PP）。',
+        '玉凝': '净化回 40% 血，5 回合免控；受任意伤-30% 并+1 月蚀（上限 10）；受威力伤概率冰冻对手，失败删敌全技并回己其他技 1 PP（月蚀<=3 时 2 PP）。',
         '清辉': '召冰雹 5 回合强重置正负面追固伤；敌无异常冰冻（免疫按月蚀与敌速回血波及，玉凝 0 PP 回 2）；敌有异常按月蚀增威并为己存活队友回血。必中。',
         '碧华': '月蚀>=4 必中、>=8 且有天气必暴；先手反转敌后手回血，后手+1 魔攻（上限 3）。miss 无效。',
         '寒冰裁决': '虚弱对手 25% 威力伤害 3 回合（提前换下延续至对手换下）。必中。',
-        '冰天雪地': '命中后持续扣血至多 6 次，对冰系与 BOSS 必 miss。',
+        '冰天雪地': '命中后持续发动 6 回合，每回合对非冰系造成对手最大精力 16%~25% 固伤；对冰系必 miss，首回合命中后续对非冰系必中。',
     }
 
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
@@ -28,18 +28,29 @@ class DaiannaPlugin(PetPlugin):
             prev_ys = loc.get('yueshi', 0)
             loc['yueshi'] = min(10, prev_ys + 1)
             if result.get('power_output', 0) > 0:
-                dead_allies = sum(1 for m in game.battle.teams[side].members if m.hp <= 0)
-                chance = 50 + 10 * dead_allies
-                foe_side = 1 - side
-                froze = False
-                if game.battle.teams[foe_side].front.hp > 0 and game.rng.randint(1, 100) <= chance:
-                    res = game.apply_status(foe_side, '冰冻', source=side)
-                    froze = res in ('已记录', '已刷新')
-                if not froze:
-                    cnt = 2 if prev_ys <= 2 else 1
-                    game.change_pp(foe_side, -cnt)
-                    if game.battle.teams[side].front.hp > 0:
-                        game.change_pp(side, cnt, exclude_ids=(2379,))
+                loc['_yuning_power_hit'] = True
+
+    def on_cast_reaction(self, cast, hit):
+        if cast.i == cast.j:
+            return
+        def_side = cast.j
+        loc = cast.r
+        if not loc.pop('_yuning_power_hit', False):
+            return
+        if loc.get('yuning', -1) < cast.turn:
+            return
+        dead_allies = sum(1 for m in cast.b.teams[def_side].members if m.hp <= 0)
+        chance = 50 + 10 * dead_allies
+        foe_side = cast.i
+        froze = False
+        if cast.b.teams[foe_side].front.hp > 0 and cast.g.rng.randint(1, 100) <= chance:
+            res = cast.g.apply_status(foe_side, '冰冻', source=def_side)
+            froze = res in ('已记录', '已刷新')
+        if not froze:
+            cnt = 2 if loc.get('yueshi', 0) <= 3 else 1
+            cast.g.change_pp(foe_side, -cnt)
+            if cast.b.teams[def_side].front.hp > 0:
+                cast.g.change_pp(def_side, cnt, exclude_ids=(2379,))
 
     def on_check_certain(self, cast, certain):
         if cast.key == 2380:

@@ -21,7 +21,7 @@ class JiyeliaoPlugin(PetPlugin):
         'M24 4v40M14 14l10-10 10 10M12 24h24M16 32l8-6 8 6',
     )
     skill_tips = {
-        '隐刺': '净化异常与除速度外负面，回 50%+30% 速度血，有天气召曙光，6 回合免控；提升双防、降固伤、受主动威力伤反伤；带隐刺迅捷+100 速（未觉醒-100），首格首次用后换下先手 12。',
+        '隐刺': '净化异常与除速度外负面，回 45%+30% 速度血，有天气召曙光，6 回合免控；提升双防、降固伤、受主动威力伤反伤；带隐刺迅捷+100 速（未觉醒-100），首格首次用后换下先手 12。',
         '祛毒': '清环境（成功删全 1+1 隐刺，瘴气再+1）；回血打等量固伤；敌魔法技 2 回合按物攻物防结算，物理技下两次威力+50% 敌基础威；按先手差升/降速；后手回其他 1；打毒系追固伤必闪。必中。',
         '裂戟': '曙光+1 隐刺否则+1 攻召曙光 3 回合；删全 1 回血（同先手+1）；按速度与半血差增威或追固伤；<50% 血重置速强回血。必中。',
         '理气': '删最近 3 +1 攻，净异常再+1 攻；重置速强回前 N 技 1 PP 并连发；按场下萃灵队友数追固伤、增威、全队回血并-1 物防。',
@@ -107,7 +107,7 @@ class JiyeliaoPlugin(PetPlugin):
             if k != '速度' and c.u.stages[k] < 0:
                 c.u.change(k, mode='reset', force=True)
         spd = fx.speed(c.u, c.p)
-        c.heal(min(500, c.u.maximum * 50 // 100 + spd * 30 // 100))
+        c.heal(min(500, c.u.maximum * 45 // 100 + spd * 30 // 100))
         if c.g.fields.weather.active:
             c.field('曙光', 6, True)
         c.extend_sustain('immune', 6)
@@ -172,7 +172,15 @@ class JiyeliaoPlugin(PetPlugin):
             if lv > 0:
                 c.heal(min(200, 50 * lv))
 
+    def on_attack_params(self, cast):
+        if cast.key == 3646:
+            el = cast.l.pop('_liqi_elem', None)
+            if el:
+                return {'skill_element': el}
+        return {}
+
     def skill_3646(self, c):
+        c.l.pop('_liqi_elem', None)
         if not c.follow:
             if c.last is not None:
                 c.delete(3, [c.last])
@@ -201,6 +209,7 @@ class JiyeliaoPlugin(PetPlugin):
             off = ma if use_magic else atk
             dfn = fx.ability(c.v, c.q, '魔防' if use_magic else '防御')
             el = ally_p.types[0] if ally_p.types else '普通'
+            c.l['_liqi_elem'] = el
             tmp_s = replace(c.s, element=el, magic=use_magic, fixed_formula=False)
             mult = fx.skill_affinity(c.u, c.v, tmp_s, c.g.common_field()).multiplier
             roll = c.g.rng.randint(80, 100)

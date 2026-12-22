@@ -344,7 +344,7 @@ def apply(c,x,actor,i,src,n,k):
         r=getattr(c,'incoming',{})
         value=damage_share(r,x.get('basis','实扣'),n)
         if not value or actor==i or not r.get('enemy',True) or getattr(c,'indirect',False):return 0
-        detail=segment(g,i,value,source=actor)
+        detail=segment(g,i,value,source=actor,enemy_skill=False)
         g.recover(False,i)
         return detail
     if op=='抬血':

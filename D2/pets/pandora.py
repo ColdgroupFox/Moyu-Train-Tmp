@@ -23,7 +23,7 @@ class PandoraPlugin(PetPlugin):
         '缚影漩涡': '迷惑并删除最近技能 PP。对手有正面强化时提升威力并尝试重置强化。',
         '欢愉藏锋': '至少 2 回合。首回合诅咒并按相邻已损增威；相邻 >1 血则追固伤耗血波及，否则回血并额外 1 回合；有阵亡厄影加魔攻、魔能与下次增威。',
         '魇梦哀歌': '敌方全技能减 PP，恢复自身其他技能 PP。相邻队友的负面强化会改变后续效果。',
-        '内讧': '敌方全队每级正面强化增加 50 威力，最多增加 320。',
+        '内讧': '敌方全体每项正面强化增加 50 威力，最多增加 400。',
     }
 
     @staticmethod
@@ -129,6 +129,10 @@ class PandoraPlugin(PetPlugin):
                 mem['saved'] = True
                 team.members[k].true_loss(team.members[k].hp)
                 p.hp = p.maximum
+                if defender.awake:
+                    game.charge(mem)
+                    p.change('魔攻', 1)
+                    self._sync_mana_immune(game, side, defender, mem)
                 local['invincible'] = game.turn
                 saved.append(k)
                 return True
@@ -265,7 +269,7 @@ class PandoraPlugin(PetPlugin):
             c.power += c.consume(40)
 
     def skill_1452(self, c):
-        c.power += min(320, 50 * sum(sum(positive(p).values()) for p in c.d.members))
+        c.power += min(400, 50 * sum(len(positive(p)) for p in c.d.members if p.hp > 0))
 
     def on_cast_after(self, c):
         if c.key == 3912 and c.out.get('strip'):

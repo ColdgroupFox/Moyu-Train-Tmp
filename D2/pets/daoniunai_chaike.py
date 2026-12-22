@@ -14,7 +14,7 @@ class DaoniunaiChaikePlugin(PetPlugin):
 
     skill_tips = {
         '柴华横溢': '净化回 50% 血，6 回合免控召乐园：威伤降 30%，用变化技当回合固伤降 40；退场赋下只队友护盾并在其用威力技后吸取自身至多 60 血。',
-        '柴影奶光': '清双方盾（成功必闪）；血低敌回 100 赋混乱标记召梦境-2 速，否则删全 1 吸敌场下 80 回队友并下次威力追固伤；最后打 100 威无属性物理固伤。必中。',
+        '柴影奶光': '清双方盾（成功必闪）；打 100 威无属性物理固伤（上限 200）；随后血低敌回 100 赋混乱标记召梦境-2 速，否则删全 1 吸敌场下 80 回队友并下次威力追固伤。必中。',
         '奶汪拳': '迷惑删本回合 PP（受固伤次数加删），回变化技 1 PP，+1 物攻增威，半血下回血追固伤；本回合升强则锁敌全队 1 回合；任意环境必中-1 速。',
         '黑暗料理': '连发 3 回合：首回合诅咒（免疫回其他 1 PP）；后续回合威力前按除物攻外正负等级追固伤。miss 无效。',
         '该你上场了': '有异常负面则净化并追固伤回首格 1 PP；非 6 号位且 6 号位存活时回合末切至 6 号位。miss 无效。',
@@ -23,7 +23,7 @@ class DaoniunaiChaikePlugin(PetPlugin):
 
     def on_enter(self, game, side, old, turn):
         front = game.battle.teams[side].front
-        sh = 100 + (front.maximum - front.hp) * 50 // 100
+        sh = min(200, 100 + (front.maximum - front.hp) * 50 // 100)
         front.shield = max(front.shield, sh)
         if front.hp * 2 < front.maximum:
             from phases import sustain
@@ -34,7 +34,7 @@ class DaoniunaiChaikePlugin(PetPlugin):
         if mem.get('local', {}).get('chaihua_active', -1) >= game.turn:
             team = game.battle.teams[side]
             m = team.members[exiting_slot]
-            sh = min(200, 50 + (m.maximum - m.hp) * 25 // 100)
+            sh = min(200, 50 + (m.maximum - m.hp) * 50 // 100)
             team.shared['next_entry_shield'] = team.shared.get('next_entry_shield', 0) + sh
             team.shared['chaike_milk_source'] = exiting_slot
 
@@ -51,14 +51,17 @@ class DaoniunaiChaikePlugin(PetPlugin):
         loc = mem.get('local', {})
         if loc.get('chaihua_active', -1) >= game.turn and main > 0:
             main = max(0, main * 70 // 100)
-        if loc.get('chaihua_fixed_turn') == game.turn and fixed > 0:
+        if loc.get('chaihua_fixed_turn') == game.turn and not loc.get('chaihua_fixed_used') and fixed > 0:
+            loc['chaihua_fixed_used'] = True
             fixed = max(1, fixed - 40)
         return main, fixed, cap
 
     def on_segment_post(self, game, side, defender, mem, result):
         if result.get('fixed_loss', 0) > 0:
             loc = mem.setdefault('local', {})
-            loc['naig_fixed_cnt'] = min(2, loc.get('naig_fixed_cnt', 0) + 1)
+            cnt = loc.get('naig_fixed_cnt', 0) if loc.get('naig_fixed_turn') == game.turn else 0
+            loc['naig_fixed_turn'] = game.turn
+            loc['naig_fixed_cnt'] = min(2, cnt + 1)
 
     def on_check_certain(self, cast, certain):
         if cast.key == 3903 and cast.g.common_field() in ENV:
@@ -70,8 +73,9 @@ class DaoniunaiChaikePlugin(PetPlugin):
             mem.setdefault('local', {})['any_stage_up_turn'] = game.turn
 
     def on_skill(self, c, sid):
-        if c.l.get('chaihua_active', -1) >= c.turn and c.s.category == '变化':
+        if not c.follow and c.l.get('chaihua_active', -1) >= c.turn and c.s.category == '变化':
             c.l['chaihua_fixed_turn'] = c.turn
+            c.l['chaihua_fixed_used'] = False
         if sid == 3901:
             cleanse(c.u)
             c.heal(c.u.maximum * 50 // 100)
@@ -83,6 +87,9 @@ class DaoniunaiChaikePlugin(PetPlugin):
                 c.u.shield = 0
                 c.v.shield = 0
                 c.sustain('dodge', 1)
+            if c.v.hp > 0:
+                dmg = min(200, max(1, (c.p.level * 2 // 5 + 2) * 100 * c.p.attack // max(1, c.q.defense) // 50 + 2))
+                c.strike(dmg)
             if c.u.hp < c.v.hp:
                 c.heal(100)
                 c.r['lost_mark'] = True
@@ -97,12 +104,9 @@ class DaoniunaiChaikePlugin(PetPlugin):
                     for idx in c.a.bench():
                         c.a.members[idx].heal(80)
                 c.l['chaiying_next_fixed'] = True
-            if c.v.hp > 0:
-                dmg = min(200, max(1, (c.p.level * 2 // 5 + 2) * 100 * c.p.attack // max(1, c.q.defense) // 50 + 2))
-                c.strike(dmg)
         elif sid == 3903:
             c.status('迷惑')
-            extra_pp = c.l.pop('naig_fixed_cnt', 0)
+            extra_pp = c.l.pop('naig_fixed_cnt', 0) if c.l.get('naig_fixed_turn') == c.turn else 0
             if c.g.selected[c.j] is not None:
                 c.delete(2 + extra_pp, slots=[c.g.selected[c.j]])
             status_slots = [idx for idx, s in enumerate(c.p.skills) if s.category == '变化']

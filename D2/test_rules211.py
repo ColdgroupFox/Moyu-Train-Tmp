@@ -22,6 +22,7 @@ def context(**kwargs):
     g.recoveries=[]
     g.before=[0,0]
     g.pp=[[[4]*4],[[3]*4]]
+    g._heal_context=lambda *args,**kw:Phases._heal_context(g,*args,**kw)
     g.heal=lambda *args:Phases.heal(g,*args)
     g.action_hook=lambda *args:Phases.action_hook(g,*args)
     g.change_pp=Mock()

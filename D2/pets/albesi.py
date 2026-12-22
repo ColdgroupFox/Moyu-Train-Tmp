@@ -47,9 +47,11 @@ class AlbesiPlugin(PetPlugin):
                         ft.front.locked = False
 
     def priority_bonus(self, game, side, pet, mem, skill):
+        if skill.category == '变化':
+            return 0
         loc = mem.get('local', {})
         if loc.get('xushi', -1) >= game.turn:
-            if skill.element == '石' and skill.category != '变化':
+            if skill.element == '石':
                 return -1
             if skill.element == '恶魔':
                 return 1
@@ -78,13 +80,13 @@ class AlbesiPlugin(PetPlugin):
         params = {}
         if cast.key == 1452 and cast.l.get('xushi', -1) >= cast.turn:
             foe_team = cast.b.teams[1 - cast.i]
-            max_foe_pos = max((max(positive(m).values(), default=0) for m in foe_team.members if m.hp > 0), default=0)
+            max_foe_pos = max((max(positive(foe_team.members[idx]).values(), default=0) for idx in foe_team.bench()), default=0)
             if max_foe_pos > 0:
                 params['atk_stage_override'] = min(6, cast.u.stages.get('魔攻', 0) + max_foe_pos)
         if cast.key == 3244 and cast.l.get('qizheng', -1) >= cast.turn:
-            cur_md = cast.v.stages.get('魔防', 0)
-            if cur_md > 0:
-                params['def_stage_override'] = max(-3, -cur_md)
+            max_def = max(cast.v.stages.get('防御', 0), cast.v.stages.get('魔防', 0))
+            if max_def > 0:
+                params['def_stage_override'] = max(-3, -max_def)
         return params
 
     def on_check_certain(self, cast, certain):
@@ -104,7 +106,7 @@ class AlbesiPlugin(PetPlugin):
         return main, fixed, cap
 
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
-        if defender.awake and n > 0 and getattr(game, '_segment_effective', False) and mem.get('jiaoxia', 0) > 0:
+        if defender.awake and n > 100 and getattr(game, '_segment_effective', False) and mem.get('jiaoxia', 0) > 0:
             mem['jiaoxia'] -= 1
             cap = 100 if cap is None else min(cap, 100)
         return n, cap
@@ -136,7 +138,7 @@ class AlbesiPlugin(PetPlugin):
             cast.field('陨石', 3, True)
             if cast.last is not None:
                 cast.delete(2, [cast.last])
-        if cast.key == 3242 and not cast.follow:
+        if cast.key == 3242 and not cast.follow and (hit or cast.first):
             opp = 1 - cast.i
             opp_pet = cast.g.info(opp)[0]
             foe_sel = cast.g.selected[opp]
@@ -241,7 +243,7 @@ class AlbesiPlugin(PetPlugin):
             self._gain_jiaoxia(c.g, c.i, c.m, 1)
         if c.key == 1452 and c.i != c.j and c.l.get('xushi', -1) >= c.turn and c.v.hp > 0:
             foe_team = c.b.teams[1 - c.i]
-            pos_n = sum(len(positive(m)) for m in foe_team.members if m.hp > 0)
+            pos_n = sum(len(positive(foe_team.members[idx])) for idx in foe_team.bench())
             if pos_n > 0:
                 c.strike(min(150, 30 * pos_n))
         if c.key == 3243 and c.output > 0 and c.u.hp > 0:

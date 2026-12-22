@@ -1,6 +1,6 @@
 """权天使·肆意（2985）宠物插件。"""
 from phases import remaining_sustain
-from pets.base import PetPlugin, cleanse, positive, reset
+from pets.base import PetPlugin, cleanse, positive, reset, is_negative_immune
 
 
 class QuantianshiSiyiPlugin(PetPlugin):
@@ -13,7 +13,7 @@ class QuantianshiSiyiPlugin(PetPlugin):
     independent_skills = {2733: ('效果',)}
     crest = ('#ffd866', '#b8860b', 'M24 6l5 12h13l-10 8 4 12-12-8-12 8 4-12L6 18h13z')
     skill_tips = {
-        '青霄松风': '净化回 50% 血，6 回合免控免负召曙光；期间威伤+20%、免概率暴击、受任意伤-30%。',
+        '青霄松风': '净化回 50% 血，8 回合免控免负召曙光；期间威伤+20%、免概率暴击、受任意伤-30%。',
         '飞宇云浮': '连续 3 回合：首回合净+1 魔攻并先手反弹/后手降魔防；后续回血；青霄松风 PP 耗尽时额外免控 3 回合并追固伤。miss 仍生效。',
         '神意凌风': '迷惑（免疫删全 1 PP）；打恶魔必暴否则为队友回 30% 威伤；曙光波及 30% 威伤；青霄松风耗尽直接删全 2 PP。必中。',
         '乘风万里': '强重置敌正面并按青霄松风 PP 增威（无正面回其他技 PP）；威后追 20%/曙光 25% 敌已损固伤；青霄松风耗尽删本回合 3 PP。必中。',
@@ -52,20 +52,20 @@ class QuantianshiSiyiPlugin(PetPlugin):
         if cast.l.pop('chengfeng_after', False) and cast.v.hp > 0:
             lost = cast.v.maximum - cast.v.hp
             if cast.g.common_field() == '曙光':
-                amt = min(500, lost * 25 // 100)
+                amt = lost * 25 // 100
             else:
-                amt = min(400, lost * 20 // 100)
+                amt = lost * 20 // 100
             if amt > 0:
                 cast.strike(amt)
 
     def skill_2732(self, c):
         cleanse(c.u)
         c.heal(c.u.maximum * 50 // 100)
-        c.extend_sustain('immune', 6)
-        c.sustain('negative', 6)
+        c.extend_sustain('immune', 8)
+        c.sustain('negative', 8)
         c.u.immune_down = True
-        c.sustain('qingxiao', 6)
-        c.field('曙光', 6, True)
+        c.sustain('qingxiao', 8)
+        c.field('曙光', 8, True)
 
     def skill_2733(self, c):
         if not c.follow:
@@ -76,7 +76,8 @@ class QuantianshiSiyiPlugin(PetPlugin):
         ex = self._2732_exhausted(c, missing_counts_as_exhausted=True)
         if step == 1:
             cleanse(c.u)
-            c.u.change('魔攻', 1)
+            if c.u.stages.get('魔攻', 0) < 3:
+                c.u.change('魔攻', 1)
             if c.first:
                 c.l['bounce'] = c.turn
             else:
@@ -126,9 +127,10 @@ class QuantianshiSiyiPlugin(PetPlugin):
 
     def skill_2753(self, c):
         if c.status('烧伤') == '免疫':
-            row = c.v.change('防御', -2, force=False)
-            if row['old'] != row['new']:
-                c.strike(100)
-            else:
+            immune_neg = is_negative_immune(c.v, c.r, c.turn)
+            if immune_neg:
                 c.strike(200)
                 c.delete(2)
+            else:
+                c.strike(100)
+                c.v.change('防御', -2, force=False)

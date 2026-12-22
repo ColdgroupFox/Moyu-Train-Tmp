@@ -20,8 +20,8 @@ class DouzhanShengfoPlugin(PetPlugin):
     own_restore_exception_skills = frozenset({2137})
     crest = ('#ffca28', '#e65100', 'M24 6l8 10h8l-6 10 4 14-10-6-10 6 4-14-6-10h8z')
     skill_tips = {
-        '大品天仙决': '连续 5 回合每回合回（25%+4%*正面项数）血，并将攻防魔防速负级倒置翻倍、0 级置 1（物攻置 2）。',
-        '七十二变': '非强重置敌正负面，威后按威伤与重置量回血；大品回合连发 3 回合固伤并停用大品强化；非大品+30 威闪后手锁强、3 回合降克制伤且下回合起克制翼虫萌恶魔。必中。',
+        '大品天仙决': '连续 5 回合每回合回（25%+4%*正面等级数，上限 50%）血，并将攻防魔防速负级倒置翻倍、0 级置 1（物攻置 2）。',
+        '七十二变': '非强重置敌正负面，威后按威伤与重置项数回血；大品回合连发 3 回合固伤（上限自身 40% 最大精力）并停用大品强化；非大品+30 威闪后手（仅对手无强化时净化锁强）、3 回合降克制伤且任意技能对翼萌毒虫必暴。必中。',
         '法天象地': '未受伤必中+30 威（回 20% 威伤），受伤回 50% 威伤；恐惧（免疫降敌回复）；非化境删最近 3 PP 回其他 1 PP。miss 仍触发非化境吸 PP。',
         '救命毫毛': '删全 1 回其他及空 PP 技；召化境 5 回合（失败反转敌后手回血）；1 回合内致死锁 1 血回至 50% 并反打敌场下最高血。miss 仍生效且 PP 免删不可回。',
         '火眼金睛': '烧伤对手，免疫时若物防可降则 100 固伤降 2 物防，否则 200 固伤删全 2 PP。必中。',
@@ -72,10 +72,15 @@ class DouzhanShengfoPlugin(PetPlugin):
                 cast.delete(3, [prev])
             cast.restore(1, exclude=cast.k)
 
+    def on_before_power_hit(self, cast):
+        if cast.i != cast.j and remaining_sustain(cast.l, 'qishi_crit', cast.turn) > 0:
+            if set(cast.v.types) & {'翼', '萌', '毒', '虫'}:
+                cast.out['force_crit'] = True
+
     def on_cast_after(self, cast):
         if cast.l.pop('qishi_after', False) and cast.output > 0:
-            abs_sum = cast.l.pop('qishi_reset_abs', 0)
-            cast.heal(cast.output * 50 // 100 + 30 * abs_sum)
+            item_cnt = cast.l.pop('qishi_reset_items', 0)
+            cast.heal(cast.output * 50 // 100 + 30 * item_cnt)
         if cast.l.pop('fatian_after', False) and cast.output > 0:
             pct = 20 if cast.l.pop('fatian_unhurt', False) else 50
             cast.heal(cast.output * pct // 100)
@@ -89,8 +94,8 @@ class DouzhanShengfoPlugin(PetPlugin):
         if not c.follow:
             c.sustain('dapin', 5)
             c.l.pop('dapin_no_stage', None)
-        pos_cnt = len(positive(c.u))
-        c.heal(c.u.maximum * (25 + 4 * pos_cnt) // 100)
+        pos_lv = sum(positive(c.u).values())
+        c.heal(c.u.maximum * min(50, 25 + 4 * pos_lv) // 100)
         if not c.l.get('dapin_no_stage'):
             for st in ('攻击', '防御', '魔防', '速度'):
                 cur = c.u.stages.get(st, 0)
@@ -104,8 +109,9 @@ class DouzhanShengfoPlugin(PetPlugin):
     def skill_2135(self, c):
         if not c.follow:
             had_any = any(v != 0 for v in c.v.stages.values())
-            abs_sum = reset_all(c.v, force=False)
-            c.l['qishi_reset_abs'] = abs_sum
+            item_cnt = sum(1 for v in c.v.stages.values() if v != 0)
+            reset_all(c.v, force=False)
+            c.l['qishi_reset_items'] = item_cnt
             c.l['qishi_after'] = True
             if remaining_sustain(c.l, 'dapin', c.turn) > 0:
                 c.l['dapin_in_cast'] = True
@@ -113,18 +119,18 @@ class DouzhanShengfoPlugin(PetPlugin):
             else:
                 c.l['dapin_in_cast'] = False
                 c.power += 30
-                if abs_sum > 0:
-                    c.power += 10 * abs_sum
+                if item_cnt > 0:
+                    c.power += 10 * item_cnt
                 c.sustain('later', 1)
-                if not had_any or abs_sum > 0:
+                if not had_any:
                     cleanse(c.u)
                     for st in ('攻击', '防御', '魔攻', '魔防', '速度', '命中', '闪避'):
                         c.a.lock_stage(st, duration=3, source='qishi')
                 c.sustain('qishi_red', 3)
-                c.l['qishi_crit_until'] = c.turn + 2
+                c.sustain('qishi_crit', 3)
         if c.l.get('dapin_in_cast'):
             own_abs = sum(abs(v) for v in c.u.stages.values())
-            dmg = min(c.v.maximum * 40 // 100, c.p.attack * 20 // 100 + 40 * own_abs)
+            dmg = min(c.u.maximum * 40 // 100, c.p.attack * 20 // 100 + 40 * own_abs)
             if dmg > 0:
                 c.strike(dmg)
             if not c.follow:
@@ -133,9 +139,6 @@ class DouzhanShengfoPlugin(PetPlugin):
                 for idx, s in enumerate(c.p.skills):
                     if s.sid == 2134 and c.own[idx] <= 2:
                         c.restore(1, slots=[idx])
-        elif not c.follow and c.l.get('qishi_crit_until', -1) > c.turn:
-            if set(c.v.types) & {'翼', '虫', '萌', '恶魔'}:
-                c.out['force_crit'] = True
 
     def skill_2136(self, c):
         evaded_fear = (
@@ -145,7 +148,7 @@ class DouzhanShengfoPlugin(PetPlugin):
             or c.r.get('element_dodge', {}).get(c.s.element, -1) >= c.turn
         )
         if not evaded_fear and c.status('恐惧') == '免疫':
-            c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 30, 3)
+            c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 30, 2)
         unhurt = c.g.hurt[c.i] == 0
         c.l['fatian_unhurt'] = unhurt
         if unhurt:

@@ -261,16 +261,16 @@ class OrpheusPlugin(PetPlugin):
             cur = foe_loc.get('orpheus_scale', 0)
             added = 0
             if cur == 0:
-                added = foe_team.active + 1
-            else:
+                added += foe_team.active + 1
+            if cur + added > 0:
                 foe_sel = c.g.selected[foe_side]
                 if foe_sel is not None:
                     diff = abs(c.s.priority - foe_pet.skills[foe_sel].priority)
                     if diff == 1:
-                        added = 1
+                        added += 1
                         c.restore(1, slots=[0])
                     elif diff == 0:
-                        added = 2
+                        added += 2
                         c.g.change_pp(foe_side, -1)
                         c.restore(1)
             if added > 0:
@@ -280,6 +280,8 @@ class OrpheusPlugin(PetPlugin):
                     if res.get('output'):
                         c.g.recover(False, foe_side)
                     c.log('羽换宫移固伤', **res)
+                    if c.u.hp > 0:
+                        c.g.heal(c.i, new_val, source='真实回血')
         elif c.s.targets_enemy and c.i != c.j:
             c.g.change_pp(foe_side, -1)
             non_empty = [idx for idx, v in enumerate(c.own) if idx != c.k and v > 0]

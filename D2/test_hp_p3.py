@@ -22,8 +22,11 @@ class Health(TestCase):
         p=Subject(2000,100)
         for i,(op,n) in enumerate([('增疗',10),('增疗',25),('减疗',10),('减疗',20)]):
             p.modify(str(i),op,'全部',n,1)
-        self.assertEqual(Healing().apply(p,1000),945)
-        self.assertEqual(Healing().apply(p,100),94)
+        self.assertEqual(Healing().apply(p,1000),1080)
+        self.assertEqual(Healing().apply(p,100),108)
+        p.hp=100
+        p.modify('overwrite','减疗','全部',10,1)
+        self.assertEqual(Healing().apply(p,1000),1215)
 
     def test_environment(self):
         p=Subject(500,20,types=('萌',))

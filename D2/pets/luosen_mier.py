@@ -175,7 +175,7 @@ class LuosenMierPlugin(PetPlugin):
             if c.g.common_field() == '芬芳':
                 cur_left = c.g.board.sides[c.i].left
                 if cur_left > 10:
-                    c.b.confined[c.j] = max(c.b.confined[c.j], 1)
+                    c.b.confined[1 - c.i] = max(c.b.confined[1 - c.i], 1)
                     adjust_board(c.g, '环境', 6 - cur_left)
                 elif 1 <= cur_left <= 10 and c.g.selected[c.j] is not None:
                     c.delete(3, slots=[c.g.selected[c.j]])

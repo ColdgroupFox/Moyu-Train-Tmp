@@ -277,7 +277,6 @@ class SalemPlugin(PetPlugin):
         if c.g.common_field() == '星云':
             c.l['later'] = max(c.turn, c.l.get('later', -1))
         reset(c.v, force=c.m.get('songs', 0) > 0)
-        c.strike(min(120, c.q.resist * 20 // 100))
         c.l['yingkong_next_prio'] = 1
         if c.i != c.j and self._is_charmed(c.m, c.d.active):
             yaojie_slots = [idx for idx, s in enumerate(c.p.skills) if s.sid == 3810]
@@ -306,7 +305,17 @@ class SalemPlugin(PetPlugin):
         if not power and getattr(cast, 'liuyun_measuring', False):
             cast.liuyun_fixed = result['output']
 
+    def on_exit(self, game, side, exiting_slot, pet, mem):
+        foe = game.battle.teams[1 - side]
+        source = f'chunbai_{side}_{exiting_slot}'
+        for lock in foe.stage_locks.values():
+            if lock['source'] == source:
+                lock['left'] = None
+                lock['until_exit_slot'] = foe.active
+
     def on_cast_after(self, c):
+        if c.key == 3813 and not c.follow and c.v.hp:
+            c.strike(min(120, c.q.resist * 20 // 100))
         if c.l.pop('liuyun_reset_bonus', False) and c.output > 0:
             amt = min(150, c.output * 35 // 100)
             if c.v.hp:

@@ -14,7 +14,7 @@ class DujiaoJinqiPlugin(PetPlugin):
     skill_pool = (3735, 3736, 3737, 3738, 2280)
     self_target_skills = frozenset({3735})
     independent_skills = {3736: ('效果',)}
-    innate_immunities = frozenset({'烧伤', '中毒', '剧毒', '诅咒'})
+    innate_immunities = frozenset({'烧伤', '中毒', '剧毒', '寄生', '诅咒'})
     crest = (
         '#98f5b1',
         '#2d7a47',
@@ -112,7 +112,7 @@ class DujiaoJinqiPlugin(PetPlugin):
 
     def on_cast_after(self, c):
         if c.p.awake and c.output > 0:
-            amt = c.output * 50 // 100
+            amt = c.output * 30 // 100
             if c.g.fields.environment.active == '芬芳':
                 amt *= 2
             self._add_lingli(c.u, c.m, amt, True)
@@ -163,7 +163,7 @@ class DujiaoJinqiPlugin(PetPlugin):
             c.strike(min(200, trace['result']))
         env = c.g.fields.environment.active
         if env != '芬芳':
-            add = max(0, min(400, c.u.shield + 100) - c.u.shield)
+            add = max(0, min(200, c.u.shield + 100) - c.u.shield)
             if add > 0:
                 c.u.give_shield(add, stack=True)
             if env:
@@ -194,7 +194,7 @@ class DujiaoJinqiPlugin(PetPlugin):
         if env == '芬芳':
             c.u.change('魔攻', 1)
             from affinity import calculate as calc_aff
-            if calc_aff('草', c.v.types).multiplier < 1:
+            if any(calc_aff('草', (t,)).multiplier < 1 for t in c.v.types):
                 c.out['force_crit'] = True
         elif env:
             rounds = c.g.fields.environment.rounds

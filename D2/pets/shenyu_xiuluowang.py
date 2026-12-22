@@ -3,7 +3,7 @@ import math
 import rules215 as fx
 import status_core
 from phases import remaining_sustain
-from pets.base import PetPlugin, reset
+from pets.base import PetPlugin, reset, is_negative_immune
 
 
 class ShenyuXiuluowangPlugin(PetPlugin):
@@ -30,11 +30,11 @@ class ShenyuXiuluowangPlugin(PetPlugin):
             foe_pet, _ = game.info(foe_side)
             foe_front = game.battle.teams[foe_side].front
             cnt = 0
-            if foe_pet.defense <= pet.attack:
+            if pet.attack > foe_pet.defense:
                 cnt += 1
             if game.battle.teams[foe_side].immune or foe_front.defence.get('self_expel_immune'):
                 cnt += 1
-            if not foe_front.immune_down:
+            if not is_negative_immune(foe_front, game.info(foe_side)[1].get('local'), game.turn):
                 cnt += 1
             mem.setdefault('local', {})['yuanyan'] = cnt
 
@@ -57,7 +57,7 @@ class ShenyuXiuluowangPlugin(PetPlugin):
         if remaining_sustain(cast.r, 'zhenyu', cast.turn) > 0:
             atk_stat = '魔攻' if cast.s.magic else '攻击'
             foe_lv = cast.u.stages.get(atk_stat, 0)
-            own_abs = abs(cast.v.stages.get('攻击', 0))
+            own_abs = abs(cast.v.stages.get(atk_stat, 0))
             return {'atk_stage_override': max(-6, foe_lv - own_abs)}
         return {}
 
@@ -74,14 +74,14 @@ class ShenyuXiuluowangPlugin(PetPlugin):
     @staticmethod
     def _shield_to_hp(c):
         if c.v.shield > 0 and c.v.hp < c.v.maximum:
-            amt = max(c.v.shield, c.v.maximum - c.v.hp)
+            amt = min(c.v.shield, c.v.maximum - c.v.hp)
             c.strike(amt)
             c.v.heal(amt)
 
     def skill_2393(self, c):
         c.l.get('durations', {}).pop('wubian', None)
         c.l.pop('wubian', None)
-        if any(pp > 0 for pp in c.own):
+        if any(pp > 0 for i, pp in enumerate(c.own) if i != c.k):
             for idx, s in enumerate(c.p.skills):
                 if s.sid == 2394:
                     c.g.change_pp(c.i, 1, slots=[idx], allow_protected=True)
@@ -102,7 +102,7 @@ class ShenyuXiuluowangPlugin(PetPlugin):
     def skill_2394(self, c):
         c.l.get('durations', {}).pop('zhenyu', None)
         c.l.pop('zhenyu', None)
-        if any(pp > 0 for pp in c.own):
+        if any(pp > 0 for i, pp in enumerate(c.own) if i != c.k):
             for idx, s in enumerate(c.p.skills):
                 if s.sid == 2393:
                     c.g.change_pp(c.i, 1, slots=[idx], allow_protected=True)
@@ -152,7 +152,7 @@ class ShenyuXiuluowangPlugin(PetPlugin):
                 c.delete(bad)
                 c.restore(bad)
             should_expel = (step == 1 and not c.g.immune(c.j, '烧伤')) or (
-                step == 2 and c.g.common_field() != '暴晒' and not c.v.immune_down
+                step == 2 and c.g.common_field() != '暴晒' and not is_negative_immune(c.v, c.r, c.turn)
             )
             if should_expel:
                 res = c.b.expel(c.i, c.j)

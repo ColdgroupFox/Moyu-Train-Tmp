@@ -13,7 +13,7 @@ class MingguangQilianPlugin(PetPlugin):
     repeat_skills = {1912: 2}
 
     skill_tips = {
-        '重溟掠影': '净化回 50% 血，6 回合免控召阴雨：受任伤赋敌毒素并中毒（12 层禁回血），敌无法净化掉血异常且掉血异常伤+20%，自身降伤 30%~50%。',
+        '重溟掠影': '净化回 50% 血，6 回合免控召阴雨：受任伤赋敌毒素并中毒（12 层禁回血），敌无法净化掉血异常且掉血异常伤+25%，自身降伤 30%~50%。',
         '飞缨破浪': '+1 魔攻删本回合 PP 回其他 1 PP，免疫后手异常赋 2 层毒素；任意天气增威，任意环境清场额外发动 1 回合固伤并强消敌正面。必中。',
         '毒素渗透': '按毒素回血/降魔防/低血 999 固伤；诅咒；敌有掉血异常威伤+50%回其他 1；未受伤使下只登场中毒；敌退场+1 速额外发动赋 4 层毒素。miss 无效。',
         '暗流鱼阵': '连发 3 回合：首回合致盲敌最近技能 3 次；每回合随机降强化并打固伤、删最近 1~2 PP。必中。',
@@ -29,7 +29,7 @@ class MingguangQilianPlugin(PetPlugin):
         for m in game.battle.teams[opp].members:
             if active:
                 m.defence['no_cleanse_dot'] = True
-                m.defence['dot_vuln_pct'] = 20
+                m.defence['dot_vuln_pct'] = 25
             else:
                 m.defence.pop('no_cleanse_dot', None)
                 m.defence.pop('dot_vuln_pct', None)
@@ -53,33 +53,44 @@ class MingguangQilianPlugin(PetPlugin):
                 fixed = max(0, fixed * (100 - red) // 100)
         return main, fixed, cap
 
+    def _grant_toxin(self, game, side, mem, amount, respect_turn_cap=True):
+        if amount <= 0:
+            return 0
+        opp = 1 - side
+        if game.battle.teams[opp].front.hp <= 0:
+            return 0
+        loc = mem.setdefault('local', {})
+        add = amount
+        if respect_turn_cap:
+            cnt = loc.get('toxin_turn_cnt', 0) if loc.get('toxin_turn') == game.turn else 0
+            add = min(add, max(0, 3 - cnt))
+            if add <= 0:
+                return 0
+            loc['toxin_turn'] = game.turn
+            loc['toxin_turn_cnt'] = cnt + add
+        floc = game.info(opp)[1].setdefault('local', {})
+        tox = min(12, floc.get('toxin', 0) + add)
+        floc['toxin'] = tox
+        if tox >= 12:
+            floc['blocked'] = game.turn + 999
+        return add
+
     def on_segment_post(self, game, side, defender, mem, result):
         loc = mem.get('local', {})
         if loc.get('chongming_active', -1) >= game.turn and result.get('output', 0) > 0:
             opp = 1 - side
-            foe_front = game.battle.teams[opp].front
-            if foe_front.hp > 0:
-                cnt_turn = loc.get('chongming_dot_turn', -1)
-                cnt = loc.get('chongming_dot_cnt', 0) if cnt_turn == game.turn else 0
-                if cnt < 3:
-                    loc['chongming_dot_turn'] = game.turn
-                    loc['chongming_dot_cnt'] = cnt + 1
-                    floc = game.info(opp)[1].setdefault('local', {})
-                    tox = min(12, floc.get('toxin', 0) + 1)
-                    floc['toxin'] = tox
+            if game.battle.teams[opp].front.hp > 0:
+                added = self._grant_toxin(game, side, mem, 1, respect_turn_cap=True)
+                if added > 0:
                     game.apply_status(opp, '中毒', source=side)
-                    if tox >= 12:
-                        floc['blocked'] = game.turn + 999
 
     def on_immune_block(self, game, side, pet, mem, status):
         if mem.get('local', {}).get('feiying_imm_turn') == game.turn:
-            opp = 1 - side
-            floc = game.info(opp)[1].setdefault('local', {})
-            floc['toxin'] = min(12, floc.get('toxin', 0) + 2)
+            self._grant_toxin(game, side, mem, 2, respect_turn_cap=True)
 
     def on_attack_params(self, cast):
-        if cast.r.get('toxin_md_down', -1) >= cast.turn:
-            return {'def_pct': 70}
+        if cast.r.get('toxin_md_down', -1) >= cast.turn and cast.s.magic:
+            return {'def_pct': 85}
         return {}
 
     def on_attack_scale(self, cast):
@@ -123,10 +134,13 @@ class MingguangQilianPlugin(PetPlugin):
                 restart_follow(c.l, c.k, 1)
         elif sid == 3865:
             if c.follow:
-                c.r['toxin'] = min(12, c.r.get('toxin', 0) + 4)
+                self._grant_toxin(c.g, c.i, c.m, 4, respect_turn_cap=False)
                 return
             tox = c.r.get('toxin', 0)
+            c.power += 10 * tox
             if tox >= 1:
+                if c.v.hp > 0:
+                    c.strike(10 * tox)
                 c.heal(10 * tox)
             if tox >= 6:
                 c.r['toxin_md_down'] = c.turn + 2
@@ -162,7 +176,7 @@ class MingguangQilianPlugin(PetPlugin):
             if cf == '阴雨':
                 from extensions214 import adjust_board
                 adjust_board(c.g, '天气', 2)
-                c.power += 10 * c.g.board.sides[c.i].left
+                c.power += min(60, 10 * c.g.board.sides[c.i].left)
             elif cf and cf != '锁定':
                 from extensions214 import adjust_board
                 kind = '天气' if c.g.fields.weather.active else '环境'

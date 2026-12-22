@@ -8,6 +8,8 @@ from pets.base import PetPlugin, cleanse
 
 class CynthiaPlugin(PetPlugin):
     converted_crit_flag = True
+    converted_real_stats = True
+    miasma_self_boost = True
     name = '弥迹辛西娅'
     default_talent = 99
     default_skills = (3489, 3490, 3492, 3493)
@@ -24,7 +26,7 @@ class CynthiaPlugin(PetPlugin):
         '瑰姿沐兰': '净化回血 50%，免疫异常并召唤芬芳 6 回合；回合内双防视提升 20%，非神草固伤减 60~100；低血主动威力前召芬芳 5 回合并回星临苏物 1 PP。',
         '星临苏物': '必中，视为攻击性技能。采撷敌阵亡队友已滋养花蕾并重置其强化加魔攻删敌 2 PP；未滋养补滋养 1 次，已采撷打固伤回含英游仙 PP；回血并 5 回合免控、每回合回队友血、含英先手 +1、非芬芳魔攻置 1/2 级。',
         '翠芽扶疏': '必中，连续 3 回合。每回合按自身正面魔攻降威；首回合先手闪后手、后手召芬芳 3 回合；后续回合基础先手低 1 点必先（高于梦境）；末回合召芬芳 6 回合、魔攻置 1 级，滋养或清天气/锁定无场地。',
-        '含英游仙': '寄生对手，持有采撷花蕾必中并增威；净化自身并删对手本回合主动技能 3 PP；已采撷前段 80 固伤回血并回空 PP 瑰姿 2 PP；敌血 >=70% 回皓彩 PP、>=50% 下招无视正面魔防（miss 仍生效）。',
+        '含英游仙': '寄生对手，持有采撷花蕾必中并增威。删本回合主动技 3 PP，净化成功再加 1。已采撷时固伤与回复均为 80 加已损精力 10%，上限 120，并回空 PP 瑰姿 2 PP。敌血 ≥70% 回皓彩 PP、≥50% 下招无视正面魔防（miss 仍生效）。',
         '皓彩泽芳': '必中。沉睡（免疫则恐惧）；删全技 1 PP（无环境或环境 >=5 回合删 2 PP）并回其他技 1 PP；未采撷已滋养增威；敌血 <50% 威力后追加 20% 已损固伤（上限 150）。',
     }
 
@@ -34,8 +36,9 @@ class CynthiaPlugin(PetPlugin):
     def _bud(self, mem, slot):
         return mem.get('foe_buds', {}).get(str(slot))
 
-    def _unplucked_count(self, mem):
-        return sum(1 for b in mem.get('foe_buds', {}).values() if not b['plucked'])
+    def _unplucked_count(self, mem, team):
+        return sum(1 for k, mate in enumerate(team.members) if mate.hp
+                   and (bud := self._bud(mem, k)) and bud['nourished'] and not bud['plucked'])
 
     def _cleanup_foe_switched(self, game, side, mem):
         loc = mem.get('local', {})
@@ -70,7 +73,7 @@ class CynthiaPlugin(PetPlugin):
         self._cleanup_foe_switched(game, side, mem)
         loc = mem.get('local', {})
         if loc.get('xinglin', -1) >= game.turn:
-            amt = 60 + 10 * mem.get('plucked_count', 0)
+            amt = min(100, 60 + 10 * mem.get('plucked_count', 0))
             for k in team.bench():
                 team.members[k].heal(amt)
 
@@ -92,6 +95,18 @@ class CynthiaPlugin(PetPlugin):
             return 2
         return 0
 
+    def on_exit(self, game, side, exiting_slot, pet, mem):
+        team = game.battle.teams[1 - side]
+        loc = game.info(1 - side)[1]['local']
+        if loc.pop('cynthia_locked', False) and not any(
+            loc.get(k) for k in ('bore_locked', 'nanyan_locked', 'pijia_locked', 'bubian_locked')
+        ):
+            team.front.locked = False
+        # 三档双损仍可被同档新效果顶替，随受术者退场清除。
+        cp = mem['local'].get('caixie_pressure')
+        if cp and cp.get('active') and cp['target'] == [1 - side, team.active]:
+            loc.setdefault('pressure', []).append((3, ''))
+
     def on_foe_exit(self, game, owner_side, foe_side, exiting_slot, owner_pet, owner_mem):
         loc = owner_mem.get('local', {})
         if loc.get('reduce_heal_target') == exiting_slot:
@@ -108,7 +123,7 @@ class CynthiaPlugin(PetPlugin):
         return 0, 0, False
 
     def on_team_heal_rate(self, game, owner_side, owner_slot, target_side, pet, mem):
-        if not pet.awake or target_side == owner_side:
+        if target_side == owner_side:
             return 0, 0, False
         bud = self._bud(mem, game.battle.teams[target_side].active)
         if bud and not bud['plucked'] and bud['nourished'] > 0:
@@ -133,7 +148,7 @@ class CynthiaPlugin(PetPlugin):
             fixed = max(0, fixed - red)
         if defender.awake and main > 0 and game.common_field() != '芬芳':
             p = game.battle.teams[side].front
-            limit = p.maximum * (35 + 5 * mem.get('plucked_count', 0)) // 100
+            limit = p.maximum * (30 + 5 * mem.get('plucked_count', 0)) // 100
             if fixed == 0:
                 cap = limit if cap is None else min(cap, limit)
             else:
@@ -156,7 +171,6 @@ class CynthiaPlugin(PetPlugin):
         if (
             cast.p.awake
             and cast.p.talent == '生息'
-            and not cast.follow
             and cast.s.magic
             and cast.m.get('plucked_count', 0) > 0
             and cast.g.common_field() == '芬芳'
@@ -181,7 +195,7 @@ class CynthiaPlugin(PetPlugin):
         cast.l['foe_was_plucked'] = bool(cast.i != cast.j and bud and bud['plucked'])
         if not cast.follow and cast.s.category != '变化':
             if cast.l.get('guizi', -1) >= cast.turn:
-                pct = 60 + 5 * cast.m.get('plucked_count', 0)
+                pct = min(70, 60 + 5 * cast.m.get('plucked_count', 0))
                 if cast.u.hp * 100 <= cast.u.maximum * pct:
                     cast.field('芬芳', 5)
                     xinglin_slots = [idx for idx, s in enumerate(cast.p.skills) if s.sid == 3490]
@@ -189,7 +203,7 @@ class CynthiaPlugin(PetPlugin):
                         cast.restore(1, slots=xinglin_slots)
             if cast.p.awake and cast.p.talent == '生息' and cast.power > 0 and cast.l.get('foe_was_plucked'):
                 pos_items = sum(1 for v in cast.v.stages.values() if v > 0)
-                cast.power += min(80, 10 + 15 * pos_items)
+                cast.power += min(60, 10 + 15 * pos_items)
 
     def on_before_power_hit(self, cast):
         if cast.l.get('xinglin', -1) >= cast.turn and cast.g.common_field() != '芬芳':
@@ -197,8 +211,6 @@ class CynthiaPlugin(PetPlugin):
             cur = cast.u.stages.get('魔攻', 0)
             if cur < target_lv:
                 cast.u.change('魔攻', target_lv - cur)
-
-    def on_before_power_hit(self, cast):
         if cast.l.pop('hanying_ignore_def', False):
             cast.l['hanying_ignore_armed'] = True
 
@@ -211,6 +223,8 @@ class CynthiaPlugin(PetPlugin):
 
     def skill_3490(self, c):
         if c.i != c.j:
+            # 未觉醒也能由星临本身建立前排滋养标记，不触发血脉的全队滋养。
+            c.m.setdefault('foe_buds', {}).setdefault(str(c.d.active), {'nourished': 0, 'plucked': False})
             dead_plucked = []
             for k, mate in enumerate(c.d.members):
                 if not mate.hp:
@@ -222,8 +236,6 @@ class CynthiaPlugin(PetPlugin):
                 for _, mate, bud in dead_plucked:
                     bud['plucked'] = True
                     c.m['plucked_count'] = c.m.get('plucked_count', 0) + 1
-                    if c.p.awake:
-                        c.restore(1)
                     reset_items += sum(1 for v in mate.stages.values() if v != 0)
                     mate.stages.clear()
                 c.u.change('魔攻', max(1, (reset_items + 1) // 2))
@@ -237,7 +249,7 @@ class CynthiaPlugin(PetPlugin):
                 hanying_slots = [idx for idx, s in enumerate(c.p.skills) if s.sid == 3492]
                 if hanying_slots:
                     c.restore(1, slots=hanying_slots)
-        c.heal(150 + 25 * self._unplucked_count(c.m))
+        c.heal(min(c.u.maximum * 35 // 100, 150 + 25 * self._unplucked_count(c.m, c.b.teams[1-c.i])))
         c.extend_sustain('immune', 5)
         c.sustain('xinglin', 5)
 
@@ -277,14 +289,17 @@ class CynthiaPlugin(PetPlugin):
         plucked = c.m.get('plucked_count', 0)
         if plucked > 0:
             c.power += 15 * plucked
+        before = len(c.u.ticks) + sum(n < 0 for n in c.u.stages.values())
         cleanse(c.u)
+        cleansed = len(c.u.ticks) + sum(n < 0 for n in c.u.stages.values()) < before
         # 对方已选定主动技能但尚未行动时也删该槽。换宠或取消指令时没有目标。
         foe_sel = c.g.selected[c.j]
         if c.i != c.j and foe_sel is not None and foe_sel in (c.r.get('selected'), c.r.get('cast')):
-            c.delete(3, slots=[foe_sel])
+            c.delete(3 + int(cleansed), slots=[foe_sel])
         if c.l.get('foe_was_plucked'):
-            c.strike(80)
-            c.heal(80 + (c.u.maximum - c.u.hp) * 10 // 100)
+            amount = min(120, 80 + (c.u.maximum - c.u.hp) // 10)
+            c.strike(amount)
+            c.heal(amount)
             guizi_slots = [idx for idx, s in enumerate(c.p.skills) if s.sid == 3489 and c.own[idx] == 0]
             if guizi_slots:
                 c.restore(2, slots=guizi_slots)
@@ -329,11 +344,10 @@ class CynthiaPlugin(PetPlugin):
         foe_team = c.b.teams[1 - c.i]
         for k in foe_team.bench():
             bud = self._bud(c.m, k)
-            if bud and not bud['plucked']:
-                if bud['nourished'] < 3:
-                    bud['nourished'] += 1
+            if bud and not bud['plucked'] and bud['nourished'] < 3:
+                bud['nourished'] += 1
                 foe_team.members[k].heal(20)
-        if c.i != c.j and c.l.get('foe_was_plucked'):
+        if c.s.category != '变化' and c.i != c.j and c.l.get('foe_was_plucked'):
             c.l['reduce_heal_target'] = c.d.active
             if c.p.talent == '生息':
                 c.v.locked = True

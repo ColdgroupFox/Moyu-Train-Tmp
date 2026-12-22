@@ -37,8 +37,8 @@ class TestFixBatch31(unittest.TestCase):
         self.assertGreaterEqual(owner_mem.get('local', {}).get('hongjing_extra_pp', -1), g.turn)
         self.assertTrue(pl.extra_pp_cost(g, 1, 0, cx, owner_mem, foe1.skills[3]))
 
-    def test_b34_pandora_bench_shadow_sacrifice_does_not_trigger_bloodline(self):
-        """B34：场下厄影队友替死（on_segment_rescue）不触发 on_round_end_team 加魔攻/魔能。"""
+    def test_b34_pandora_bench_shadow_sacrifice_triggers_bloodline_once(self):
+        """B34（Batch 59 依据 M3/M4 R34 实机帧更新）：觉醒潘多拉场下厄影队友替死触发 1 次魔攻+1/魔能+1，未觉醒不触发。"""
         pandora = ladder.load('厄影潘多拉')
         ally = ladder.load('安麦伦')
         foe = ladder.load('塞勒姆')
@@ -49,10 +49,22 @@ class TestFixBatch31(unittest.TestCase):
         rescued = pl.on_segment_rescue(g, 0, pandora, g.memory[0][0], saved)
         self.assertTrue(rescued)
         self.assertEqual(g.battle.teams[0].members[1].hp, 0)
-        # old 为当前在场 active(0)，非场下阵亡槽位(1)
+        self.assertEqual(g.battle.teams[0].front.stages.get('魔攻', 0), 1)
+        self.assertEqual(g.memory[0][0].get('mana', 0), 1)
+        # old 为当前在场 active(0)，非场下阵亡槽位(1)，不应重复叠加
         pl.on_round_end_team(g, 0, 0)
-        self.assertEqual(g.battle.teams[0].front.stages.get('魔攻', 0), 0)
-        self.assertEqual(g.memory[0][0].get('mana', 0), 0)
+        self.assertEqual(g.battle.teams[0].front.stages.get('魔攻', 0), 1)
+        self.assertEqual(g.memory[0][0].get('mana', 0), 1)
+
+        from dataclasses import replace
+        pan_unawake = replace(ladder.load('厄影潘多拉'), awake=False)
+        g2 = ladder.LadderGame([[pan_unawake, ladder.load('安麦伦')], [ladder.load('塞勒姆')]], seed=1)
+        g2.memory[0][1]['shadow'] = True
+        saved2 = []
+        self.assertTrue(pl.on_segment_rescue(g2, 0, pan_unawake, g2.memory[0][0], saved2))
+        self.assertEqual(g2.battle.teams[0].members[1].hp, 0)
+        self.assertEqual(g2.battle.teams[0].front.stages.get('魔攻', 0), 0)
+        self.assertEqual(g2.memory[0][0].get('mana', 0), 0)
 
 
     def test_b35_qiankun_bore_next_crit_persists_past_status_skill(self):

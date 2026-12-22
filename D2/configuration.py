@@ -166,9 +166,9 @@ def validate_rules(cfg):
     if not isinstance(r['crit_grades'],list) or len(r['crit_grades'])!=2:raise ValueError('需要两级暴击倍率')
     for n in r['crit_grades']:integer(n,0,1000)
     integer(r['crit_bonus'],-200,999)
-    if len(r['wake']) not in (2,4):raise ValueError('睡眠解除率需要第 2、3 次两个值')
+    if len(r['wake']) not in (2,4):raise ValueError('睡眠解除率需要第 2 至 3 次两个值（兼容旧版四个值）')
     for n in r['wake']:integer(n,0,100)
-    r['wake']=r['wake'][:2]
+    if len(r['wake'])==4:r['wake']=r['wake'][:2]
     if r['order'] not in ([0,1],[1,0]):raise ValueError('双亡顺序错误')
     flag(r['escape'])
     if len(r['potions'])>4:raise ValueError('药剂上限四种')

@@ -202,9 +202,10 @@ class FiveCostPetTests(TestCase):
         self.assertEqual(r_vs_ally['hp_loss'], 30)  # 50 - 20
 
     def test_bahamut_gangqi_immune_one_skill_turn_semantics(self):
-        # 第 1 回合巴哈用威力技击中被打入罡气的对手（先打入 1 层罡气），获得 1 技能回合 gangqi_immune
+        # 免疫依赖施法前已有标记。新层在技能结算后才打入。
         g = _game([ladder.load('巴哈姆特', talent_id=78)], [ladder.DRAGON])
-        g.step('m3', 'm0')  # 巴哈 m3 腾蛟游龙(龙系) 打 战龙王(龙系)，同系直接打入 1 层罡气
+        g.memory[0][0].update(gangqi=5, gangqi_targets={'0': 1})
+        g.step('m3', 'm0')
         self.assertIn('gangqi_immune', g.memory[0][0]['local'])
 
         # 第 2 回合：对手先手施加异常时，巴哈尚未出招，依然免疫
@@ -276,7 +277,8 @@ class FiveCostPetTests(TestCase):
         # 2. 巴哈姆特腾蛟游龙溢出固伤穿盾不消耗对手护盾
         g2 = _game([ladder.load('巴哈姆特', talent_id=78)], [ladder.DRAGON])
         g2.battle.teams[1].front.shield = 500
-        g2.step('m3', 'm0')  # 同系打入 1 层罡气，满血回血溢出触发穿盾固伤
+        g2.memory[0][0].update(gangqi=5, gangqi_targets={'0': 1})
+        g2.step('m3', 'm0')  # 用已有的一层测试溢出固伤穿盾
         cast_ev = [e for e in g2.history[-1]['events'] if e.get('event') == '效果' and e.get('side') == 0][0]['detail']['events']
         fixed_ev = [x for x in cast_ev if x.get('event') == '固伤']
         self.assertTrue(fixed_ev and all(x.get('absorbed', 0) == 0 for x in fixed_ev))

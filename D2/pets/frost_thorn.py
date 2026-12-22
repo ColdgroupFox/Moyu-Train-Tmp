@@ -18,8 +18,8 @@ class FrostThornPlugin(PetPlugin):
     skill_tips = {
         '易气澄心': '净化回 50% 血；先手受后手固伤时在单方无标记且另一方>=2 层时转换剑气与剑意并触发 100 固伤或回血；对手阵亡清剑气且下回合重选伪防控。',
         '剑意裁芒': '打物防固伤再对敌全体带剑气宠打固伤等量吸血；转移敌阵亡队友剑气追固伤；4 回合内持剑意负面减半、对手持剑气减疗。必中。',
-        '镇煞折锐': '连发>=2 回合；首回合删敌 3 PP 回血、<=1 攻+1 攻，敌>=12 速额外 1 回合召曙光回全技 2 PP；持剑气追固伤、持剑意强消正强；第 3 回合补较少标记。持剑意必中。',
-        '霜锋净域': '恐惧删全 1 回其他 1（双标记删 PP+1 且追物攻固伤）；剑意>剑气回 60 血 1 回合必闪，否则清环境。必中。',
+        '镇煞折锐': '连发>=2 回合；首回合删敌 3 PP 回血、<=1 攻+1 攻，敌>=12 速额外 1 回合召曙光回全技 1 PP；持剑气追固伤、持剑意强消正强；第 3 回合补较少标记。持剑意必中。',
+        '霜锋净域': '恐惧删全 1 回其他 1（双标记删 PP+1 且追物攻固伤）；剑意<=剑气回 60 血 1 回合必闪，否则清环境。必中。',
     }
 
     @staticmethod
@@ -144,12 +144,12 @@ class FrostThornPlugin(PetPlugin):
                 if jq > 0:
                     cast.power += 20 + 10 * jq
                     cast.l['_jq_atk_up'] = True
-            elif cast.l.get('jianyi', 0) > 0:
-                cast.field('曙光', 4, True)
 
     def on_cast_passive(self, cast):
         if cast.l.pop('_jq_atk_up', False) and cast.u.hp > 0:
             cast.u.change('攻击', 1)
+        if not cast.follow and cast.p.awake and cast.s.category == '变化' and cast.l.get('jianyi', 0) > 0:
+            cast.field('曙光', 4, True)
 
     def skill_4002(self, c):
         cleanse(c.u)
@@ -215,7 +215,7 @@ class FrostThornPlugin(PetPlugin):
                 c.u.change('攻击', 1)
             if extra_turn:
                 c.field('曙光', 4, True)
-                c.restore(2)
+                c.restore(1)
             if c.i != c.j:
                 jq = foe_mem.get('jianqi', 0)
                 if jq > 0 and c.v.hp > 0:
@@ -246,8 +246,8 @@ class FrostThornPlugin(PetPlugin):
         if c.i != c.j and has_jy and has_jq and c.v.hp > 0:
             eff_atk = fx.ability(c.u, c.p, '攻击')
             c.strike(eff_atk * 10 // 100)
-        # 游戏说明：剑气不低于剑意时清环境，只有剑意更高才回复并闪避。
-        if c.l.get('jianyi', 0) > foe_jq:
+        # all.json / 官方原帖：自身[剑意]层数<=对手[剑气]层数时回复 60 精力并获 1 回合必闪，否则清环境。
+        if c.l.get('jianyi', 0) <= foe_jq:
             c.heal(60)
             c.sustain('dodge', 1)
         else:

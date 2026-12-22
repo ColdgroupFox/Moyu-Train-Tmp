@@ -12,7 +12,7 @@ class XielvDimoPlugin(PetPlugin):
         '辉光时域': '净化回血，免疫异常负面召雷暴 5 回合；未触发幸运眷顾回他技 1 PP 并赋敌律典；受非主动伤赋律典；敌满 5 层主动威力伤反等量固伤；下只光/电队友获盾。',
         '协奏终章': '召雷暴 1+律典回合；环境时敌全体追固伤；律典 >=1 回血、光/电队友空 PP 增威 60（艾米空 PP 增威 100）；>=3 删敌全技 1 PP 并 +1 物攻。',
         '光风霁月': '回复 15% 最大精力，亲密度满删全技 1 PP；场下光系存活 >=3 且有空 PP 时全队光系回 PP。必中。',
-        '智械飞矛': '追 20% 敌当前精力固伤；自身 >20% 血自伤 20%，<=20% 血 +1 双防回 20% 血并回右侧最少 PP 技能 2 PP。',
+        '智械飞矛': '追 20% 敌最大精力固伤；自身 >20% 血自伤 20%，<=20% 血 +1 双防回 20% 血并回右侧最少 PP 技能 2 PP。',
         'Dc06圣裁': '恐惧对手，被免则威力前强化自身 2 级物攻。',
     }
 
@@ -119,7 +119,7 @@ class XielvDimoPlugin(PetPlugin):
 
     def skill_2050(self, c):
         if c.i != c.j and c.v.hp > 0:
-            c.strike(c.v.hp * 20 // 100)
+            c.strike(c.v.maximum * 20 // 100)
         if c.u.hp * 100 > c.u.maximum * 20:
             from segments import segment
             res = segment(c.g, c.i, c.u.maximum * 20 // 100, source=c.i, enemy_skill=False)

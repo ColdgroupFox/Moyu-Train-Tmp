@@ -19,7 +19,7 @@ class HesuPlugin(PetPlugin):
     )
     skill_tips = {
         '赫然圣德': '净化异常回 50%，6 回合免控免负面召阴雨、降任意伤（5%+10%*威力技数）；受克制或暴击威伤前先回 50 血并降敌回血直至防控结束。',
-        '震泽霜月': '至少连发 2 回合；每回合自净（成功删敌全技 1 PP 回己全技 1 PP）免控 1 回合追 20% 敌血固伤、队友回 10% 血；首回合冰冻闪后手召阴雨，后手累计 +1 惮赫先手（上限+2）并追加 1 回合。必中。',
+        '震泽霜月': '至少连发 2 回合；每回合自净（成功删敌全技 1 PP 回己全技 1 PP）免控 1 回合追 20% 自身当前精力固伤（上限 120）、队友回 10% 血；首回合冰冻闪后手召阴雨，后手累计 +1 惮赫先手（上限+2）并追加 1 回合。必中。',
         '青虹生风': '召前已阴雨必中；威力前召阴雨 3 回合（失败倒置敌正负面）；+1 魔攻删本回合 PP，威力后追 20% 损血固伤回 15% 血。',
         '惮赫千里': '删敌全技 1 PP（低血+1）回其他技 1 PP；先手必暴、后手额外回 10% 血；威力后追 25% 损血固伤并按双方阵亡数回血。必中。',
     }
@@ -146,7 +146,8 @@ class HesuPlugin(PetPlugin):
             if c.i != c.j:
                 c.delete(1)
             c.restore(1)
-        c.strike(min(120, c.v.hp * 20 // 100))
+        if c.i != c.j:
+            c.strike(min(120, c.u.hp * 20 // 100))
         amt = c.u.hp * 10 // 100
         if amt > 0:
             for idx in c.a.bench():
@@ -160,10 +161,11 @@ class HesuPlugin(PetPlugin):
             c.u.change('魔攻', 1)
         pos_sum = sum(v for v in c.v.stages.values() if v > 0)
         if c.i != c.j and c.g.selected[c.j] is not None:
-            c.delete(min(5, 2 + pos_sum // 2), [c.g.selected[c.j]])
+            c.delete(min(5, 2 + (pos_sum + 1) // 2), [c.g.selected[c.j]])
         c.l['_qinghong_after'] = True
 
     def skill_3179(self, c):
+        c.l.pop('zhenze_danhe_prio', None)
         del_pp = 1 + int(c.u.hp < c.b.teams[1 - c.i].front.hp)
         c.delete(del_pp)
         c.restore(1, exclude=c.k)

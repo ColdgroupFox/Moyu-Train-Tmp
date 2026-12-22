@@ -12,10 +12,10 @@ class MetalGarurumonPlugin(PetPlugin):
     skill_tips = {
         '钢铁守护': '净化回 60% 血，6 回合免控并召铁壁环境；回合内击败对手获 6 枚导弹与 1 枚加鲁鲁战斧导弹。',
         '加鲁鲁战斧': '按敌已损精力比例增威；耗 2 导弹回 120 血并限制敌威伤上限 5 回合（换下失效）；持有战斧导弹时必中，耗 1 枚使本次威伤翻倍并删最近 4 PP。miss 无效。',
-        '慈悲交错冷库': '按 1/2/3 循环耗导弹，仍有导弹再耗 2 枚删全 2 PP 并威力前追固伤；按实耗导弹数增威并将威力伤害等分为对应段数。必中。',
-        '鲍尔迪吹息': '令对手 4 回合内主动用技后受 80 固伤（换下失效）；回其他技 1 PP，非强制重置敌正面并-1 物防（未能回复慈悲交错冷库则强制）。必中。',
+        '慈悲交错冷库': '按 2/4/6 循环耗导弹，仍有导弹再耗 2 枚删全 2 PP 并威力前追固伤；按实耗导弹数增威并将威力伤害等分为对应段数。必中。',
+        '鲍尔迪吹息': '令对手 5 回合内主动用技后受 80 固伤（换下失效）；回其他技 1 PP，非强制重置敌正面并-1 物防（未能回复慈悲交错冷库则强制）。必中。',
         '绝对冷冻气': '召冰雹 6 回合并冰冻（免疫追固伤吸等量血且 5 回合降敌固伤 50）；回加鲁鲁战斧 1 PP（失败则 6 回合降敌任意伤 90）。必中。',
-        '凯撒锐爪': '威力前+1 双防（上限 3）并对敌全体追（50+30*己正面等级，上限 200）固伤；任意天气下增威（上限 50）。必中。',
+        '凯撒锐爪': '威力前+1 双防（上限 3）并对敌全体追（30+30*己正面等级，上限 200）固伤；任意天气下增威（上限 50）。必中。',
         '妖狐火焰': '威力前赋 1 层火焰标记：1 层烧伤（免疫追 30% 威伤固伤）；2 层倒置正面必暴删上回合 2 PP；3 层驱逐并回 200 血清标记。miss 无效。',
     }
 
@@ -35,8 +35,8 @@ class MetalGarurumonPlugin(PetPlugin):
         return spent
 
     def on_enter(self, game, side, old, turn):
-        _, mem = game.info(side)
-        if not mem.get('garuru_inited'):
+        pet, mem = game.info(side)
+        if pet.awake and not mem.get('garuru_inited'):
             mem['garuru_inited'] = True
             mem['missiles'] = 30
             mem['axe_missiles'] = 1
@@ -55,13 +55,13 @@ class MetalGarurumonPlugin(PetPlugin):
             foe_loc.pop(k, None)
 
     def on_status_intercept(self, game, side, pet, mem, status):
-        if pet.awake and mem.get('missiles', 0) >= 5:
+        if pet.awake and mem.get('missiles', 0) > 0:
             self._consume_missiles(mem, 5, count_skill=False)
             return True
         return False
 
     def on_cast_passive(self, c):
-        if not c.p.awake or c.u.hp <= 0:
+        if c.follow or not c.p.awake or c.u.hp <= 0:
             return
         ms = c.m.get('missiles', 0)
         ax = c.m.get('axe_missiles', 0)
@@ -101,13 +101,15 @@ class MetalGarurumonPlugin(PetPlugin):
             fd = foe_loc.get('garuru_fixed_down')
             if fd and fd[1] >= game.turn:
                 fixed = max(0, fixed - fd[0])
-        ad = foe_loc.get('garuru_any_down')
-        if ad and ad[1] >= game.turn:
-            if main > 0:
-                main = max(1, main - ad[0])
-            elif fixed > 0:
-                fixed = max(1, fixed - ad[0])
         return main, fixed, cap
+
+    def on_segment_after_merge(self, game, side, defender, mem, n, cap):
+        if n > 0:
+            foe_loc = game.info(1 - side)[1]['local']
+            ad = foe_loc.get('garuru_any_down')
+            if ad and ad[1] >= game.turn:
+                n = max(0, n - ad[0])
+        return n, cap
 
     def on_foe_active_cast(self, cast, hit, owner_side):
         if cast.l.get('baoldi_burn_until', -1) >= cast.turn and cast.u.hp > 0:
@@ -124,7 +126,7 @@ class MetalGarurumonPlugin(PetPlugin):
         elif sid == 3113:
             if c.v.maximum > 0:
                 c.power = 120 * (c.v.maximum + (c.v.maximum - c.v.hp)) // c.v.maximum
-            if self._consume_missiles(c.m, 2) == 2:
+            if self._consume_missiles(c.m, 2) > 0:
                 c.heal(120)
                 cap_val = max(1, 250 - 5 * c.m.get('missiles', 0))
                 c.r['garuru_power_cap'] = [cap_val, c.turn + 4]
@@ -135,7 +137,7 @@ class MetalGarurumonPlugin(PetPlugin):
                     c.delete(4, slots=[c.last])
         elif sid == 3115:
             step = c.m.get('cibei_cycle', 0)
-            need = (step % 3) + 1
+            need = 2 * ((step % 3) + 1)
             c.m['cibei_cycle'] = step + 1
             spent = self._consume_missiles(c.m, need)
             if spent > 0 and c.m.get('missiles', 0) > 0:
@@ -147,7 +149,7 @@ class MetalGarurumonPlugin(PetPlugin):
             c.power += 30 * spent
             c.l['cibei_segs'] = max(1, spent)
         elif sid == 3116:
-            c.r['baoldi_burn_until'] = c.turn + 3
+            c.r['baoldi_burn_until'] = c.turn + 4
             changes = c.restore(1, exclude=c.k) or {}
             cibei_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid == 3115), None)
             force = cibei_slot is None or changes.get(cibei_slot, 0) <= 0
@@ -155,29 +157,25 @@ class MetalGarurumonPlugin(PetPlugin):
             c.v.change('防御', -1, force=force)
         elif sid == 3114:
             c.field('冰雹', 6)
+            axe_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid == 3113), None)
+            restored = (c.restore(1, slots=[axe_slot]) or {}).get(axe_slot, 0) if axe_slot is not None else 0
             res = c.g.apply_status(c.j, '冰冻', source=c.i)
             c.log('冰冻', result=res)
             if res == '免疫' and c.v.hp > 0:
-                dmg = min(200, c.v.maximum * 20 // 100)
+                dmg = min(200, c.v.maximum * 25 // 100)
                 c.strike(dmg)
                 c.heal(dmg)
-                axe_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid == 3113), None)
-                restored = (c.restore(1, slots=[axe_slot]) or {}).get(axe_slot, 0) if axe_slot is not None else 0
                 if restored <= 0:
                     c.r.pop('garuru_fixed_down', None)
                     c.r['garuru_any_down'] = [90, c.turn + 5]
                 else:
                     c.r['garuru_fixed_down'] = [50, c.turn + 4]
-            else:
-                axe_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid == 3113), None)
-                if axe_slot is not None:
-                    c.restore(1, slots=[axe_slot])
         elif sid == 3110:
             for st in ('防御', '魔防'):
                 if c.u.stages.get(st, 0) < 3:
                     c.u.change(st, 1)
             pos_sum = sum(positive(c.u).values())
-            dmg = min(200, 50 + 30 * pos_sum)
+            dmg = min(200, 30 + 30 * pos_sum)
             if c.v.hp > 0:
                 c.strike(dmg)
             c.splash(dmg)

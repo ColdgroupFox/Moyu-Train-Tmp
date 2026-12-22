@@ -10,11 +10,15 @@ class ShihunZhanlongwangPlugin(PetPlugin):
     self_target_skills = frozenset({1726})
     crest = ('#ef5350', '#263238', 'M24 4l10 14-4 22H18L14 18z')
     skill_tips = {
-        '魂逝龙息': '净化免控免负 6 回合；吸双方场下龙系 100 血回己并获等额护盾（下回合清）；依场下龙系总数回 PP 并全队+1 物攻。',
+        '魂逝龙息': '净化免控免负 6 回合，+1 物攻；吸双方场下除噬魂战龙王外的龙系 100 血回己并获等额护盾（下回合清）；依该数量回 PP 并场下存活队友+1 物攻。',
         '噬魂杀戮': '依双方场下阵亡数增威，恐惧对手；我方阵亡数>敌方删全 2 PP。miss 无效。',
-        '血饮狂刀': '威力前+1 物攻；威后按（80%+20%*双方场下存活龙系数）威力伤害回血。miss 无效。',
+        '血饮狂刀': '威力前+1 物攻；威后按（80%+20%*双方场下存活龙系数）威力伤害回血。miss 仅+1 物攻。',
         '绝杀': '敌血低于阈值取消威力造 9999 固伤；否则穿透锁强强制重置敌正面并追 60*重置等级固伤。必中。',
     }
+
+    def on_cast_miss(self, cast):
+        if cast.key == 1728:
+            cast.u.change('攻击', 1)
 
     def on_cast_after(self, cast):
         if cast.l.pop('xueyin_after', False) and cast.output > 0:
@@ -31,12 +35,13 @@ class ShihunZhanlongwangPlugin(PetPlugin):
         c.extend_sustain('immune', 6)
         c.sustain('negative', 6)
         c.u.immune_down = True
+        c.u.change('攻击', 1)
         total_drain = 0
         dragon_cnt = 0
         for s in (0, 1):
             team = c.g.battle.teams[s]
             for idx in team.bench():
-                if '龙' in c.g.spec[s][idx].types:
+                if '龙' in c.g.spec[s][idx].types and c.g.spec[s][idx].name != '噬魂战龙王':
                     dragon_cnt += 1
                     mate = team.members[idx]
                     if mate.hp > 1:
@@ -50,7 +55,8 @@ class ShihunZhanlongwangPlugin(PetPlugin):
             c.restore(1, slots=[c.k])
         if dragon_cnt >= 4:
             c.restore(1, exclude=c.k)
-            for idx, m in enumerate(c.a.members):
+            for idx in c.a.bench():
+                m = c.a.members[idx]
                 if m.hp > 0:
                     m.change('攻击', 1)
 

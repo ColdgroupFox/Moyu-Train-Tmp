@@ -135,16 +135,18 @@ class Terrain(TestCase):
     def test_dragon(self):
         for dragon in (False,True):
             c=context()
+            c.k=3
+            c.turn=1
             c.u=Subject(100,100,types=('龙',) if dragon else ('火',))
             c.v.types=('龙',)
             c.follow=False
-            c.g.board=Board().cast(ground('龙阵',3),c.i if dragon else None)
+            c.g.board=Board().cast(ground('龙阵',3),c.j if dragon else None)
             c.g.common_field=lambda:'' if dragon else '龙阵'
             c.p=NS(skills=[NS(power=n,fixed_formula=f) for n,f in [(80,False),(0,False),(100,True),(90,False)]])
             fc.power_event(c,dict(power_output=0))
             c.g.change_pp.assert_not_called()
             for _ in range(2):fc.power_event(c,dict(power_output=50))
-            c.g.change_pp.assert_called_once_with(1,-1,slots=[0,3] if dragon else None)
+            c.g.change_pp.assert_called_once_with(1,-1,slots=[3] if dragon else [0,3])
 
     def test_non_dragon_target(self):
         c=context()

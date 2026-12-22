@@ -21,7 +21,7 @@ class MaodouXiaoyuPlugin(PetPlugin):
         '时尚搭配': '净化回 50%，6 回合免控召冰雹；任伤-80（先手威伤额外-30、后手固伤额外-30）；帽子降疗 20%、衣裳正强减半、鞋子先手-1；首次配饰删全 1 回全 1。',
         '配顶帽子': '先手连发 3 回合配帽子，冰冻并强制正强减半（穿齐 3 样下次首回合改为强制倒置）；每回合净化并打服饰固伤等额回血；末回合闪后手。必中。',
         '换件衣裳': '穿衣裳按服饰数增威；删最近技 30% 最大 PP（不足 3 回自身其他威力 1 PP）；未受伤-1 魔防（>=2 宠穿衣裳变强制）。必中。',
-        '穿双鞋子': '后手+1 魔攻穿鞋子；删全 1 回其他 1（无正强多删 1）；追服饰固伤，3 服饰召冰雹；<=50% 血追 20% 最大精力固伤并等额回血。miss 无效。',
+        '穿双鞋子': '后手+1 魔攻穿鞋子；删全 1 回其他 1（有负强多删 1）；追服饰固伤，3 服饰召冰雹；<=50% 血追 20% 最大精力固伤并等额回血。miss 无效。',
     }
 
     @staticmethod
@@ -97,6 +97,10 @@ class MaodouXiaoyuPlugin(PetPlugin):
         c.sustain('shishang', 6)
         self._sync_foe_clothes_mod(c.g, c.i, c.m)
 
+    def on_strike_post(self, c, result, power):
+        if not power and c.l.get('_peiding_tracking'):
+            c.l['_peiding_actual_dmg'] = result.get('hp_loss', 0)
+
     def skill_3984(self, c):
         if not c.follow:
             c.l['peiding_step'] = 1
@@ -127,9 +131,15 @@ class MaodouXiaoyuPlugin(PetPlugin):
             dfn = fx.ability(c.v, c.q, '魔防')
             roll = c.g.rng.randint(80, 100)
             trace = damage_core.formula(tmp_s, c.p.level, 50 + 10 * total_clothes, (off, dfn), mult, roll, False, 100)
-            c.strike(trace['result'], skill_element='冰')
-            if c.u.hp > 0:
-                c.heal(trace['result'])
+            c.l['_peiding_tracking'] = True
+            c.l['_peiding_actual_dmg'] = 0
+            try:
+                c.strike(trace['result'], skill_element='冰')
+            finally:
+                c.l.pop('_peiding_tracking', None)
+            actual_dmg = c.l.pop('_peiding_actual_dmg', 0)
+            if actual_dmg > 0 and c.u.hp > 0:
+                c.heal(actual_dmg)
         if c.l.get('peiding_step', 1) == c.l.get('peiding_total', 1):
             c.l['later'] = max(c.turn, c.l.get('later', 0))
             if c.i != c.j and len(c.g.info(foe_side)[1].get('maodou_clothes', ())) >= 3:
@@ -166,8 +176,8 @@ class MaodouXiaoyuPlugin(PetPlugin):
             if c.i != c.j:
                 self._equip(c, '鞋子')
         if c.i != c.j:
-            has_pos = any(v > 0 for v in foe_front.stages.values())
-            c.delete(1 if has_pos else 2)
+            has_neg = any(v < 0 for v in foe_front.stages.values())
+            c.delete(2 if has_neg else 1)
         c.restore(1, exclude=c.k)
         foe_cnt = len(foe_mem.get('maodou_clothes', ()))
         if c.i != c.j and c.v.hp > 0:

@@ -27,8 +27,9 @@ class HuiyueTuwangPlugin(PetPlugin):
         if cast.turn > cast.l.get('xingyue_cast_turn', 9999) and cast.l.get('xingyue_hate_watch', -1) >= cast.turn:
             if any(v < 0 for v in cast.u.stages.values()):
                 cleanse(cast.u)
-                for m in cast.g.memory[1 - cast.i]:
-                    m['hate_mark'] = 1
+                foe_side = 1 - cast.i
+                foe_active = cast.g.battle.teams[foe_side].active
+                cast.g.memory[foe_side][foe_active]['hate_mark'] = 1
 
     def on_power_immune_intercept(self, cast, output):
         if cast.r.get('ziyan_block', -1) >= cast.turn and cast.i != cast.j:
@@ -37,8 +38,9 @@ class HuiyueTuwangPlugin(PetPlugin):
                 tgt = max(bench, key=lambda idx: (cast.a.members[idx].hp, -idx))
                 dmg = output * 50 // 100
                 if dmg > 0:
-                    cast.a.members[tgt].lose(dmg)
-                    cast.log('紫岩反伤', slot=tgt, amount=dmg)
+                    mate = cast.a.members[tgt]
+                    actual = mate.lose(min(dmg, max(0, mate.hp - 1)))
+                    cast.log('紫岩反伤', slot=tgt, amount=actual)
             return True
         return False
 
@@ -47,7 +49,7 @@ class HuiyueTuwangPlugin(PetPlugin):
             cast.scale = cast.scale * 130 // 100
 
     def on_defend_scale(self, cast):
-        if cast.i != cast.j:
+        if cast.i != cast.j and cast.r.get('huangchuan_red', -1) >= cast.turn:
             red = cast.r.get('huangchuan_red_pct', 0)
             if red > 0:
                 cast.scale = max(0, cast.scale * (100 - red) // 100)
@@ -71,21 +73,6 @@ class HuiyueTuwangPlugin(PetPlugin):
             if subject.hp > 0:
                 game.change_pp(side, 1, exclude=loc.get('didong_regen_slot'))
 
-    def on_duration_tick(self, game, side, pet, mem, key, left_after, slot, emit):
-        if key == 'didong_regen':
-            front = game.battle.teams[side].front
-            if front.hp > 0:
-                game.heal(side, front.maximum * 10 // 100)
-                game.change_pp(side, 1, exclude=slot)
-
-    def on_duration_expire(self, game, side, pet, mem, key, slot, emit):
-        front = game.battle.teams[side].front
-        if key == 'xingyue_next_heal' and front.hp > 0:
-            game.heal(side, (front.maximum - front.hp) * 50 // 100)
-        elif key == 'didong_regen' and front.hp > 0:
-            game.heal(side, front.maximum * 10 // 100)
-            game.change_pp(side, 1, exclude=slot)
-
     def on_skill(self, c, sid):
         if sid == 2034:
             cleanse_status(c.u)
@@ -99,14 +86,16 @@ class HuiyueTuwangPlugin(PetPlugin):
                     idx for idx in c.a.bench()
                     if c.g.spec[c.i][idx].name == '耀阳土王'
                 ]
-                has_bad_yy = any(
-                    c.a.members[idx].ticks or any(v < 0 for v in c.a.members[idx].stages.values())
-                    for idx in yaoyang_slots
-                )
-                if has_bad_yy:
+                cleaned_yy = False
+                for idx in yaoyang_slots:
+                    ym = c.a.members[idx]
+                    if ym.ticks or any(v < 0 for v in ym.stages.values()):
+                        cleanse(ym)
+                        cleaned_yy = True
+                if cleaned_yy:
                     c.restore(2)
                     for idx in yaoyang_slots:
-                        c.g.change_pp(c.i, 2, member=idx)
+                        c.g.change_pp(c.i, 2, member=idx, exclude_ids=(2039,))
                 bench = c.a.bench()
                 low_cnt = sum(1 for idx in bench if c.a.members[idx].hp * 2 < c.a.members[idx].maximum)
                 sum_hp = sum(c.a.members[idx].hp for idx in bench)
@@ -117,9 +106,10 @@ class HuiyueTuwangPlugin(PetPlugin):
                         mate.heal(mate.maximum * 30 // 100)
                     c.restore(1)
                     for idx in yaoyang_slots:
-                        c.g.change_pp(c.i, 1, member=idx)
+                        c.g.change_pp(c.i, 1, member=idx, exclude_ids=(2039,))
         elif sid == 2035:
-            c.u.change('攻击', 1)
+            if c.u.stages.get('攻击', 0) < 4:
+                c.u.change('攻击', 1)
             if c.i != c.j and c.out['check']['hit'] and c.first:
                 c.r['blocked'] = max(c.turn, c.r.get('blocked', -1))
             c.sustain('ziyan_block', 2)
@@ -141,7 +131,8 @@ class HuiyueTuwangPlugin(PetPlugin):
                 if had_any and dropped == 0:
                     c.restore(1, exclude=c.k)
                     abs_sum = sum(abs(v) for v in c.v.stages.values())
-                    c.l['huangchuan_red_pct'] = min(100, 10 * abs_sum)
+                    c.l['huangchuan_red_pct'] = min(80, 10 * abs_sum)
+                    c.sustain('huangchuan_red', 3)
                     has_yy = any(c.g.spec[c.i][idx].name == '耀阳土王' for idx in c.a.bench())
                     if has_yy and c.own[c.k] > 0:
                         c.restore(1, slots=[c.k])

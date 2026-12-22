@@ -102,9 +102,9 @@ class Move:
         details={}
         if target not in ('自身','对方','全场') or dodge not in ('','必闪','闪避后手'):raise ValueError('命中参数')
         if observed is not None and type(observed)!=bool:raise ValueError('观测须为布尔值')
-        # 拦截和闪避事件只针对对敌技能。blind_self 兼容旧调用，不再扩大目标。
-        if target!='对方':
-            dodge,elemental='',False
+        # 回合型必闪仅针对对敌技能；必闪后手与属性闪避可拦截对自身非必中变化技。
+        if target!='对方' and dodge=='必闪':
+            dodge=''
         if invalid:hit,why=False,'无效'
         elif sure:hit,why=True,'必中'
         elif target=='对方' and self.blind:hit,why=False,'致盲'
@@ -112,6 +112,7 @@ class Move:
         elif dodge=='必闪':hit,why=False,'必闪'
         elif elemental:hit,why=False,'属性闪避'
         elif observed is not None:hit,why=observed,'外部结果'
+        elif perfect:hit,why=True,'无概率闪避'
         elif target=='自身' and status_move:
             if accuracy is None or not accuracy.extrapolate:
                 raise NeedEvidence('命中率未知，请提供实际命中结果')
@@ -121,14 +122,13 @@ class Move:
                 draw=(random if rng is None else rng).randrange(p.denominator)
                 hit,why=draw<p.numerator,'基础命中率'
                 details=dict(probability=float(p),draw=draw,draw_range=p.denominator)
-        elif perfect:hit,why=True,'无概率闪避'
         elif accuracy is not None:
             p=accuracy.probability()
             draw=None if p==1 else (random if rng is None else rng).randrange(p.denominator)
             hit,why=draw is None or draw<p.numerator,'民间公式'
             details=dict(probability=float(p),draw=draw,draw_range=p.denominator)
         else:raise NeedEvidence('命中率未知，请提供实际命中结果')
-        apparent=hit and miss_on_dodge and (elemental or dodge=='闪避后手' and later or dodge=='必闪')
+        apparent=target=='对方' and hit and miss_on_dodge and (elemental or dodge=='闪避后手' and later or dodge=='必闪')
         evaded=bool(apparent or not hit and why not in ('无效','致盲'))
         return replace(self,blind=max(0,self.blind-1)),dict(hit=hit,reason=why,evaded=evaded,display_miss=bool(apparent or not hit),
             conflict=observed is not None and observed!=hit,guaranteed_parts=[] if invalid else list(independent),**details)

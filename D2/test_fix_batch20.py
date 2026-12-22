@@ -18,7 +18,8 @@ class HitPolicy(unittest.TestCase):
                         _,d=Move(3,3,blind=int(mode=='致盲')).cast(
                             target=target,sure=sure,dodge=mode if mode in ('必闪','闪避后手') else '',
                             later=True,elemental=mode=='属性',blind_self=True,observed=True)
-                        miss=target=='对方' and not sure
+                        intercepted = (mode in ('闪避后手','属性')) or target=='对方'
+                        miss=intercepted and not sure
                         self.assertEqual((d['hit'],d['display_miss'],d['evaded']),
                                          (not miss,miss,miss and mode!='致盲'))
 
@@ -34,6 +35,11 @@ class HitPolicy(unittest.TestCase):
             c.s=replace(c.s,sure=False)
             c.m['blind_turns']={'0':3}
             c.r['later']=c.turn
+            c.first=False
+            self.assertFalse(c.check())
+            self.assertTrue(c.out['check']['display_miss'])
+            c.r.pop('later',None)
+            c.r['dodge']=c.turn
             self.assertTrue(c.check())
             self.assertFalse(c.out['check']['display_miss'])
 

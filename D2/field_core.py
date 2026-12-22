@@ -43,17 +43,33 @@ def healing_rate(types,miasma,paradise):
     if paradise:return 125 if '萌' in types else None
 
 def power_event(c,result):
-    """每次主动技能只记录一次。使用受击时场地，后置清场或召唤不改写触发。"""
-    if c.follow or c.i==c.j or not result.get('power_output') or getattr(c,'field_hit',False):return
-    c.field_hit=True
-    f=c.g.common_field()
-    if f=='风林火山':c.volcano=True
-    if c.g.board.local(c.i)=='龙阵' and '龙' in c.v.types:
-        slots=None
+    """每次主动技能记录一次风林火山；龙阵按受击方龙系本回合首次受威力伤触发（含续段）。"""
+    if c.i==c.j or not result.get('power_output'):return
+    if not c.follow and not getattr(c,'field_hit',False):
+        c.field_hit=True
+        f=c.g.common_field()
+        if f=='风林火山':c.volcano=True
+    if c.g.board.local(c.j)=='龙阵' and '龙' in c.v.types:
+        tracker=getattr(c.g,'dragon_hit_turn',None)
+        if tracker is None:
+            tracker=[None,None]
+            c.g.dragon_hit_turn=tracker
+        turn=getattr(c,'turn',getattr(c.g,'turn',0))
+        if tracker[c.j]==turn:return
+        tracker[c.j]=turn
+        # 龙系对手仅删对应威力技能 1 PP；非龙系对手删所有威力技能（不含变化与公式固伤）1 PP。
         if '龙' in c.u.types:
+            slots=[c.k]
+        else:
             slots=[k for k,s in enumerate(c.p.skills) if s.power and not s.fixed_formula]
         changes=c.g.change_pp(c.i,-1,slots=slots)
         c.log('龙阵删PP',changes=changes)
+
+def volcano_mark(c,hit):
+    """风林火山：主动对敌技能命中后（威力/变化/纯固伤均触发），按对方已损精力追加固伤。"""
+    if c.follow or c.i==c.j or not hit or getattr(c,'volcano',False):return
+    if c.out.get('declared_target')!='对方' or c.out.get('check',{}).get('reason')=='无效':return
+    if c.g.common_field()=='风林火山':c.volcano=True
 
 def volcano_loss(c):
     if not getattr(c,'volcano',False) or not c.v.hp:return 0

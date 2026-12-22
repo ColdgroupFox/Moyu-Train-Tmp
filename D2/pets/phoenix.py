@@ -16,9 +16,9 @@ class PhoenixPlugin(PetPlugin):
         'M24 4c-4 8-12 12-12 22a12 12 0 0 0 24 0c0-10-8-14-12-22Zm-4 20 4-8 4 8-4 8Z',
     )
     skill_tips = {
-        '鸾凤舞镜': '净化回 50%+50*强化绝对值总和，闪后手，6 回合免控免负召星云并每回合打正面强化固伤；低于 20% 血额外储等量镜影。miss 仍生效。',
+        '鸾凤舞镜': '净化回 50%+50*强化绝对值总和（上限 1000），闪后手，6 回合免控免负召星云并每回合打正面强化固伤；低于 20% 血额外储等量镜影。miss 仍生效。',
         '威凤一羽': '非强制消正面按阵亡数增威；威力后追固伤、波及、回血；按敌最大 PP 总和删全技 PP；任意天气先手降敌后手威伤 50% 且 2 回合免暴。必中。',
-        '麟出凤鸣': '+1 魔攻，威力后追固伤回血（天气低血翻倍）；敌连用同类删全技 2，否则删本回合与上回合各 20% 最大 PP。后手必中，miss 仅加魔攻删 PP。',
+        '麟出凤鸣': '+1 魔攻，威力后追固伤回血（天气低血提至 50%）；敌连用同技删全技 2，否则删本回合与上回合各 20% 最大 PP。后手必中，miss 仅加魔攻删 PP。',
         '昏镜重明': '恐惧（被免下回合回其他 1 PP），连用回其他 1 PP；召暴晒 5 回合视敌双防-10%；无除魔攻强化+1 双防回血，有负面强置打固伤并 2 回合限伤；同宠连用建链接。miss 仍生效。',
     }
 
@@ -105,8 +105,12 @@ class PhoenixPlugin(PetPlugin):
             own_pids = [p.pid for p in cast.g.spec[cast.i]]
             foe_pids = [p.pid for p in cast.g.spec[1 - cast.i]]
             pairs = sum(min(own_pids.count(pid), foe_pids.count(pid)) for pid in set(own_pids))
-            if pairs > 0:
-                cast.scale = cast.scale * (100 + 5 * pairs) // 100
+            own_m = cast.b.teams[cast.i].members
+            foe_m = cast.b.teams[1 - cast.i].members
+            same_alive = sum(1 for a, b in zip(own_m, foe_m) if a.hp > 0 and b.hp > 0)
+            cnt = min(pairs, same_alive)
+            if cnt > 0:
+                cast.scale = cast.scale * (100 + 5 * cnt) // 100
 
     def on_defend_scale(self, cast):
         if cast.r.get('weifeng_later_half') == cast.turn and not cast.first:
@@ -132,26 +136,41 @@ class PhoenixPlugin(PetPlugin):
         return n, cap
 
     def on_segment_post(self, game, side, defender, mem, result):
-        mem['local'].pop('_mirror_force_turn', None)
+        loc = mem['local']
+        force_turn = loc.pop('_mirror_force_turn', None)
+        if (loc.get('mirror_pending_revive')
+                and getattr(game, '_segment_enemy_skill', False)
+                and result.get('output', 0) > 0):
+            front = game.battle.teams[side].front
+            if front.hp > 0:
+                loc.pop('mirror_pending_revive', None)
+                mirror = self._get_mirror(game, side, mem)
+                rev = self._get_revives(game, side, mem)
+                if rev < 3:
+                    self._set_mirror(game, side, 0)
+                    self._set_revives(game, side, rev + 1)
+                    if mirror > 0:
+                        game.heal(side, mirror, source='复活')
+                    cleanse_status(front)
+                    if rev == 0:
+                        game.change_pp(side, 2)
+                    elif rev == 1:
+                        game.change_pp(side, 1)
+                    if force_turn == game.turn:
+                        loc['invincible'] = game.turn
 
     def on_segment_rescue(self, game, side, defender, mem, saved):
         if not defender.awake:
             return False
+        loc = mem['local']
+        if loc.get('mirror_pending_revive'):
+            game.battle.teams[side].front.hp = 1
+            return True
         mirror = self._get_mirror(game, side, mem)
         rev = self._get_revives(game, side, mem)
         if mirror > 0 and rev < 3:
-            self._set_mirror(game, side, 0)
-            self._set_revives(game, side, rev + 1)
-            front = game.battle.teams[side].front
-            front.hp = 1
-            game.heal(side, mirror, source='复活')
-            cleanse_status(front)
-            if rev == 0:
-                game.change_pp(side, 2)
-            elif rev == 1:
-                game.change_pp(side, 1)
-            if mem['local'].pop('_mirror_force_turn', None) == game.turn:
-                mem['local']['invincible'] = game.turn
+            game.battle.teams[side].front.hp = 1
+            loc['mirror_pending_revive'] = True
             saved.append('镜影复生')
             return True
         return False
@@ -161,7 +180,7 @@ class PhoenixPlugin(PetPlugin):
         cleanse(c.u)
         foe_stages = c.b.teams[1 - c.i].front.stages
         abs_sum = sum(abs(v) for v in c.u.stages.values()) + sum(abs(v) for v in foe_stages.values())
-        gain = c.heal(c.u.maximum * 50 // 100 + 50 * abs_sum)
+        gain = c.heal(min(1000, c.u.maximum * 50 // 100 + 50 * abs_sum))
         if low20 and gain > 0 and c.p.awake:
             self._add_mirror(c.g, c.i, c.u, gain)
         c.l['later'] = max(c.turn, c.l.get('later', 0))
@@ -198,9 +217,9 @@ class PhoenixPlugin(PetPlugin):
             c.u.change('魔攻', 1)
         foe_sel = c.g.selected[c.j]
         foe_prev = c.r.get('previous_cast')
-        same_type = foe_sel is not None and foe_prev is not None and (c.q.skills[foe_sel].category == '变化') == (c.q.skills[foe_prev].category == '变化')
+        same_skill = foe_sel is not None and foe_prev is not None and foe_sel == foe_prev
         has_both = any(s.sid == 2565 for s in c.p.skills) and any(s.sid == 2567 for s in c.p.skills)
-        if same_type:
+        if same_skill:
             if c.i != c.j:
                 c.delete(2)
         elif has_both:
@@ -273,10 +292,8 @@ class PhoenixPlugin(PetPlugin):
                 if c.i != c.j and c.v.hp > 0:
                     c.strike(min(120, (c.v.maximum - c.v.hp) * 20 // 100))
                 if c.output > 0 and c.u.hp > 0:
-                    heal_amt = c.output * 30 // 100
-                    if c.g.common_field() and c.u.hp * 10 < c.u.maximum * 3:
-                        heal_amt *= 2
-                    c.heal(heal_amt)
+                    pct = 50 if (c.g.common_field() and c.u.hp * 10 < c.u.maximum * 3) else 30
+                    c.heal(c.output * pct // 100)
 
     def on_cast_passive(self, c):
         if not c.follow and c.u.hp > 0:

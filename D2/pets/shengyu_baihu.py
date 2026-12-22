@@ -13,7 +13,7 @@ class ShengyuBaihuPlugin(PetPlugin):
     hide_number_skills = frozenset({1826})
     crest = ('#f8bbd0', '#ad1457', 'M24 6l10 10-4 20H18l-4-20z')
     skill_tips = {
-        '圣灵滋养': '净化+1 双防回满血，4 回合免控免负；为场下血最低存活队友回 20% 血与全技 2 PP。',
+        '圣灵滋养': '净化+1 双防回满血，4 回合免控免负；为场下全体存活队友回 20% 自身最大精力，并为场下血最低存活队友回全技 2 PP。',
         '白狐御守': '5 回合免控、每回合获 150 盾且场下受特定波及伤害减半。',
         '三尾横扫': '连续 3 回合：首回合非强倒置敌正面令中剧毒（失败回白狐御守 2 PP）；次回合敌免剧毒必暴；末回合+40 威追 30% 魔攻固伤回圣灵滋养 1 PP。miss 无效。',
         '虚弱无力': '删敌全技 25% PP 并虚弱 40% 威伤 3 回合。miss 无效。',
@@ -48,8 +48,10 @@ class ShengyuBaihuPlugin(PetPlugin):
         c.u.immune_down = True
         bench_alive = [(idx, m) for idx, m in enumerate(c.a.members) if idx != c.a.active and m.hp > 0]
         if bench_alive:
-            tgt_idx, tgt = min(bench_alive, key=lambda item: (item[1].hp, item[0]))
-            tgt.heal(c.u.maximum * 20 // 100)
+            heal_amt = c.u.maximum * 20 // 100
+            for _, mate in bench_alive:
+                mate.heal(heal_amt)
+            tgt_idx, _ = min(bench_alive, key=lambda item: (item[1].hp, item[0]))
             c.g.change_pp(c.i, 2, member=tgt_idx)
 
     def skill_1828(self, c):

@@ -18,7 +18,7 @@ class ShenglingCaowangPlugin(PetPlugin):
     independent_skills = {1880: ('效果',)}
 
     skill_tips = {
-        '自然之友': '净化回 45% 血，6 回合免控免负面并召芬芳；首回合存活草系队友>=3 则 5 回合全队减威力伤 25%（换下延续至结束），有阵亡草系队友则 2 回合限伤。',
+        '自然之友': '净化回 40% 血，6 回合免控免负面并召芬芳；首回合存活草系队友>=3 则 5 回合全队减威力伤 25%（换下延续至结束），有阵亡草系队友则 2 回合限伤。',
         '召唤草灵': '删敌全技 2 PP，先手对抵抗草系获 1 回合必闪；恐惧（被免回其他 1 PP 并+1 魔攻上限 3）；按草系队友与正面强化增威，威力后强制重置除魔攻外正面。miss 仍生效。',
     }
 
@@ -62,7 +62,7 @@ class ShenglingCaowangPlugin(PetPlugin):
     def on_skill(self, c, sid):
         if sid == 1877:
             cleanse(c.u)
-            c.heal(c.u.maximum * 45 // 100)
+            c.heal(c.u.maximum * 40 // 100)
             c.extend_sustain('immune', 6)
             c.sustain('negative', 6)
             c.u.immune_down = True
@@ -93,7 +93,7 @@ class ShenglingCaowangPlugin(PetPlugin):
                 c.log('恐惧', result=res)
                 if res == '免疫':
                     dead_allies = sum(1 for idx, m in enumerate(c.a.members) if idx != c.a.active and m.hp <= 0)
-                    ex_ids = (1877,) if dead_allies >= 4 else ()
+                    ex_ids = (1877,) if dead_allies >= 3 else ()
                     c.restore(1, exclude=c.k, exclude_ids=ex_ids)
                     if c.u.stages.get('魔攻', 0) < 3:
                         c.u.change('魔攻', 1)

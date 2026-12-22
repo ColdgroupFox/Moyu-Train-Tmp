@@ -114,7 +114,7 @@ class QiankunPlugin(PetPlugin):
             return 0, 0, cap
         if loc.get('dichen', -1) >= game.turn and fixed > 0 and getattr(game, '_segment_enemy', False):
             mz_cnt = sum(1 for fm in game.memory[1 - side] if fm.get('mozhang'))
-            fixed = max(1, fixed - (50 + 10 * mz_cnt))
+            fixed = max(1, fixed - (60 + 10 * mz_cnt))
         return main, fixed, cap
 
     def on_segment_post(self, game, side, defender, mem, result):
@@ -145,7 +145,8 @@ class QiankunPlugin(PetPlugin):
 
     def on_attack_scale(self, cast):
         if cast.i != cast.j and cast.p.awake and not cast.follow and cast.s.category != '变化' and cast.g.info(1 - cast.i)[1].get('mozhang'):
-            cast.scale = cast.scale * 120 // 100
+            zy = cast.l.get('zhanye', 0)
+            cast.scale = cast.scale * (120 + 5 * zy) // 100
 
     def on_defend_scale(self, cast):
         if self._has_3694(cast.q):
@@ -156,7 +157,7 @@ class QiankunPlugin(PetPlugin):
     def on_check_certain(self, cast, certain):
         if cast.i != cast.j and cast.p.awake and not cast.follow and cast.s.category != '变化' and cast.g.info(1 - cast.i)[1].get('mozhang'):
             return True
-        if cast.key == 3696 and cast.u.hp < cast.v.hp:
+        if cast.key == 3696 and cast.u.hp <= cast.v.hp:
             return True
         if cast.key == 3695:
             own_s = self._own_active_skill(cast)
@@ -235,9 +236,9 @@ class QiankunPlugin(PetPlugin):
                     c.b.expel(c.i, c.j)
 
     def skill_3696(self, c):
-        uses = c.l.get('wanxiang_uses', 0)
+        uses = c.l.get('wanxiang_uses', 0) + 1
+        c.l['wanxiang_uses'] = uses
         c.power += min(110, 15 * uses)
-        c.l['wanxiang_uses'] = uses + 1
         ch = c.v.change('防御', -1)
         del_pp = 2
         if ch['new'] == ch['old']:
@@ -256,7 +257,7 @@ class QiankunPlugin(PetPlugin):
         foe_team = c.b.teams[foe_side]
         mz_bench = sum(1 for idx in foe_team.bench() if c.g.memory[foe_side][idx].get('mozhang'))
         c.power += min(130, 30 * mz_bench)
-        c.delete(1 + int(0 in c.own or 0 in c.enemy))
+        c.delete(1 + int(0 in c.own))
         c.status('恐惧')
         c.restore(1, exclude=c.k)
         bore_el = c.m.get('bore_el')
@@ -309,7 +310,7 @@ class QiankunPlugin(PetPlugin):
                 c.heal(c.u.maximum * 25 // 100)
                 c.restore(1, slots=[c.k])
         if not c.follow and c.l.get('bore_heal_window', -1) >= c.turn and c.key in (3695, 3696, 3698) and c.output > 0:
-            c.heal(min(120, 40 + c.output * 30 // 100))
+            c.heal(min(120, 40 + c.output * 25 // 100))
         if c.key == 3696 and c.l.pop('_wanxiang_after', False):
             if c.u.hp <= c.v.hp:
                 c.l['wanxiang_next_80'] = 80
@@ -332,14 +333,12 @@ class QiankunPlugin(PetPlugin):
                 amt = c.output * 30 // 100
                 if c.v.hp > 0:
                     c.strike(amt)
-                bench_targets = [idx for idx in range(len(c.d.members)) if idx != c.d.active]
-                if bench_targets:
-                    c.splash(amt, targets=bench_targets)
+                c.splash(amt)
 
     def on_cast_passive(self, c):
-        if c.i != c.j and c.s.category != '变化' and c.n.get('mozhang'):
+        if c.p.awake and not c.follow and c.i != c.j and c.s.category != '变化' and c.n.get('mozhang'):
             c.delete(2)
-            c.restore(1, exclude=c.k)
+            c.restore(1)
             c.n.pop('mozhang', None)
 
     def status_badges(self, game, side, slot, mem):

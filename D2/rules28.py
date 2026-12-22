@@ -43,15 +43,16 @@ def field_damage(n,field,element,source,target,*,physical=False,effective=False,
            '阴雨':{'水':140,'神水':120,'火':60,'神火':80},
            '冰雹':{'冰':150},'雷暴':{'电':135},'圣光':{'光':200},
            '血月':{'恶魔':130},'陨石':{'石':150}}
-    n=n*rates.get(field,{}).get(element,100)//100
-    if field=='瘴气' and '毒' in source.types and {'中毒','剧毒'}&target.ticks.keys():n=n*135//100
+    rate=rates.get(field,{}).get(element,100)
+    n=(n*rate+99)//100 if rate<100 else n*rate//100
+    if field=='瘴气' and '毒' in source.types and {'中毒','剧毒'}&target.ticks.keys():n=n*130//100
     t=target.types
     if field=='圣光' and '光' in t and element not in GODS:return n//2
     if field=='陨石' and '石' in t and physical:return n//2
     if field=='铁壁' and '机械' in t and effective:return n//2
     if field=='迷宫' and '虫' in t and not physical:return (n+1)//2
     if field=='芬芳':
-        if '神草' in t:return (n*65+99)//100
+        if '神草' in t:return (n*70+99)//100
         if '草' in t:return (n+1)//2
     if field=='暗黑城' and '恶魔' in t:return (n*75+99)//100
     if field=='沃土' and '土' in t:return n*80//100
@@ -60,11 +61,13 @@ def field_damage(n,field,element,source,target,*,physical=False,effective=False,
 
 def thaw(target,attacker):
     from status_core import release_on_hit,remove
-    k=release_on_hit(target,attacker.types)
+    mod=attacker.rates('修改属性宠物') if hasattr(attacker,'rates') else ()
+    types=(mod[-1],) if mod else attacker.types
+    k=release_on_hit(target,types)
     return [k] if k and remove(target,k) else []
 
 def default_rules():
-    return dict(crit=6.094,crit_step=0.0842,crit_grades=[150,200],crit_bonus=0,wake=[0]*2,field='',rounds=0,
+    return dict(crit=6.094,crit_step=0.0842,crit_grades=[150,200],crit_bonus=0,wake=[33,50],field='',rounds=0,
                 order=[0,1],potions=[],escape=False)
 
 def critical_percent(rate,grade,*,attack=0,resistance=0,step=0.0842,grades=(150,200),force=False,immune=False):
@@ -91,7 +94,7 @@ def delta_display(change,parts=1):
     value=sign*ceil(F(integer(abs(change)),integer(parts,1,255)))
     return [(value+32768)%65536-32768]*parts
 
-def take(team,amount,*,power=False,hidden=False,bypass=False,cap=None,extra=0,rescue=None,enemy=False,attacker=None,mercy=False,gale=False,cap_keep=0,cap_keep_min=None,force_convert=False):
+def take(team,amount,*,power=False,hidden=False,bypass=False,cap=None,extra=0,rescue=None,enemy=False,attacker=None,mercy=False,gale=False,cap_keep=0,cap_keep_min=None,force_convert=False,step6=None):
     """同一伤害段只走一次格挡、护盾和限伤。分段由施放方逐段调用。"""
     p=team.front
     d=p.defence
@@ -110,7 +113,8 @@ def take(team,amount,*,power=False,hidden=False,bypass=False,cap=None,extra=0,re
                     bypass=bypass,cap=cap,transfer=transfer,rescue=rescue,
                     keep=int(bool(mercy and bypass and p.shield and p.hp and not transfer)),
                     cap_keep=cap_keep,cap_keep_min=cap_keep_min,
-                    convert=(100 if force_convert else d.get('convert_percent',100 if d.get('convert') else None)) if enemy else None)
+                    convert=(100 if force_convert else d.get('convert_percent',100 if d.get('convert') else None)) if enemy else None,
+                    step6=step6)
     remaining=result['scaled']-static
     for x in sorted(blocks,key=lambda x:'uses' in x):
         if remaining<=0:break

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import pp_core
 from segments import segment
-from pets.base import PetPlugin, cleanse, reset
+from pets.base import PetPlugin, cleanse
 
 
 class MedeaPlugin(PetPlugin):
@@ -71,15 +71,9 @@ class MedeaPlugin(PetPlugin):
             if own_dead >= foe_dead:
                 return True
         elif cast.s.sid == 2649:
-            if cast.u.hp <= cast.v.hp:
+            if self._should_explode(cast) or cast.u.hp <= cast.v.hp:
                 return True
         return certain
-
-    def on_attack_scale(self, cast):
-        if cast.s.sid == 2649:
-            miss_res = cast.l.pop('medea_2649_missing', 0)
-            if miss_res > 0:
-                cast.scale = cast.scale * (3 + miss_res) // 3
 
     @staticmethod
     def _should_explode(c):
@@ -94,15 +88,14 @@ class MedeaPlugin(PetPlugin):
         c.extend_sustain('negative', 6)
         c.u.immune_down = True
         c.field('瘴气', 6)
-        low_cnt = sum(
-            1 for idx, m in enumerate(c.a.members)
-            if idx != c.a.active and 0 < m.hp and m.hp * 100 < m.maximum * 35
-        )
-        if low_cnt > 0:
-            c.splash(50 * low_cnt)
+        # 先按治疗前的精力确定额外回复对象。
+        low = {k for k in c.a.bench() if c.a.members[k].hp * 2 < c.a.members[k].maximum}
+        extra = 50 * len(low)
         bench_heal = c.p.magic * 35 // 100
         for k in c.a.bench():
-            c.a.members[k].heal(bench_heal)
+            c.a.members[k].heal(bench_heal + (extra if k in low else 0))
+        if extra:
+            c.splash(extra)
         c.sustain('anyue_swap', 6)
         if c.p.defense >= c.p.resist:
             c.l['anyue_mode'] = 'mag_to_phys'
@@ -127,14 +120,13 @@ class MedeaPlugin(PetPlugin):
             if healed > 0:
                 c.strike(healed)
 
-        eff_before = max(0, c.l.get('last_pay_before', c.own[c.k] + 1) - int(c.l.get('last_pay_extra', False)))
-        lost_pp = max(0, c.s.pp - eff_before)
+        # 选人与两种回复比例均取主动支付后的同一份余量。
+        remaining = (c.l['last_pay_before'] - c.l['last_pay_spent']
+                     if 'last_pay_before' in c.l and 'last_pay_spent' in c.l else c.own[c.k])
+        lost_pp = max(0, 2 - remaining)
 
         bench = c.a.bench()
         if bench:
-            # 选人按本次实付后的余额，不能用技能发动前的名义 PP。
-            remaining = (c.l['last_pay_before'] - c.l['last_pay_spent']
-                         if 'last_pay_before' in c.l and 'last_pay_spent' in c.l else c.own[c.k])
             if remaining == 2:
                 target = min(bench, key=lambda idx: (c.a.members[idx].maximum, idx))
             else:
@@ -147,8 +139,8 @@ class MedeaPlugin(PetPlugin):
                 gain_pp = math.ceil(s.pp * pp_pct / 100)
                 if gain_pp > 0:
                     c.g.change_pp(c.i, gain_pp, slots=[x], member=target)
-            mate.change('攻击', 1)
-            mate.change('攻击', -1)
+            mate.change('攻击', 1, force=True)
+            mate.change('攻击', -1, force=True)
 
         if not c.m.get('changyu_used'):
             c.m['changyu_used'] = True
@@ -181,7 +173,7 @@ class MedeaPlugin(PetPlugin):
             lh = getattr(c.g, 'last_hurt', [0, 0])[c.i]
             c.strike(lh * 40 // 100 + 25 * empty_pp)
 
-        heal_bench = min(c.u.maximum * 50 // 100, c.p.magic * (20 + 10 * own_dead) // 100)
+        heal_bench = c.p.magic * min(50, 20 + 10 * own_dead) // 100
         for k in c.a.bench():
             c.a.members[k].heal(heal_bench)
 
@@ -202,20 +194,17 @@ class MedeaPlugin(PetPlugin):
 
         if best is not None:
             rem, tot, idx, non_prot = best
-            c.g.change_pp(c.i, -99, slots=non_prot, member=idx)
-            extra_del = 2 if rem * 5 > tot else 1
-            extra_rec = 2 if rem * 5 > tot else 1
-            d2 = min(del_budget, extra_del)
-            if d2 > 0:
-                c.delete(d2)
-                del_budget -= d2
-            c.restore(extra_rec, exclude_ids=(2648, 2647))
-            if rem * 2 > tot:
+            ordinary = 1 + int(rem >= tot // 5)
+            special = rem >= tot // 2
+            c.delete(min(del_budget, ordinary))
+            c.restore(ordinary, exclude_ids=(2647,))
+            if special:
                 s2647 = [x for x, s in enumerate(c.p.skills) if s.sid == 2647]
                 if s2647:
                     c.restore(1, slots=s2647, allow_protected=True)
             c.splash(c.p.magic * min(30, 10 + 10 * own_dead) // 100)
-            gain = 3 if rem * 2 > tot else 2 if rem * 5 > tot else 1
+            c.g.change_pp(c.i, -rem, slots=non_prot, member=idx)
+            gain = ordinary + int(special)
             self._set_fanshi(c.g, c.i, self._get_fanshi(c.g, c.i, c.m) + gain)
             c.g.heal(c.i, gain, source='真实回血')
 
@@ -228,6 +217,7 @@ class MedeaPlugin(PetPlugin):
     def skill_2649(self, c):
         if self._should_explode(c):
             c.l['medea_2649_explode'] = True
+            c.power = 180
             return
         poison_cnt = sum(1 for side in (0, 1) for q in c.g.spec[side] if '毒' in q.types)
         total_dead = sum(1 for t in c.b.teams for m in t.members if not m.hp)
@@ -237,12 +227,11 @@ class MedeaPlugin(PetPlugin):
         if c.u.stages.get('魔攻', 0) > 1:
             c.u.change('魔攻', 1 - c.u.stages['魔攻'], force=True)
         # 2649 命中时独立尝试剧毒，保留原有抗性计数与伤后分支。
-        c.status('剧毒')
-        missing = sum(1 for st in ('睡眠', '恐惧', '冰冻') if not c.immune(st))
-        if missing > 0:
+        if c.status('剧毒') in ('已记录', '已刷新'):
+            missing = sum(1 for st in ('睡眠', '恐惧', '冰冻') if not c.immune(st))
             if c.g.selected[c.j] is not None:
-                c.delete(2 * missing, [c.g.selected[c.j]])
-            c.l['medea_2649_missing'] = missing
+                c.delete(2 * (1 + missing), [c.g.selected[c.j]])
+            c.power = c.power * (3 + missing) // 3
 
     def _apply_2649_hp_branch(self, c):
         if c.v.hp <= 0:
@@ -250,7 +239,14 @@ class MedeaPlugin(PetPlugin):
         if c.v.hp * 100 > c.v.maximum * 75:
             c.delete(2)
         elif c.v.hp * 100 > c.v.maximum * 30:
-            reset(c.v, True)
+            for key, value in list(c.v.stages.items()):
+                if value > 0 and not c.v.locked and key not in c.v.locks and key not in c.v.holy_locks:
+                    c.v.change(key, mode='reset', force=True)
+            if c.output:
+                amount = c.output * 35 // 100
+                c.heal(amount)
+                for slot in c.a.bench():
+                    c.a.members[slot].heal(amount)
         else:
             if c.first:
                 c.r['reverse'] = max(c.r.get('reverse', -1), c.turn)

@@ -30,9 +30,9 @@ class LightShellyPlugin(PetPlugin):
         '光之守护': '5 回合内免疫异常。',
         '极光十字': '造成光系魔法伤害，命中时尝试迷惑对手。',
         '希望之光': '净化，5 回合免控免负；首回合按亲密度回复自身及存活队友精力。',
-        '柔如彩虹': '有天气环境则清场删敌全技 2 PP，否则回其他技 2 PP；4 回合内每次受任意伤不超过 150 点。',
-        '圣光祝福': '5 回合内全队威力伤害按亲密度提升（换下延续至战斗结束）；若精力<25% 强置双方全队强化并锁强 5 回合（换下延续至战斗结束）。',
-        '永恒思念': '若亲密度未满则追加 50% 威力伤害的固伤。miss 无效。',
+        '柔如彩虹': '有天气环境则清场删敌全技 2 PP，否则回其他技 1 PP；4 回合内每次受任意伤不超过 150 点。',
+        '圣光祝福': '5 回合内全队威力伤害按亲密度提升（换下延续至战斗结束）；若精力≤25%（向下取整）强置双方全队未锁强化（含暴击，不穿锁）并永久锁强。',
+        '永恒思念': '若亲密度为 100 则追加 50% 威力伤害的固伤。miss 无效。',
     }
 
     @staticmethod
@@ -91,7 +91,7 @@ class LightShellyPlugin(PetPlugin):
             if c.i != c.j:
                 c.delete(2)
         else:
-            c.restore(2, exclude=c.k)
+            c.restore(1, exclude=c.k)
         c.sustain('rouru_cap', 4)
 
     def skill_1750(self, c):
@@ -103,18 +103,22 @@ class LightShellyPlugin(PetPlugin):
             c.m['shengguang_atk'] = {'pct': pct, 'perm': permanent}
             c.sustain('shengguang_atk_timer', 5)
             grant(c, 'atk', '光之雪莉:圣光祝福')
-        if c.u.hp * 100 < c.u.maximum * 25:
-            for team in c.b.teams:
+        if c.u.hp <= c.u.maximum * 25 // 100:
+            opp_loc = c.g.info(1 - c.i)[1]['local']
+            bounced = (not c.first and opp_loc.get('bounce', -1) >= c.turn)
+            targets = [c.a] if bounced else list(c.b.teams)
+            for team in targets:
                 for m in team.members:
                     if m.hp > 0:
                         for k in list(m.stages):
-                            m.change(k, mode='reset', force=True, bypass_lock=True)
+                            if not (m.locked or k in m.locks or k in m.holy_locks):
+                                m.change(k, mode='reset', force=True, bypass_lock=False)
                         m.critical = 0
                 for k in STATS:
-                    team.lock_stage(k, duration=5, source='shengguang')
+                    team.lock_stage(k, holy=True, duration=None, source='shengguang')
 
     def on_cast_after(self, c):
-        if c.key == 1751 and self._intimacy(c.m) < 100 and c.i != c.j and c.output > 0 and c.v.hp > 0:
+        if c.key == 1751 and self._intimacy(c.m) == 100 and c.i != c.j and c.output > 0 and c.v.hp > 0:
             c.strike(c.output * 50 // 100)
 
     def status_badges(self, game, side, slot, mem):

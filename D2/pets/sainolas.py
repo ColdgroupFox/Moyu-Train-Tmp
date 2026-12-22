@@ -338,7 +338,7 @@ class SainolasPlugin(PetPlugin):
                     c.log('波及', **res)
                     import pets
                     for slot, loss in res.get('losses', {}).items():
-                        if loss > 0 and slot < len(c.g.spec[foe_side]):
+                        if slot < len(c.g.spec[foe_side]):
                             fpl = pets.get_plugin(c.g.spec[foe_side][slot].name)
                             if fpl is not None:
                                 fpl.on_bench_splash(c.g, foe_side, slot, c.g.spec[foe_side][slot], c.g.memory[foe_side][slot], loss)

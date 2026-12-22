@@ -89,8 +89,8 @@ class Glossary(TestCase):
             dict(op='减疗',amount=20),dict(op='减疗',amount=10)]
         apply(c,*xs)
         apply(c,*xs)
-        self.assertEqual(c.g.heal(0,200),189)
-        self.assertEqual(len(c.v.modifiers),4)
+        self.assertEqual(c.g.heal(0,200),243)
+        self.assertEqual(len(c.v.modifiers),3)
 
     def test_paradise(self):
         c=context()

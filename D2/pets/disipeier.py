@@ -14,10 +14,10 @@ class DisipeierPlugin(PetPlugin):
     independent_skills = {1112: ('效果',)}
 
     skill_tips = {
-        '贪吃本性': '敌全队无锁定时锁定当前目标并+1 闪避；净化回 40% 血，6 回合免控召血月：免百分比减疗、限伤 200（触发+1 饱食度）、阵亡回队友血。满血用技+1 饱食度并增疗。必中。',
+        '贪吃本性': '敌全队无锁定时锁定当前目标并+1 闪避；净化回 40% 血，6 回合免控召血月：免百分比减疗、限伤 200（触发+1 饱食度）、阵亡回队友血。满血用技+2 饱食度并增疗。必中。',
         '巨口龙卷': '按饱食度增威，物攻<1 置 1 并召血月 4 回合；恐惧删本回合 3 PP（已锁定+1）回其他 1 PP；未锁定吸取场下被锁定目标；敌用威力技追固伤。',
         '打嗝震': '打 70 威无属性物/魔固伤（上限 150），回 20% 血且 1 回合免控（血>70% 删全 1）；先手反转后手负面回血+1 魔攻；敌用变化技额外连发 2 回合低血斩杀。必中。',
-        '吞月之力': '连发 2 回合：首回合+1 物攻且 1 回合威伤降 25%；被动有天气则清除并+30 威。miss 仍生效。',
+        '吞月之力': '连发 2 回合：首回合+1 物攻且 1 回合威伤降 35%；被动有天气则清除并+30 威。miss 仍生效。',
     }
 
     @staticmethod
@@ -40,7 +40,7 @@ class DisipeierPlugin(PetPlugin):
         if loc.get('tanchi_active', -1) >= game.turn:
             cap = 200 if cap is None else min(cap, 200)
         if loc.get('tunyue_red', -1) >= game.turn and getattr(game, '_segment_power', False):
-            n = max(0, n * 75 // 100)
+            n = max(0, n * 65 // 100)
         return n, cap
 
     def on_segment_post(self, game, side, defender, mem, result):
@@ -63,7 +63,7 @@ class DisipeierPlugin(PetPlugin):
 
     def on_cast_passive(self, c):
         if not c.follow and c.u.hp > 0 and self._has_3907(c.p) and c.u.hp >= c.u.maximum:
-            c.m['satiety'] = min(10, c.m.get('satiety', 0) + 1)
+            c.m['satiety'] = min(10, c.m.get('satiety', 0) + 2)
 
     def on_stages_changed(self, game, side, pet, mem, old_own, new_own, old_foe, new_foe):
         loc = mem.get('local', {})

@@ -7,6 +7,7 @@ _SAME_TYPE_ALIAS = {'火': '神火', '水': '神水', '草': '神草'}
 
 
 class BahamutPlugin(PetPlugin):
+    miasma_self_boost = True
     name = '巴哈姆特'
     default_talent = 78
     default_skills = (3267, 3268, 3270, 3269)
@@ -20,10 +21,10 @@ class BahamutPlugin(PetPlugin):
     )
     skill_tips = {
         '山止川行': '净化并回复 50% 最大精力，免疫异常并召唤化境 6 回合，屏蔽非武系装备命中/闪避/暴击/抗暴并免疫百分比减疗。',
-        '气蕴沧溟': '连续 2~5 回合发动。首回合必中控场并回复精力与 PP；先手降低后手伤害，后续回合造成首回合回复量固伤并等量回血。',
+        '气蕴沧溟': '连续 2~5 回合。首回合按已损精力的 25% 回血，最少 40、最多 150。续段保留实测满血起手的最低回复与追伤。',
         '飞霰流虹': '根据被罡气标记敌宠数提升威力，删敌全技能 PP 并回己其他技能 PP，净化自身并按项数回血，近两次 PP 差≥2 额外删 PP。',
         '腾蛟游龙': '必中。按对手最大精力增威，诅咒并删本回合技能 3PP，威力前倒置负面，威力后回血；溢出则追加多段固伤。',
-        '沐日逐光': '必中。化境回合先手提升，免疫并反制后手异常，先手额外发动 2 回合，后手按出手前受伤提升威力。',
+        '沐日逐光': '必中。山止川行期间先手提升，免疫并反制后手异常，先手额外发动 2 回合，后手按所受先手威力伤害提升威力。',
     }
 
     @staticmethod
@@ -55,19 +56,12 @@ class BahamutPlugin(PetPlugin):
         cur = targets.get(key, 0)
         if cur >= cap:
             return
-        should_inject = False
-        if self._same_element(cast.s.element, cast.v.types):
-            should_inject = True
-        else:
+        # 同系直接打入，不额外推进非同系的二次计数。
+        if not self._same_element(cast.s.element, cast.v.types):
             counts = m.setdefault('attack_counts', {})
-            cnt = counts.get(key, 0) + 1
-            if cnt >= 2:
-                counts[key] = 0
-                should_inject = True
-            else:
-                counts[key] = cnt
-        if not should_inject:
-            return
+            counts[key] = (counts.get(key, 0) + 1) % 2
+            if counts[key]:
+                return
         m['gangqi'] -= 1
         targets[key] = cur + 1
         cast.log('打入罡气', target=cast.d.active, layers=targets[key], left=m['gangqi'])
@@ -90,11 +84,12 @@ class BahamutPlugin(PetPlugin):
             m['gangqi'] = 6
             m['gangqi_targets'] = {}
             m['attack_counts'] = {}
-        shield = m.pop('chejia_exit_shield', 0)
-        if shield and pet.talent == '彻甲':
-            game.battle.teams[side].front.give_shield(shield)
+        if m.pop('chejia_exit_shield', False) and pet.talent == '彻甲':
+            u = game.battle.teams[side].front
+            u.give_shield((u.maximum - u.hp) * 30 // 100)
 
     def on_exit(self, game, side, exiting_slot, pet, mem):
+        mem.pop('attack_counts', None)
         if not pet.awake or pet.talent != '彻甲':
             return
         u = game.battle.teams[side].members[exiting_slot]
@@ -102,7 +97,7 @@ class BahamutPlugin(PetPlugin):
             return
         foe_slot = game.battle.teams[1 - side].active
         if self._target_layers(mem, foe_slot) >= 2:
-            mem['chejia_exit_shield'] = (u.maximum - u.hp) * 30 // 100
+            mem['chejia_exit_shield'] = True
 
     def on_order(self, game, side, first, subject, pet, mem):
         sel = game.selected[side]
@@ -115,7 +110,6 @@ class BahamutPlugin(PetPlugin):
         if skill.sid == 3271 and loc.get('shanzhi', -1) >= game.turn:
             injected = self._injected_total(mem)
             bonus += min(2, ceil(injected / 2))
-            return min(bonus, max(0, 11 - skill.priority))
         return bonus
 
     def is_skill_immune(self, game, side, pet, mem, status):
@@ -195,7 +189,7 @@ class BahamutPlugin(PetPlugin):
         return out
 
     def on_attack_scale(self, cast):
-        if cast.p.awake and cast.i != cast.j:
+        if cast.p.awake and cast.i != cast.j and not cast.follow:
             layers = self._target_layers(cast.m, cast.d.active)
             if layers > 0:
                 cast.scale = cast.scale * (100 + 50 * layers) // 100
@@ -210,25 +204,46 @@ class BahamutPlugin(PetPlugin):
             return True
         return certain
 
+    def _try_inject_gangqi(self, cast):
+        if getattr(cast, '_gangqi_injected', False):
+            return
+        if not cast.p.awake or cast.i == cast.j:
+            return
+        if not cast.follow and cast.s.targets_enemy and cast.v.hp and not getattr(cast, 'gangqi_revived', False):
+            cast._gangqi_injected = True
+            self._inject_gangqi(cast)
+
     def on_cast_before_script(self, cast, hit):
+        cast._gangqi_injected = False
+        pre_layers = self._target_layers(cast.m, cast.d.active) if cast.i != cast.j else 0
+        cast.l['pre_foe_layers'] = pre_layers
         if cast.key == 3270 and not cast.follow:
             # 召场检查出招前已有的罡气，本次攻击打入的层数留给后续结算。
-            cast.feixian_marked = cast.i != cast.j and self._target_layers(cast.m, cast.d.active) > 0
+            cast.feixian_marked = pre_layers > 0
             prev_pp = cast.m.get('feixian_last_pp')
             cur_pp = cast.own[cast.k]
             cast.l['feixian_delta_ge2'] = prev_pp is not None and (prev_pp - cur_pp) >= 2
             cast.m['feixian_last_pp'] = cur_pp
-        if not cast.follow and cast.s.targets_enemy:
-            self._inject_gangqi(cast)
-        cast.l['cast_foe_layers'] = self._target_layers(cast.m, cast.d.active) if cast.i != cast.j else 0
+        if pre_layers and cast.p.awake and cast.s.category != '变化':
+            cast.sustain('gangqi_immune', 1)
 
     def on_strike_post(self, cast, result, power):
-        revived = result.get('substitute') == '假死复活'
-        if not cast.p.awake or (not revived and (not result.get('knocked_out') or cast.v.hp)):
+        if result.get('substitute') == '假死复活':
+            cast.gangqi_revived = True
+
+    def on_post_follow_clear(self, cast):
+        # 在技能脚本、伤害、追伤和回复结算之后兜底打入（已打入则跳过）。自动续段只可回收。
+        if not cast.p.awake or cast.i == cast.j:
+            return
+        if cast.v.hp and not getattr(cast, 'gangqi_revived', False):
+            self._try_inject_gangqi(cast)
             return
         reclaimed = cast.m.get('gangqi_targets', {}).pop(str(cast.d.active), 0)
         if reclaimed:
             cast.m['gangqi'] = min(6, cast.m.get('gangqi', 0) + reclaimed)
+            if cast.n.get('cunjin', {}).get('owner') == [cast.i, cast.a.active]:
+                cast.n.pop('cunjin', None)
+                cast.n.pop('crit_damage_mult', None)
             cast.log('回收罡气', amount=reclaimed, total=cast.m['gangqi'])
 
     def skill_3267(self, c):
@@ -253,9 +268,11 @@ class BahamutPlugin(PetPlugin):
             c.extend_sustain('immune', 4)
             low_hp = c.u.hp * 2 <= c.u.maximum
             c.l['qiyun_low'] = low_hp
-            amount = max(40, (c.u.maximum - c.u.hp) * 25 // 100)
-            c.heal(amount)
-            c.l['qiyun_heal'] = getattr(c.g, 'last_heal_effective', amount)
+            raw = (c.u.maximum - c.u.hp) // 4
+            c.heal(min(150, max(40, raw)))
+            # 满血开招仍有续段。保留首段下限和固伤取值，续段回复重新计算当时的增疗。
+            c.l['qiyun_heal'] = max(40, raw)
+            c.l['qiyun_fixed'] = c.g.last_heal_effective if raw < 40 else raw
             if low_hp:
                 c.restore(2, exclude=c.k)
             else:
@@ -266,7 +283,7 @@ class BahamutPlugin(PetPlugin):
         else:
             qheal = c.l.get('qiyun_heal', 0)
             if qheal:
-                c.strike(qheal)
+                c.strike(c.l['qiyun_fixed'])
                 c.heal(qheal)
             if c.l.get('qiyun_low'):
                 injected = self._injected_total(c.m)
@@ -289,6 +306,10 @@ class BahamutPlugin(PetPlugin):
                                     reclaimed = targets.pop(str(x), 0)
                                     if reclaimed:
                                         c.m['gangqi'] = min(6, c.m.get('gangqi', 0) + reclaimed)
+                                        fmem = c.g.memory[c.j][x]
+                                        if fmem.get('cunjin', {}).get('owner') == [c.i, c.a.active]:
+                                            fmem.pop('cunjin', None)
+                                            fmem.pop('crit_damage_mult', None)
                                         c.log('回收罡气', amount=reclaimed, total=c.m['gangqi'])
                     if hits:
                         c.heal(dmg * hits)
@@ -323,14 +344,14 @@ class BahamutPlugin(PetPlugin):
     def skill_3271(self, c):
         c.l['muri_immune_turn'] = c.turn
         if not c.follow:
-            if c.i != c.j and self._target_layers(c.m, c.d.active) > 0:
+            if c.i != c.j and c.l.get('pre_foe_layers', 0) > 0:
                 other_power = [idx for idx, s in enumerate(c.p.skills) if idx != c.k and s.category != '变化']
                 if other_power:
                     c.restore(1, slots=other_power)
             if c.first:
                 restart_follow(c.l, c.k, 2)
             else:
-                c.power += min(180, c.g.hurt[c.i] * 35 // 100)
+                c.power += min(180, c.g.hurt_power[c.i] * 35 // 100)
 
     def on_cast_miss(self, cast):
         if cast.key == 3270 and cast.l.pop('feixian_delta_ge2', False):
@@ -338,7 +359,8 @@ class BahamutPlugin(PetPlugin):
             cast.g.heal(cast.i, 10, source='真实回血')
 
     def on_cast_after(self, c):
-        layers = max(self._target_layers(c.m, c.d.active), c.l.get('cast_foe_layers', 0)) if c.i != c.j else 0
+        self._try_inject_gangqi(c)
+        layers = self._target_layers(c.m, c.d.active) if c.i != c.j else 0
         if c.key == 3270 and c.out.get('base_power', 0) > 0:
             c.strike(min(200, c.output * 15 // 100 + 35 * layers))
         elif c.key == 3269 and c.out.get('base_power', 0) > 0:
@@ -346,7 +368,7 @@ class BahamutPlugin(PetPlugin):
             c.heal(heal_amt)
             ovf = getattr(c.g, 'last_heal_overflow', 0)
             if ovf > 0 and layers > 0:
-                seg_dmg = ovf * 50 // 100 + 35 * layers
+                seg_dmg = min(120, ovf // 2 + 35 * layers)
                 for _ in range(layers):
                     if not c.v.hp:
                         break
@@ -358,9 +380,9 @@ class BahamutPlugin(PetPlugin):
             if 0 in c.enemy:
                 c.l['tengjiao_prio'] = 1
                 c.g.heal(c.i, 10, source='真实回血')
-        if not c.follow and c.p.awake and c.s.category != '变化' and layers > 0 and c.i != c.j:
-            c.sustain('gangqi_immune', 1)
-            if c.p.talent == '彻甲' and layers >= 2:
+        pre_layers = c.l.get('pre_foe_layers', layers)
+        if not c.follow and c.p.awake and c.s.category != '变化' and pre_layers > 0 and c.i != c.j:
+            if c.p.talent == '彻甲' and pre_layers >= 2:
                 c.heal(40)
 
     def status_badges(self, game, side, slot, mem):

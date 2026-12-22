@@ -2,6 +2,7 @@
 from math import ceil
 from status_core import CONTROL
 from rules28 import project
+from timing import activate_third_plugin
 from pets.base import PetPlugin, cleanse, cleanse_status, positive
 
 
@@ -18,9 +19,9 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
         '假面之邀': '束缚对手（成功 4 回合跟随回血上限 100）；净化除束缚外异常与负面回 40% 血，后手追最高威力固伤；召铁壁 4 回合自身双损，无法行动时净化反击。携带被动：机械技束缚自身，恶魔技获 2 层谎言，无控减伤，掉血留 1 血。',
         '虚言妄语': '必中，先手无视束缚；按正负面项数增威；回血 120 低于敌则下两回合威技 +30 威；威力后追固伤（80~120）按额度加命中降敌或波及；新目标删全技 1 PP。',
         '谎言剧幕': '连续 2 回合，首回合必中末回合非必中；双方同类型技获 2 层谎言否则失 1 层，删敌本回合 PP；首回合加魔攻召铁壁清天气；末回合按右邻速强增威并追固伤。',
-        '傀儡诡步': '借右侧非神系队友属性与优势攻按 120 威打固伤（上限 200），非抵抗 +1 速并为其回 80 血（上场行动回自身 60 血）；删全技 1 PP，谎言 >=5/6/8 追加增伤/必中/自烧。',
-        '内讧': '敌方全队每级正面强化增加 50 威力，最多增加 320。',
-        'F088重炮': '威力前非强制重置敌正面双防，下回合自身无法主动行动。必中。',
+        '傀儡诡步': '借右侧非神系队友属性与优势攻按 120 威打固伤（上限 200），非抵抗 +1 速并为其回 80 血（上场行动回自身 60 血）；删全技 1 PP，谎言 >=5/8 追加增伤/必中消耗全部谎言自烧。',
+        '内讧': '敌方全队每级正面强化增加 50 威力，最多增加 400。',
+        'F088重炮': '威力前非强制重置敌正面物防，下回合自身无法主动行动。必中。',
         '黑暗震荡': '命中后连续 3 回合发动，后 2 回合自身无法主动行动且威力递减为上回合一半。',
         '临行留念': '降低对手 2 级双攻（非强制），自身受到 100% 当前精力固伤。miss 无效。',
     }
@@ -34,12 +35,23 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
 
     def on_round_prepare(self, game, side, pet, mem):
         loc = mem['local']
-        cur_f = game.fields.weather.rounds or game.fields.environment.rounds
-        loc['prev_f_rounds'] = loc.get('cur_f_rounds', 0)
-        loc['cur_f_rounds'] = cur_f
+        loc.pop('ko_by_enemy_segment', None)
+        loc.pop('ko_by_self_action', None)
+
+    def on_round_end_team(self, game, side, old):
+        pet, mem = game.info(side)
+        if pet.name != self.name:
+            return
+        w = game.fields.weather
+        e = game.fields.environment
+        cur_f = (w.rounds if w.active else 0) or (e.rounds if e.active else 0)
+        mem.setdefault('local', {})['prev_f_rounds'] = cur_f
 
     def on_enter_always(self, game, side, old, turn):
-        pet, _ = game.info(side)
+        pet, mem = game.info(side)
+        loc = mem.setdefault('local', {})
+        loc.pop('ko_by_enemy_segment', None)
+        loc.pop('ko_by_self_action', None)
         if self._has_3665(pet):
             game.battle.teams[side].front.defence['dot_keep_1'] = True
 
@@ -48,10 +60,22 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
             return True
         return False
 
+    def on_heal_rate(self, game, owner_side, target_side, pet, mem):
+        if target_side == owner_side and self._has_3665(pet):
+            return mem.get('huangyan', 0), 0, False
+        return 0, 0, False
+
     def on_heal_after(self, game, owner_side, target_side, pet, mem, gain, source):
-        if target_side != owner_side and game.battle.teams[owner_side].front.hp > 0 and mem.get('local', {}).get('jiamian_follow_until', -1) >= game.turn:
+        loc = mem.get('local', {})
+        if (
+            target_side != owner_side
+            and game.battle.teams[owner_side].front.hp > 0
+            and loc.get('jiamian_follow_until', -1) >= game.turn
+            and loc.get('jiamian_follow_turn') != game.turn
+        ):
             amt = min(100, gain)
             if amt > 0:
+                loc['jiamian_follow_turn'] = game.turn
                 game.heal(owner_side, amt, '跟随回血')
 
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
@@ -68,8 +92,24 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
                 n = max(1, n - red)
         return n, cap
 
+    def on_segment_post(self, game, side, defender, mem, result):
+        loc = mem.setdefault('local', {})
+        loc.pop('ko_by_enemy_segment', None)
+        loc.pop('ko_by_self_action', None)
+        if result.get('knocked_out'):
+            if getattr(game, '_segment_enemy', False):
+                loc['ko_by_enemy_segment'] = True
+            else:
+                loc['ko_by_self_action'] = True
+
     def on_ko(self, game, side, slot, pet, mem, emit):
         dead_member = game.battle.teams[side].members[slot]
+        loc = mem.get('local', {})
+        if loc.pop('ko_by_self_action', False):
+            return
+        by_enemy = loc.pop('ko_by_enemy_segment', False)
+        if not by_enemy and getattr(game, '_active_cast', None) is None and any(k not in CONTROL for k in dead_member.ticks):
+            return
         if pet.awake and dead_member.ticks:
             total_pow = sum(s.power for s in pet.skills if s.power > 0)
             total_rem = sum(game.pp[side][slot])
@@ -102,14 +142,14 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
     def on_check_certain(self, cast, certain):
         if cast.key == 3667 and not cast.follow:
             return True
-        if cast.key == 3668 and cast.m.get('huangyan', 0) >= 6:
+        if cast.key == 3668 and cast.m.get('huangyan', 0) >= 8:
             return True
         return certain
 
     def on_cast_before_script(self, cast, hit):
         if not hit:
             return
-        if cast.s.power > 0 and cast.l.get('xuyan_power_until', -1) >= cast.turn:
+        if not cast.follow and cast.s.power > 0 and cast.l.get('xuyan_power_until', -1) >= cast.turn:
             cast.power += 30
         if cast.key == 629 and cast.follow:
             step = cast.l.get('heian_step', 1) + 1
@@ -117,7 +157,7 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
             cast.power = max(1, cast.power // (2 ** (step - 1)))
 
     def on_cast_passive(self, cast):
-        if cast.p.awake:
+        if not cast.follow and cast.p.awake:
             has_non_ctrl = any(k not in CONTROL for k in cast.u.ticks)
             if has_non_ctrl:
                 cast.heal((cast.u.maximum - cast.u.hp) * 10 // 100)
@@ -156,6 +196,7 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
             if max_pow > 0:
                 c.strike(max_pow)
         c.sustain('jiamian', 4)
+        activate_third_plugin([c.g.info(x)[1]['local'] for x in (0, 1)], c.l, [c.i, c.a.active])
         c.field('铁壁', 4, False)
 
     def skill_3666(self, c):
@@ -209,8 +250,13 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
                     spd_pos = max(0, c.a.members[right_slot].stages.get('速度', 0))
                     c.power += min(30, 10 * spd_pos)
             if c.i != c.j and c.v.hp > 0:
-                diff = abs(c.l.get('cur_f_rounds', 0) - c.l.get('prev_f_rounds', 0))
-                c.strike(min(120, 30 + 30 * diff))
+                w = c.g.fields.weather
+                e = c.g.fields.environment
+                cur_f = (w.rounds if w.active else 0) or (e.rounds if e.active else 0)
+                diff = abs(cur_f - c.l.get('prev_f_rounds', 0))
+                amt = min(120, 30 + 30 * diff)
+                c.strike(amt)
+                c.heal(amt)
         if c.i != c.j and foe_sel is not None:
             del_n = max(1, ceil(c.m.get('huangyan', 0) * 0.25))
             c.delete(del_n, [foe_sel])
@@ -258,6 +304,7 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
             del_n = 2 if c.m.get('huangyan', 0) >= 8 else 1
             c.delete(del_n)
         if c.m.get('huangyan', 0) >= 8:
+            c.m['huangyan'] = 0
             cleanse(c.u)
             if c.u.hp > 0:
                 c.g.apply_status(c.i, '烧伤', source=c.i)
@@ -266,7 +313,6 @@ class ZhiyanShuaishuaiPlugin(PetPlugin):
     def skill_1198(self, c):
         if c.i != c.j:
             c.v.change('防御', mode='reset', force=False)
-            c.v.change('魔防', mode='reset', force=False)
         c.l['cannot_act_turn'] = c.turn + 1
 
     def skill_629(self, c):

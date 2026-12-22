@@ -151,43 +151,6 @@ def _segment_impl(g,side,amount,*,source=None,power=False,extra=0,bypass=False,p
     if power and n>0 and local.get('bumie_cnt',0)>0:
         local['bumie_cnt']-=1
         n=n*50//100
-    if enemy and n>0 and hasattr(g,'memory') and hasattr(g,'spec'):
-        _left_hestia=next((_idx for _idx,_pt in enumerate(g.spec[side]) if _pt.name=='赫斯提亚'),None)
-        if _left_hestia is not None and _left_hestia!=team.active and g.memory[side][_left_hestia].get('gawu_cover'):
-            _gmate=team.members[_left_hestia]
-            if _gmate.hp>0:
-                if _gmate.shield>0:
-                    _sh_take=min(_gmate.shield,n)
-                    _gmate.shield-=_sh_take
-                    n-=_sh_take
-                if n>0 and _gmate.hp>0:
-                    _hp_take=min(_gmate.hp,n)
-                    _gmate.lose(_hp_take)
-                    n-=_hp_take
-                if n<=0:
-                    result=empty()
-                    result['gawu_covered']=_left_hestia
-                    return result
-    lp=getattr(g,'link_pair',None)
-    if lp and not getattr(g,'_in_link_transfer',False) and n>0:
-        cur=[side,team.active]
-        if cur==lp[0] or cur==lp[1]:
-            os,oslot=lp[1] if cur==lp[0] else lp[0]
-            ot=g.battle.teams[os]
-            if ot.members[oslot].hp>0:
-                trans=n*20//100
-                if trans>0:
-                    n-=trans
-                    if ot.active==oslot:
-                        g._in_link_transfer=True
-                        try:
-                            segment(g,os,trans,source=source,enemy_skill=False)
-                            g.recover(False,os)
-                        finally:
-                            g._in_link_transfer=False
-                    else:
-                        mate=ot.members[oslot]
-                        mate.lose(min(max(0,mate.hp-1),trans))
     if m.get('time_rewound'):
         n=n*125//100
     if m.get('zhengui_vuln_pct'):
@@ -214,12 +177,57 @@ def _segment_impl(g,side,amount,*,source=None,power=False,extra=0,bypass=False,p
         return plugin.on_segment_rescue(g,side,defender,m,saved)
     shield=p.shield
     common=g.common_field() if hasattr(g,'common_field') else ''
+    active_cast=getattr(g,'_active_cast',None)
+    acting_side=getattr(g,'_acting_side',None)
+    own_turn=(active_cast.i==source) if active_cast is not None else (acting_side==source if acting_side is not None else True)
     gale=bool(enemy and common=='疾风' and getattr(g,'first',None)==source
-              and attacker is not None and '翼' in attacker.types)
+              and own_turn and attacker is not None and '翼' in attacker.types)
     cap_keep,cap_keep_min=plugin.on_segment_cap_keep(g,side,defender,m,plan) if plugin is not None else (0,None)
+    def step6(limited):
+        # 1) 赫斯提亚尬舞伤害转移（严格遵守《初等洛学》p.63 注释 106：固定查背包最靠左赫斯提亚，已阵亡时不顺延右侧）
+        if enemy and limited>0 and hasattr(g,'memory') and hasattr(g,'spec'):
+            _left_hestia=next((_idx for _idx,_pt in enumerate(g.spec[side]) if _pt.name=='赫斯提亚'),None)
+            if _left_hestia is not None and _left_hestia!=team.active and g.memory[side][_left_hestia].get('gawu_cover'):
+                _gmate=team.members[_left_hestia]
+                if _gmate.hp>0:
+                    rem=limited
+                    taken=0
+                    if _gmate.shield>0:
+                        _sh_take=min(_gmate.shield,rem)
+                        _gmate.shield-=_sh_take
+                        rem-=_sh_take
+                        taken+=_sh_take
+                    if rem>0 and _gmate.hp>0:
+                        _hp_take=_gmate.lose(min(_gmate.hp,rem))
+                        rem-=_hp_take
+                        taken+=_hp_take
+                    return 0,True,{'gawu_covered':_left_hestia,'transferred':taken}
+        # 2) 昏镜重明锁链传递（严格遵从 all.json:8339 原文 20% 比例；仅传递敌方技能伤害，不传环境/自伤/反伤/已转移/已传导）
+        lp=getattr(g,'link_pair',None)
+        if lp and getattr(g,'_segment_enemy_skill',False) and not getattr(g,'_in_link_transfer',False) and limited>0:
+            cur=[side,team.active]
+            if cur==lp[0] or cur==lp[1]:
+                os,oslot=lp[1] if cur==lp[0] else lp[0]
+                ot=g.battle.teams[os]
+                if ot.members[oslot].hp>0:
+                    trans=limited*20//100
+                    if trans>0:
+                        if ot.active==oslot:
+                            g._in_link_transfer=True
+                            try:
+                                segment(g,os,trans,source=source,enemy_skill=False)
+                                g.recover(False,os)
+                            finally:
+                                g._in_link_transfer=False
+                        else:
+                            mate=ot.members[oslot]
+                            mate.lose(min(max(0,mate.hp-1),trans))
+                        return limited-trans,False,{'link_transferred':trans}
+        return limited,False,{}
     result=take(team,n,power=power,cap=cap,bypass=bypass,rescue=rescue,enemy=enemy,mercy=mercy,gale=gale,
                 cap_keep=cap_keep,cap_keep_min=cap_keep_min,
-                force_convert=bool(local.get('convert_later')==g.turn and getattr(g,'first',None)==side))
+                force_convert=bool(local.get('convert_later')==g.turn and getattr(g,'first',None)==side),
+                step6=step6)
     if shares:result['shares']=shares
     if fixed_steps:result['fixed_steps']=fixed_steps
     protection_core.settle_cap(result,plan,local,g.turn)
@@ -246,7 +254,7 @@ def _segment_impl(g,side,amount,*,source=None,power=False,extra=0,bypass=False,p
             attacker.true_loss(9999)
             result['yuyun_revenge']=9999
     if result['hp_loss']>0 and hasattr(g,'last_hurt'):g.last_hurt[side]=result['hp_loss']
-    if power and source is not None and main:result['released']=thaw(p,g.info(source)[0])
+    if power and source is not None and main:result['released']=thaw(p,attacker)
     if enemy:linked_damage(g,side,result)
     g.hurt[side]+=result['hp_loss']
     if hasattr(g,'hurt_power') and result.get('power_output',0)>0:

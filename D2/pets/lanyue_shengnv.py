@@ -16,7 +16,7 @@ class LanyueShengnvPlugin(PetPlugin):
         '月影圣火': '恐惧（免疫随机场下物攻>魔攻队友+1 物攻）；降敌回复 50% 5 回合；5 回合受威伤-30%；叠 2 层飞天（满 9 层+30 威）。miss 仍生效。',
         '幻火月象': '烧伤（免疫降己攻并按异常负面回血）；非 9 层闪避后手；以场下最高物攻打无属性固伤；回空 PP 技（有天气回其他全技）；叠 2 层飞天。miss 仍生效。',
         '九天揽月': '受伤非强重置敌正面并删全 1，未受伤必定克制（对神系无效）；威后回 50% 威伤（满 9 层再追 50% 固伤）；叠 1 层飞天。必中。',
-        '笨鸟先飞': '按异常负面数增威，威力前净化自身。miss 仍净化。',
+        '笨鸟先飞': '按异常负面数增威，造成伤害后净化自身。miss 仍净化。',
         '浴火重生': '召暴晒 6 回合回 40% 血，未受伤再回 60% 血与全技 3 PP。',
     }
 
@@ -71,8 +71,8 @@ class LanyueShengnvPlugin(PetPlugin):
         pw = 150 if ft >= 9 else 120
         bench_atk = [
             (c.g.spec[c.i][idx].attack, idx)
-            for idx in c.a.bench()
-            if c.a.members[idx].hp > 0
+            for idx in range(len(c.a.members))
+            if idx != c.a.active
         ]
         if bench_atk:
             _, best_idx = max(bench_atk, key=lambda x: (x[0], -x[1]))

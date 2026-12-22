@@ -11,4 +11,4 @@ class ChaikeSijiPlugin(PetPlugin):
     skill_pool = (1369, 399, 90021, 90020, 90022, 394, 90023)
     supplemental_skills = frozenset({399, 90021, 90020, 90022, 394, 90023})
     extra_skill_meta = SUPPLEMENTAL_META
-    self_target_skills = frozenset({1369, 394})
+    self_target_skills = frozenset({1369})

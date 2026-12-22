@@ -6,13 +6,14 @@ class DarkPeacockPlugin(PetPlugin):
     name = '暗黑孔雀女王'
     crest = ('恶魔', '暗黑之源', '暗羽')
     default_skills = (2481, 2482, 2484, 2483)
+    skill_pool = default_skills
     self_target_skills = frozenset({2481})
     repeat_skills = {2482: 4}
 
     skill_tips = {
-        '死亡凋零': '为最少 PP 技能回（负面等级总数）PP，净化回 50% 血，低于 1 级物防置 1；首回合召暗黑城 8 回合（失败+1 魔防）。',
-        '暗黑之眼': '命中连发 5 回合：每回合追固伤并删本回合与上回合各 1 PP；首回合恐惧召血月 5 回合 2 回合免控；后续依召唤/免疫/减强项回血或增伤或为光明孔雀女王回 PP。miss 无效。',
-        '蔽日长翎': '非血月召血月 3 回合（失败删最近 3 PP 并增威）；血月下依剩余回合删全 2 PP 或删全 1 PP 并回 50% 威伤。必中。',
+        '死亡凋零': '为最少 PP 技能回（负面等级总数）PP，净化回 50% 血，低于 1 级物防置 1，7 回合免异常与负面；首回合召暗黑城 8 回合（失败+1 魔防）。',
+        '暗黑之眼': '命中连发 5 回合：每回合追固伤并删本回合与上回合各 1 PP；首回合恐惧召血月 5 回合 2 回合免控；后续依召唤/免疫/减强项回血或增伤(25%受击)或为光明孔雀女王回 PP。miss 无效。',
+        '蔽日长翎': '非血月召血月 3 回合（失败删最近 3 PP 并按实际删量*20 增威）；血月下依剩余回合删全 2 PP 或删全 1 PP 并回 50% 威伤。必中。',
     }
 
     def on_cast_passive(self, c):
@@ -23,9 +24,9 @@ class DarkPeacockPlugin(PetPlugin):
         if defender.awake:
             front = game.battle.teams[side].front
             neg_atk = max(0, -front.stages.get('攻击', 0))
-            neg_other = sum(-v for k, v in front.stages.items() if k != '攻击' and v < 0)
+            neg_other = min(2, sum(-v for k, v in front.stages.items() if k != '攻击' and v < 0))
             pos_sum = sum(positive(front).values())
-            pct = max(0, min(95, 30 * neg_atk + 25 * neg_other - 5 * pos_sum))
+            pct = max(0, min(80, 30 * neg_atk + 25 * neg_other - 5 * pos_sum))
             if pct > 0:
                 n = max(0, n * (100 - pct) // 100)
         return n, cap
@@ -42,6 +43,9 @@ class DarkPeacockPlugin(PetPlugin):
                 c.restore(neg_levels, slots=[min_idx])
             cleanse(c.u)
             c.heal(c.u.maximum * 50 // 100)
+            c.extend_sustain('immune', 7)
+            c.sustain('negative', 7)
+            c.u.immune_down = True
             cur_df = c.u.stages.get('防御', 0)
             if cur_df < 1:
                 c.u.change('防御', 1 - cur_df, force=True)
@@ -61,7 +65,7 @@ class DarkPeacockPlugin(PetPlugin):
             if c.i != c.j:
                 dmg = c.v.maximum // 7 + 5 * pos_sum
                 if c.follow and c.l.get('dark_eye_fear_imm'):
-                    dmg += c.g.last_hurt[c.i] * 60 // 100
+                    dmg += c.g.last_hurt[c.i] * 25 // 100
                 dmg = min(200, dmg)
                 if dmg > 0 and c.v.hp > 0:
                     c.strike(dmg)
@@ -85,7 +89,7 @@ class DarkPeacockPlugin(PetPlugin):
                 if not c.field('血月', 3) and c.i != c.j and c.last is not None:
                     changes = c.g.change_pp(c.j, -3, slots=[c.last]) or {}
                     actual = sum(max(0, -r['actual']) for r in changes.values())
-                    c.power += 30 * actual
+                    c.power += 20 * actual
             if c.g.fields.weather.active == '血月':
                 left = c.g.fields.weather.rounds
                 if left > 3:

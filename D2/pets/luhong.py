@@ -12,9 +12,9 @@ class LuhongPlugin(PetPlugin):
     self_target_skills = frozenset({3162})
     crest = ('#4da6ff', '#1b4f9c', 'M24 6c-8 10-12 17-12 23a12 12 0 0 0 24 0c0-6-4-13-12-23z')
     skill_tips = {
-        '云起雪飞': '净化回 200+10% 敌存活已损总和（上限 500），清并锁无天气 2 回合；6 回合免控免负、降威力伤 40+80% 最近受固伤、主动用变化技+1 魔攻（梦境再回 30% 已损）。',
-        '乌夜啼': '提升 5% 敌存活已损总和威力（上限 140）；威力后自身受 20% 基础魔攻固伤（留 1 血）并为敌存活队友回等量血。必中。',
-        '幽兰': '删全技 1 PP；双方各受 20% 基础魔攻固伤（留 1 血）并为我方精力最低存活队友回等量血；召梦境 2 回合，失败再删全 1 并回其他 1 PP。必中。',
+        '云起雪飞': '净化回 200+10% 敌存活已损总和（上限 500），清并锁无天气 2 回合；6 回合免控免负、降威力伤 40+80% 最近受固伤、主动用变化技+1 魔攻（上限 3 级，梦境再回 30% 已损）。',
+        '乌夜啼': '提升 5% 敌存活已损总和威力（上限 140）；威力后自身受 20% 基础魔攻固伤（留 1 血）并为敌当前精力最低存活队友（靠左优先）回等量血。必中。',
+        '幽兰': '删全技 1 PP；双方各受 20% 基础魔攻固伤（仅自身留 1 血）并为我方精力最低存活队友回等量血；召梦境 2 回合，失败再删全 1 并回其他 1 PP。必中。',
         '反间': '为对手回血后对其场下造成波及伤害。miss 无效。',
         '催眠': '催眠对手。miss 无效。',
         '迷之微笑': '依已损与异常负面造成固伤并净化自身。必中。',
@@ -39,7 +39,8 @@ class LuhongPlugin(PetPlugin):
     def on_cast_after(self, cast):
         if not cast.follow and cast.s.category == '变化' and remaining_sustain(cast.l, 'yunqi', cast.turn) > 0:
             if cast.l.get('yunqi_set_turn') != cast.turn:
-                cast.u.change('魔攻', 1)
+                if cast.u.stages.get('魔攻', 0) < 3:
+                    cast.u.change('魔攻', 1)
                 if cast.g.common_field() == '梦境':
                     cast.heal((cast.u.maximum - cast.u.hp) * 30 // 100)
         if cast.l.pop('wuyeti_after', False):
@@ -48,9 +49,10 @@ class LuhongPlugin(PetPlugin):
                 loss = min(amt, max(0, cast.u.hp - 1))
                 if loss > 0:
                     segment(cast.g, cast.i, loss, source=cast.i, enemy_skill=False)
-                for idx, m in enumerate(cast.d.members):
-                    if idx != cast.d.active and m.hp > 0:
-                        m.heal(amt)
+                bench_alive = [(idx, cast.d.members[idx]) for idx in cast.d.bench()]
+                if bench_alive:
+                    _, tgt = min(bench_alive, key=lambda item: (item[1].hp, item[0]))
+                    tgt.heal(amt)
 
     def skill_3162(self, c):
         cleanse(c.u)
@@ -76,9 +78,7 @@ class LuhongPlugin(PetPlugin):
             own_loss = min(amt, max(0, c.u.hp - 1))
             if own_loss > 0:
                 segment(c.g, c.i, own_loss, source=c.i, enemy_skill=False)
-            foe_loss = min(amt, max(0, c.v.hp - 1))
-            if foe_loss > 0:
-                c.strike(foe_loss)
+            c.strike(amt)
             bench_alive = [
                 (idx, m) for idx, m in enumerate(c.a.members)
                 if idx != c.a.active and m.hp > 0

@@ -44,7 +44,7 @@ class CynthiaTests(unittest.TestCase):
         self.assertEqual(g.pp[0][0][0], 6)  # 皓彩泽芳回其他技1PP + 采撷全技1PP
 
     def test_shengxi_vs_caixie_and_non_aroma_cap(self):
-        # 1. 生息(99)：对已被采撷对手主动攻击后锁敌方全体强化直至其换下；非芬芳环境威力限伤 35%+5%*采撷数
+        # 生息非芬芳环境威力限伤 30% + 5% * 采撷数，已采撷一次。
         g = _game([ladder.load('弥迹辛西娅', talent_id=99)], [replace(ladder.load(ladder.PAN), awake=False), ladder.INK])
         g.memory[0][0]['foe_buds']['0']['plucked'] = True
         g.memory[0][0]['plucked_count'] = 1
@@ -52,7 +52,7 @@ class CynthiaTests(unittest.TestCase):
         self.assertTrue(g.battle.teams[1].front.locked)
         r_cap = segment(g, 0, 500, source=1, power=True)
         self.assertTrue(r_cap['capped'])
-        self.assertEqual(r_cap['hp_loss'], g.battle.teams[0].front.maximum * 40 // 100)
+        self.assertEqual(r_cap['hp_loss'], g.battle.teams[0].front.maximum * 35 // 100)
 
         # 对手换下后解除 locked
         g.battle.switch(1, 1, rng=g.rng, engine=g)

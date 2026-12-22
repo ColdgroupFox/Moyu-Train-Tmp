@@ -186,13 +186,14 @@ class SaintElenaTests(unittest.TestCase):
         self.assertEqual(g.battle.teams[1].front.stages.get('魔攻', 0), 0)
         self.assertEqual(g.pp[0][0][0], 6)
 
-        # 2. miss 分支：仅净化异常并重置双攻，不召铁壁
+        # 2. miss 分支：只防控、重置双攻，保留既有异常，不召铁壁
         g2 = _game([elena], [replace(ladder.load(ladder.DRAGON), awake=False)])
         g2.battle.teams[0].front.ticks['烧伤'] = 1
         g2.battle.teams[0].front.stages['攻击'] = 2
         g2.memory[0][0]['blind'] = {'2': 1}
         g2.step('m2', 'm0')
-        self.assertNotIn('烧伤', g2.battle.teams[0].front.ticks)
+        self.assertIn('烧伤', g2.battle.teams[0].front.ticks)
+        self.assertTrue(g2.immune(0, '恐惧'))
         self.assertEqual(g2.battle.teams[0].front.stages.get('攻击', 0), 0)
         self.assertNotEqual(g2.fields.environment.active, '铁壁')
 
@@ -206,7 +207,7 @@ class SaintElenaTests(unittest.TestCase):
         self.assertFalse(g3.memory[0][1]['local'].get('tiandong_passive_immune'))
 
     def test_jinmie_bind_9999_lock_miss_expel_and_replay(self):
-        # 1. 对手无负面及束缚外异常 -> 束缚 + 后段 30% 固伤 + 全局锁定
+        # 1. 束缚成功且无其他异常、负面 -> 后段 30% 固伤，不写锁定
         cfg = arena.defaults()
         cfg['seed'] = 11
         cfg['teams'] = [
@@ -215,8 +216,8 @@ class SaintElenaTests(unittest.TestCase):
         ]
         a = arena.Arena(cfg)
         a.step('m3', 'm3')
-        self.assertIn(0, a.game.memory[0][0].get('locked_targets', []))
-        self.assertIn('锁定', a.observe()['badges'][1][0])
+        self.assertNotIn(0, a.game.memory[0][0].get('locked_targets', []))
+        self.assertFalse(any('锁定' in badge for badge in a.observe()['badges'][1]))
 
         # 2. 对手有负面或束缚外异常 -> 前段 9999 固伤
         g = _game(['圣湮伊莱娜'], [replace(ladder.load(ladder.PAN), awake=False)])

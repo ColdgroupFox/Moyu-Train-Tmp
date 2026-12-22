@@ -17,7 +17,7 @@ class AnulaniPlugin(PetPlugin):
         '幽冥终章': '净化回满血清场；6 回合免控免负、降固伤 40、降威力伤 60（有天气环境 80）；主动威力技 miss 删敌最近技 PP 并回 50*删除量血。',
         '亡灵续曲': '连续 4 回合每回合全队回血并追固伤；期间阵亡清并锁无天气 2 回合、删敌全技 PP 并清空阵亡队友 PP；首回合幽冥终章空 PP 免控 1 回合。miss 仍生效。',
         '恶魔典籍': '按双方恶魔/机械/武系宠数增威；恐惧被免疫删全 1 并闪避后手；依双方正面强化依次判定加抗性/强重置清锁无天气/删全 1。miss 无效。',
-        '噬魂之镰': '依双防增威并+1 物攻（上限 2）；无异常负面删本回合 2 PP 否则回其他技后净化；先手再增威并回 30% 威伤，后手回其他技 1 PP（抵抗+1）。miss 无效。',
+        '噬魂之镰': '依双防增威并+1 物攻（上限 2）；无异常负面删本回合 2 PP 否则回其他技后净化（以上必中）；命中后先手再增威并回 30% 威伤，后手回其他技 1 PP（抵抗额外回本技 1 PP）。',
         '借尸还魂': '自损 9999 血，为场下精力未满存活队友回 50% 血并赋予魔攻强化。',
     }
 
@@ -37,6 +37,8 @@ class AnulaniPlugin(PetPlugin):
                 del_n = int(2 + 0.14 * cast.q.skills[prev].pp + 0.5)
                 cast.delete(del_n, [prev])
                 cast.heal(50 * del_n)
+        if cast.key == 2799 and cast.u.hp > 0:
+            self._skill_2799_certain(cast)
 
     def on_ko(self, game, side, slot, pet, mem, emit):
         if mem.get('local', {}).get('wangling', -1) >= game.turn:
@@ -45,15 +47,25 @@ class AnulaniPlugin(PetPlugin):
             cast_ground(game, side, '锁定', 2, True)
             foe = 1 - side
             game.change_pp(foe, -2)
-            dead_bench = [
-                (idx, sum(game.pp[foe][idx]))
-                for idx, m in enumerate(game.battle.teams[foe].members)
-                if m.hp <= 0 and sum(game.pp[foe][idx]) > 0
-            ]
+            import pp_core
+            dead_bench = []
+            for idx, m in enumerate(game.battle.teams[foe].members):
+                if m.hp <= 0:
+                    sks = game.spec[foe][idx].skills
+                    rem = sum(
+                        game.pp[foe][idx][k]
+                        for k in range(len(game.pp[foe][idx]))
+                        if not pp_core.protected_slot(sks[k].sid, k, m.defence)
+                    )
+                    if rem > 0:
+                        dead_bench.append((idx, rem))
             if dead_bench:
                 tgt_idx, _ = max(dead_bench, key=lambda item: (item[1], -item[0]))
+                tgt_sks = game.spec[foe][tgt_idx].skills
+                tgt_m = game.battle.teams[foe].members[tgt_idx]
                 for k in range(len(game.pp[foe][tgt_idx])):
-                    game.pp[foe][tgt_idx][k] = 0
+                    if not pp_core.protected_slot(tgt_sks[k].sid, k, tgt_m.defence):
+                        game.pp[foe][tgt_idx][k] = 0
             else:
                 game.change_pp(foe, -1)
 
@@ -64,7 +76,9 @@ class AnulaniPlugin(PetPlugin):
                     cast.heal(cast.output * 30 // 100)
             else:
                 rel = Fraction(cast.out.get('relation', '1'))
-                cast.restore(2 if rel < 1 else 1, exclude=cast.k)
+                cast.restore(1, exclude=cast.k)
+                if rel < 1:
+                    cast.restore(1, slots=[cast.k])
 
     def skill_2796(self, c):
         cleanse(c.u)
@@ -123,9 +137,7 @@ class AnulaniPlugin(PetPlugin):
         elif c.i != c.j and not foe_pos:
             c.delete(1)
 
-    def skill_2799(self, c):
-        pct = 10 if c.first else 8
-        c.power += (c.p.defense + c.p.resist) * pct // 100
+    def _skill_2799_certain(self, c):
         if c.u.stages.get('攻击', 0) < 2:
             c.u.change('攻击', 1)
         bad_cnt = len(c.u.ticks) + sum(1 for v in c.u.stages.values() if v < 0)
@@ -137,4 +149,9 @@ class AnulaniPlugin(PetPlugin):
         else:
             c.restore(min(2, bad_cnt), exclude=c.k)
             cleanse(c.u)
+
+    def skill_2799(self, c):
+        pct = 10 if c.first else 8
+        c.power += (c.p.defense + c.p.resist) * pct // 100
+        self._skill_2799_certain(c)
         c.l['shihun_after'] = True

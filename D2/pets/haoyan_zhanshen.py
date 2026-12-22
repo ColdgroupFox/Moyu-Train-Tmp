@@ -9,7 +9,11 @@ class HaoyanZhanshenPlugin(_HaoyanBasePlugin):
     _blaze_sid = 2256
     _spark_sid = 2255
     _star_sid = 2257
+    _will_odd_heal = 30
+    _spark_heal_red_base = 20
+    _star_foe_heal_pct = 100
     default_skills = (2254, 2255, 2256, 2257)
+    skill_pool = default_skills
     self_target_skills = frozenset({2254})
     protected_skills = frozenset({2254})
     repeat_skills = {2256: 2}

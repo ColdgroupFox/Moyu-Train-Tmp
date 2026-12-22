@@ -1,6 +1,7 @@
 """鬼魅雪影（2578）宠物插件。"""
 import rules215 as fx
 from phases import remaining_sustain
+from timing import activate_third_plugin
 from pets.base import PetPlugin, cleanse, reset
 
 
@@ -14,7 +15,7 @@ class GuimeiXueyingPlugin(PetPlugin):
     skill_tips = {
         '雪与冰心': '净化召冰雹 6 回合，5 回合免控免负；敌半血以下为其回血；每回合降威力伤；受威力伤重置敌正面（>=4 强制）；低血低于对手回血差。',
         '凛如霜雪': '雪与冰心空 PP 时回 2 PP；未中删全 2 回诡影娃娃 1 PP（不免冰冻 9999 固伤）；命中增威（打后敌<=50% 血下次必 miss）。',
-        '诡影娃娃': '依敌四维最高项波及，删敌威力 2 PP；依敌攻防高低回威力/变化 2 PP 并令敌 3 回合额外耗 1 PP。必中。',
+        '诡影娃娃': '依敌四维最高项波及；攻>=防删敌威力 2 PP 并回己其他威力 1 PP，否则删敌变化 2 PP、回己其他变化 1 PP 并令敌 3 回合额外耗 1 PP。必中。',
         '纯白': '穿透锁强重置双方强化并锁定全场 5 回合。必中。',
         '幽冥刻印': '恐惧对手，被免疫删全技 1 PP。miss 无效。',
     }
@@ -61,7 +62,7 @@ class GuimeiXueyingPlugin(PetPlugin):
         if cast.key == 2386 and cast.out.get('check', {}).get('hit'):
             if cast.v.hp > 0 and cast.v.hp * 2 <= cast.v.maximum:
                 blind = cast.m.setdefault('blind', {})
-                blind[str(cast.k)] = blind.get(str(cast.k), 0) + 1
+                blind[str(cast.k)] = 1
 
     def extra_pp_cost(self, game, actor_side, owner_side, owner_pet, owner_mem, skill):
         if actor_side != owner_side and remaining_sustain(owner_mem.get('local', {}), 'guiying_extra_pp', game.turn) > 0:
@@ -99,15 +100,20 @@ class GuimeiXueyingPlugin(PetPlugin):
         rs = int(fx.ability(c.v, c.q, '魔防'))
         mx = max(atk, mag, df, rs)
         c.splash(min(150, mx * 20 // 100))
-        pw_foe = [idx for idx, s in enumerate(c.q.skills) if s.power > 0]
-        if pw_foe:
-            c.delete(2, pw_foe)
         if max(atk, mag) >= max(df, rs):
+            pw_foe = [idx for idx, s in enumerate(c.q.skills) if s.power > 0]
+            if pw_foe:
+                c.delete(2, pw_foe)
             pw_own = [idx for idx, s in enumerate(c.p.skills) if s.power > 0 and idx != c.k]
             if pw_own:
-                c.restore(2, slots=pw_own)
+                c.restore(1, slots=pw_own)
         else:
-            st_own = [idx for idx, s in enumerate(c.p.skills) if s.category == '变化']
+            st_foe = [idx for idx, s in enumerate(c.q.skills) if s.category == '变化']
+            if st_foe:
+                c.delete(2, st_foe)
+            st_own = [idx for idx, s in enumerate(c.p.skills) if s.category == '变化' and idx != c.k]
             if st_own:
-                c.restore(2, slots=st_own)
+                c.restore(1, slots=st_own)
             c.sustain('guiying_extra_pp', 3)
+            opp = 1 - c.i
+            activate_third_plugin([c.g.info(x)[1]['local'] for x in (0, 1)], c.l, [opp, c.b.teams[opp].active])

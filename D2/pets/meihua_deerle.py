@@ -15,8 +15,8 @@ class MeihuaDeerlePlugin(PetPlugin):
     crest = ('#64c466', '#2e7d32', 'M24 6l6 10h10l-8 8 3 12-11-6-11 6 3-12-8-8h10z')
     skill_tips = {
         '绅士剑舞': '净化回 50% 血，5 回合免控免负召芬芳；期间主动用技若剩余 PP>=10 则额外损 25% 剩余 PP（上限 4）追 25*损耗固伤，否则下一次受伤减半。',
-        '王牌突刺': '麻醉对手（免疫删最近技 3 PP，成功非强制重置正负面）；先手+1 物攻，后手回其他技 1 PP。miss 无效。',
-        '自然之力': '依用后 PP 奇偶强化双攻/双防，为场下血最低存活队友回 30% 血与全技 1 PP；有阵亡队友额外+魔攻。',
+        '王牌突刺': '麻醉对手（免疫删最近技 3 PP，成功非强制重置正负面）；先手+1 物攻（上限 3），后手回其他技 1 PP。miss 无效。',
+        '自然之力': '依用前 PP 奇偶强化双攻/双防，为场下血最低存活队友回 30% 血与全技 1 PP；有阵亡队友额外+魔攻。',
     }
 
     def on_cast_before_script(self, cast, hit):
@@ -62,6 +62,7 @@ class MeihuaDeerlePlugin(PetPlugin):
             else:
                 reset_all(c.v, force=False)
         if c.first:
-            c.u.change('攻击', 1)
+            if c.u.stages.get('攻击', 0) < 3:
+                c.u.change('攻击', 1)
         else:
             c.restore(1, exclude=c.k)

@@ -1,7 +1,7 @@
 """雷嘉（2817）宠物插件（血脉：4 迅捷）。"""
 import rules215 as fx
 from phases import remaining_sustain
-from pets.base import PetPlugin, cleanse, positive
+from pets.base import PetPlugin, cleanse, positive, is_negative_immune
 
 
 class LeijiaPlugin(PetPlugin):
@@ -16,7 +16,7 @@ class LeijiaPlugin(PetPlugin):
     skill_tips = {
         '瑶光启明': '净化回 50% 血，6 回合免控受伤-30% 并增强雷暴删 PP；依净化前迷惑混乱/正面/负面分别赋必中增伤、回 PP、受非电威伤删回 PP。',
         '星芒沉雾': '连续 3 回合固伤 15% 魔攻（上限 200）；首回合先手敌回血减半并跟回、闪避后手转移敌正面；后续回合删敌全 PP 并双倍回己当回合技 PP。miss 仍生效。',
-        '鸣振重渊': '降魔防（失败删全 1 并全体 65 固伤）；打水翼+10 威、打电草龙再降魔防；敌不免疫恐惧或麻醉必暴删全 2 PP 回其他 2 PP。必中。',
+        '鸣振重渊': '不免疫恐麻必暴删全 2 PP 回其他 1 PP；打水翼威力升至 130；打电草龙神草降 2 级魔防（失败删全 2 PP 并两段 65 全体伤）；均不满足降 1 级魔防（失败删全 1 PP 并一段 65 全体伤）。必中。',
         '超人射线': '威力前非强制重置敌正面强化，删全技 2 PP。miss 无效。',
         '吸风饮露': '删最近技 5 PP，回 50+35% 已损精力。miss 仍生效。',
         '秘法洪流': '威力前+1 魔攻，删全 1 PP 回其他 1 PP。miss 无效。',
@@ -75,17 +75,19 @@ class LeijiaPlugin(PetPlugin):
         if not cast.follow and cast.r.get('xingmang_evade_turn') == cast.turn and cast.out.get('check', {}).get('evaded'):
             foe_pos = positive(cast.u)
             stolen = 0
-            if cast.v.immune_down:
-                if foe_pos:
-                    k = next(iter(foe_pos))
-                    cast.u.change(k, -1, force=True)
-                    cast.v.change(k, 1)
-                    stolen = 1
+            if is_negative_immune(cast.u, cast.l, cast.turn):
+                for k in list(foe_pos):
+                    row = cast.u.change(k, -1, force=True)
+                    if row['old'] != row['new']:
+                        cast.v.change(k, 1)
+                        stolen += 1
             else:
                 for k, v in list(foe_pos.items()):
-                    cast.u.change(k, -v, force=False)
-                    cast.v.change(k, v)
-                    stolen += v
+                    row = cast.u.change(k, -v, force=False)
+                    moved = row['old'] - row['new']
+                    if moved > 0:
+                        cast.v.change(k, moved)
+                        stolen += moved
             cast.r['xingmang_stolen'] = stolen
 
     def status_badges(self, game, side, slot, mem):
@@ -104,7 +106,7 @@ class LeijiaPlugin(PetPlugin):
         if had_conf:
             c.sustain('yaoguang_sure', 6)
         if had_pos:
-            c.restore(1, slots=[c.k])
+            c.restore(2, slots=[c.k])
         if had_neg:
             c.sustain('yaoguang_neg', 6)
         ok = c.field('雷暴', 6, True)
@@ -134,20 +136,24 @@ class LeijiaPlugin(PetPlugin):
                     c.restore(2 * del_n, slots=[cur_slot])
 
     def skill_2553(self, c):
-        r1 = c.v.change('魔防', -1, force=False)
-        if r1['old'] == r1['new']:
-            c.delete(1)
-            c.strike(65)
-            c.splash(65)
-        if set(c.v.types) & {'水', '翼'}:
-            c.power += 10
-        if set(c.v.types) & {'电', '草', '龙'}:
-            r2 = c.v.change('魔防', -1, force=False)
+        cond1 = bool(set(c.v.types) & {'水', '翼'})
+        cond2 = bool(set(c.v.types) & {'电', '龙', '草', '神草'})
+        if cond1:
+            c.power = max(c.power, 130)
+        if cond2:
+            r2 = c.v.change('魔防', -2, force=False)
             if r2['old'] == r2['new']:
+                c.delete(2)
+                for _ in range(2):
+                    c.strike(65)
+                    c.splash(65)
+        elif not cond1:
+            r1 = c.v.change('魔防', -1, force=False)
+            if r1['old'] == r1['new']:
                 c.delete(1)
                 c.strike(65)
                 c.splash(65)
         if not (c.g.immune(c.j, '恐惧') and c.g.immune(c.j, '麻醉')):
             c.out['force_crit'] = True
             c.delete(2)
-            c.restore(2, exclude=c.k)
+            c.restore(1, exclude=c.k)

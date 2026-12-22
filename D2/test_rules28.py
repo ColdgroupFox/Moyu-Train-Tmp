@@ -61,7 +61,7 @@ class RuleUnits(unittest.TestCase):
     def test_field_output(self):
         a=Subject(20,20,('翼','毒'))
         b=Subject(20,20,('石','虫'),ticks={'剧毒':1})
-        for f,n in {'暴晒':60,'阴雨':140,'迷宫':50,'瘴气':135,'疾风':100}.items():
+        for f,n in {'暴晒':60,'阴雨':140,'迷宫':50,'瘴气':130,'疾风':100}.items():
             self.assertEqual(field_damage(100,f,'水',a,b,first=True),n)
         self.assertEqual(field_damage(101,'陨石','光',a,b,physical=True),50)
         self.assertEqual(field_damage(101,'迷宫','光',a,b),51)

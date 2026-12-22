@@ -125,8 +125,8 @@ def status_loss(kind,max_hp,tick):
     if kind=='剧毒':return min(500,max_hp*tick//16)
     if kind=='寄生' and tick>8:return 0
     if kind in ('中毒','烧伤'):return min(200,max_hp//8)
-    if kind=='诅咒':return max_hp//4
     if kind=='寄生':return max_hp//8
+    if kind=='诅咒':return min(500,max_hp//4)
     raise NotImplementedError(kind)
 
 def replace_field(current,incoming,locked=False):

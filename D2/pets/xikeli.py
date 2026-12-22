@@ -22,7 +22,7 @@ class XikeliPlugin(PetPlugin):
         '妙舞凝睇': '净化回 50%，6 回合免控召疾风、基础速 +100、减伤及克制限伤；PP=1/2 切裁虹/烬羽之姿，攻敌同目标 3 次或活体退场赋舞伴；上场 PP=0 免控 2 回合。',
         '旋裳卷星': '2 回合免控，自身及己舞伴回 20% 血，按敌优势攻打公式固伤；先手反转负面；先手差 <=1 +1 魔攻否则删 PP；己舞伴分敌半数正面、敌舞伴异常则驱逐。',
         '莲步生花': '威力前非魔攻正面转魔攻、威力后重置魔攻；触发重置则连发并末回合返还魔攻，否则删上回合 PP +1 魔攻。',
-        '裁虹箑影': '恐惧删 PP 置敌双攻 -1；己舞伴打公式固伤并净化倒置负面；裁虹下有己舞伴增威。必中。',
+        '裁虹箑影': '恐惧删 PP 并降敌双攻 1 级；己舞伴打公式固伤并净化倒置负面；裁虹下有己舞伴增威。必中。',
         '烬羽谢幕': '删最近 3 PP，按双舞伴增威；倒置负面降魔防；敌舞伴打公式固伤；烬羽 +1 魔攻。必中。',
     }
 
@@ -143,8 +143,9 @@ class XikeliPlugin(PetPlugin):
         if streak >= 3:
             c.g.change_pp(c.i, -c.own[c.k], slots=[c.k], allow_protected=True)
         else:
-            last_d = c.m.get('last_dance')
-            target_pp = 1 if last_d == 3618 else 2 if last_d == 3619 else min(2, c.own[c.k] + 1)
+            prev_k = c.l.get('previous_cast')
+            prev_sid = c.p.skills[prev_k].sid if prev_k is not None and prev_k < len(c.p.skills) else 0
+            target_pp = 1 if prev_sid == 3618 else 2 if prev_sid == 3619 else min(2, c.own[c.k] + 1)
             delta = target_pp - c.own[c.k]
             if delta:
                 c.g.change_pp(c.i, delta, slots=[c.k], allow_protected=True)
@@ -211,12 +212,8 @@ class XikeliPlugin(PetPlugin):
     def skill_3618(self, c):
         c.m['last_dance'] = 3618
         c.status('恐惧')
-        c.delete(1 + int(bool(c.l.get('caihong_extra_del'))))
         for k in ('攻击', '魔攻'):
-            cur = c.v.stages.get(k, 0)
-            if cur > -1:
-                c.v.stages[k] = -1
-                c.v.defence['dropped_levels'] = c.v.defence.get('dropped_levels', 0) + (cur - (-1))
+            c.v.change(k, -1)
         ap = c.m.get('ally_partner')
         if ap is not None and ap in c.a.bench():
             mate = c.a.members[ap]
@@ -236,6 +233,7 @@ class XikeliPlugin(PetPlugin):
                 c.l['caihong_extra_del'] = True
             if self._stance(self._pp_3615(c.g, c.i, c.a.active, c.p)) == '裁虹':
                 c.power += min(80, 20 + 20 * len(positive(mate)))
+        c.delete(1 + int(bool(c.l.get('caihong_extra_del'))))
 
     def skill_3619(self, c):
         c.m['last_dance'] = 3619

@@ -8,7 +8,7 @@ class HeshangXianlingPlugin(PetPlugin):
     crest = ('水', '草', '守壁术')
     default_skills = (3820, 3821, 3822, 2725)
     skill_pool = (3820, 3821, 3822, 2725, 3316, 1632, 1310, 1921)
-    self_target_skills = frozenset({3820, 3821, 1632})
+    self_target_skills = frozenset({3820, 3821})
 
     skill_tips = {
         '玉立碧荷': '净化回 50% 血，6 回合免控召阴雨：非芬芳威伤降 25%，破盾回队友 15% 血，每回合按荷露回血（3 露转莲花法宝+2 魔攻）；持法宝增疗 50% 且血脉盾升至 180。',
@@ -21,9 +21,17 @@ class HeshangXianlingPlugin(PetPlugin):
     _NON_DOTS = frozenset({'睡眠', '冰冻', '恐惧', '麻醉', '迷惑', '混乱', '束缚'})
 
     def is_immune(self, game, side, pet, mem, status):
-        if mem.get('local', {}).get('shuip_imm_turn') == game.turn and status in self._NON_DOTS:
+        if (
+            mem.get('local', {}).get('shuip_imm_turn') == game.turn
+            and status in self._NON_DOTS
+            and getattr(game, 'first', None) == side
+            and getattr(game, '_status_source', 1 - side) == 1 - side
+        ):
             return True
         return False
+
+    def on_foe_exit(self, game, owner_side, foe_side, exiting_slot, owner_pet, owner_mem):
+        owner_mem.get('local', {}).pop('shuip_rec_prio', None)
 
     def on_defend_scale(self, cast):
         if cast.q.awake and cast.out.get('effective'):
@@ -92,7 +100,7 @@ class HeshangXianlingPlugin(PetPlugin):
             foe_sel = c.g.selected[opp]
             foe_pet = c.g.info(opp)[0]
             if foe_sel is not None:
-                c.m['shuip_rec_prio'] = foe_pet.skills[foe_sel].priority
+                c.l['shuip_rec_prio'] = foe_pet.skills[foe_sel].priority
             foe_front = c.g.battle.teams[opp].front
             cleared = len(foe_front.ticks) + sum(1 for v in foe_front.stages.values() if v < 0)
             if cleared > 0:
@@ -122,7 +130,7 @@ class HeshangXianlingPlugin(PetPlugin):
                 for k, v in own_negs:
                     c.v.change(k, v, force=False)
             foe_sel = c.g.selected[c.j]
-            rec_prio = c.m.get('shuip_rec_prio')
+            rec_prio = c.l.get('shuip_rec_prio')
             if foe_sel is not None and rec_prio is not None and c.q.skills[foe_sel].priority < rec_prio:
                 c.delete(1)
                 c.u.change('魔攻', 1)

@@ -20,9 +20,14 @@ class LingxiPaerPlugin(PetPlugin):
             c.extend_sustain('immune', 5)
             c.sustain('negative', 5)
             c.u.immune_down = True
-            has_w = bool(c.g.fields.weather.active)
-            has_e = bool(c.g.fields.environment.active)
-            if not has_w and not has_e:
+            w_name = c.g.fields.weather.active
+            e_name = c.g.fields.environment.active
+            has_w = bool(w_name) and w_name != '锁定'
+            has_e = bool(e_name) and e_name != '锁定'
+            locked_empty = (not has_w and not has_e) or any(
+                s.kind == '锁定' and s.left > 0 for s in c.g.board.sides
+            )
+            if locked_empty and not has_w and not has_e:
                 c.heal(c.u.maximum * 80 // 100)
             else:
                 c.heal(c.u.maximum * 50 // 100)

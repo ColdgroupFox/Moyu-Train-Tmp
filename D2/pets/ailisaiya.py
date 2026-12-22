@@ -1,5 +1,6 @@
 """爱丽赛亚（3317）宠物插件。"""
 from math import ceil
+from timing import activate_third_plugin
 from pets.base import PetPlugin, cleanse, positive, reset
 
 
@@ -11,11 +12,11 @@ class AilisaiyaPlugin(PetPlugin):
     repeat_skills = {3700: 2}
     crest = ('#88b836', '#4e7315', 'M24 8l12 8-4 16H16l-4-16z')
     skill_tips = {
-        '蹁若棄云': '净化回血，免疫异常负面召迷宫 6 回合；受伤 -25% 并累计时轮（携带被动）；非首回合按上回合受击段数波及回血；迷宫被清/换 +1 魔防；觉醒非首回合 PP 减少 >=3 下回合删敌 PP，敌回血跟随回（上限 90）。',
-        '迷境离合': '连续 3 回合，每回合提升 15%*时轮威力；首回合追 25*双方威力技总数固伤；后续回合依威力伤被抵抗/低于 120/不低于 120 触发回 PP/+1 魔攻/删 PP。必中。',
-        '裁光匿影': '迷惑（被免删全技 1 PP），+1 闪避并波及（上限 90）；任意天气删敌 2 PP，非迷宫环境召迷宫；时轮 >65% 必中+30 威+视敌魔防为 -1；击杀驱逐自身。',
+        '蹁若棄云': '净化回血，免疫异常负面召迷宫 6 回合；受伤 -25% 并累计威力伤时轮（携带被动）；非首回合按上回合受击段数波及回血；迷宫被清/换 +1 魔防（每次使用仅 1 次）；觉醒主动使用技后下回合删敌 1 PP，敌每回合首次回血跟随回（上限 90）。',
+        '迷境离合': '连续 3 回合，每回合提升 15%*时轮威力（上限 100）；首回合回他技 1 PP 并追 25*双方威力技总数固伤；后续回合依威力伤被抵抗/低于 120/不低于 120 触发回 PP/+1 魔攻/删 PP。必中。',
+        '裁光匿影': '迷惑（被免删全技 1 PP），+1 闪避并波及（上限 90）；任意天气删敌 2 PP，任意环境召迷宫延长 2 回合；时轮 >50% 视敌魔防为 -1，>65% 必中+10%*时轮威（上限 60）；击杀驱逐自身。',
         '虫洞壁垒': '强化自身 1 级双防。',
-        '花舞千刃': '按双方基础速度差增威（上限 100）；血不高于敌追 80 固伤；依敌血是否高于上回合末回血降优势攻或删 PP 波及 30。必中。',
+        '花舞千刃': '按双方基础速度差增威（上限 100）；血不高于敌追 80 固伤；疾风回他技 1 PP；依敌血是否高于上回合末回血强制降己物攻与敌优势攻或删 PP 波及 30。必中。',
     }
 
     def on_enter(self, game, side, old, turn):
@@ -23,6 +24,9 @@ class AilisaiyaPlugin(PetPlugin):
         loc['liuguang_active'] = (old is not None)
         if old is not None:
             loc['entry_immune_1t'] = True
+            peers = [game.info(x)[1]['local'] for x in (0, 1)]
+            activate_third_plugin(peers, loc, [side, game.battle.teams[side].active])
+            activate_third_plugin(peers, loc, [1 - side, game.battle.teams[1 - side].active])
 
     def extra_pp_cost(self, game, actor_side, owner_side, owner_pet, owner_mem, skill):
         if owner_pet.awake and owner_mem.get('local', {}).get('liuguang_active', False):
@@ -54,8 +58,6 @@ class AilisaiyaPlugin(PetPlugin):
                 game.battle.teams[1 - side].bench_damage(amt)
                 for idx in game.battle.teams[side].bench():
                     game.battle.teams[side].members[idx].heal(amt)
-            if pet.awake and prev_pp and any(prev_pp[idx] - cur_pp[idx] >= 3 for idx in range(len(cur_pp))):
-                loc['pianruo_del_foe_next'] = game.turn + 1
         if any(s.sid == 3700 and idx in loc.get('follow', ()) for idx, s in enumerate(pet.skills)):
             loc['mijing_follow_turn'] = game.turn
 
@@ -69,29 +71,38 @@ class AilisaiyaPlugin(PetPlugin):
         return n, cap
 
     def on_segment_post(self, game, side, defender, mem, result):
-        loss = result.get('hp_loss', 0)
-        if loss > 0 and any(s.sid == 3699 for s in defender.skills):
-            mem['local']['shilun'] = mem['local'].get('shilun', 0) + loss
+        power_loss = (
+            result.get('power_loss', 0)
+            if getattr(game, '_segment_power', False) and result.get('power_output', 0) > 0
+            else 0
+        )
+        if power_loss > 0 and any(s.sid == 3699 for s in defender.skills):
+            mem['local']['shilun'] = mem['local'].get('shilun', 0) + power_loss
         if result.get('output', 0) > 0:
             mem['local']['shilun_cur_hits'] = mem['local'].get('shilun_cur_hits', 0) + 1
 
     def on_board_change(self, game, side, pet, mem, old_board, new_board, reason):
-        if mem['local'].get('pianruo', -1) >= game.turn and game.battle.teams[side].front.hp > 0:
+        loc = mem['local']
+        if loc.get('pianruo', -1) >= game.turn and game.battle.teams[side].front.hp > 0:
             old_env = old_board.sides[1].name if old_board.sides[1].kind == '环境' else ''
             new_env = new_board.sides[1].name if new_board.sides[1].kind == '环境' else ''
-            if old_env == '迷宫' and new_env != '迷宫':
+            if old_env == '迷宫' and new_env != '迷宫' and not loc.get('pianruo_maze_mdef_used'):
+                loc['pianruo_maze_mdef_used'] = True
                 game.battle.teams[side].front.change('魔防', 1)
 
     def on_heal_after(self, game, owner_side, target_side, pet, mem, gain, source):
+        loc = mem['local']
         if (
             pet.awake
             and game.battle.teams[owner_side].front.hp > 0
             and target_side != owner_side
-            and mem['local'].get('pianruo', -1) >= game.turn
-            and not mem['local'].get('pianruo_first_turn')
+            and loc.get('pianruo', -1) >= game.turn
+            and not loc.get('pianruo_first_turn')
+            and loc.get('pianruo_follow_turn') != game.turn
         ):
             amt = min(90, gain)
             if amt > 0:
+                loc['pianruo_follow_turn'] = game.turn
                 game.heal(owner_side, amt, '跟随回血')
 
     def on_check_certain(self, cast, certain):
@@ -100,7 +111,7 @@ class AilisaiyaPlugin(PetPlugin):
         return certain
 
     def on_attack_params(self, cast):
-        if cast.key == 3701 and cast.l.get('shilun', 0) * 100 > cast.u.maximum * 65:
+        if cast.key == 3701 and cast.l.get('shilun', 0) * 100 > cast.u.maximum * 50:
             return {'def_stage_override': -1}
         return {}
 
@@ -121,7 +132,12 @@ class AilisaiyaPlugin(PetPlugin):
             if pos:
                 st = cast.g.rng.choice(pos)
                 cast.u.change(st, mode='reset', force=True, bypass_lock=True)
-        if foe_mem['local'].pop('pianruo_del_foe_next', -1) == cast.turn:
+        loc = foe_mem['local']
+        hit_del = bool(loc.pop('pianruo_del_foe_armed', False))
+        if not hit_del and loc.get('pianruo_del_foe_next', -1) == cast.turn:
+            loc.pop('pianruo_del_foe_next', None)
+            hit_del = True
+        if hit_del:
             cast.g.change_pp(cast.i, -1, slots=[cast.k], allow_protected=True)
 
     def on_duration_tick(self, game, side, pet, mem, key, left_after, slot, emit):
@@ -134,12 +150,14 @@ class AilisaiyaPlugin(PetPlugin):
         c.u.immune_down = True
         c.sustain('pianruo', 6)
         c.l['pianruo_first_turn'] = True
+        c.l['pianruo_maze_mdef_used'] = False
         c.field('迷宫', 6, False)
 
     def skill_3700(self, c):
         shilun = c.l.get('shilun', 0)
-        c.power += shilun * 15 // 100
+        c.power += min(100, shilun * 15 // 100)
         if not c.follow:
+            c.restore(1, exclude=c.k)
             power_moves = sum(
                 1 for s_side in (0, 1)
                 for sk in c.g.info(s_side)[0].skills if sk.power > 0
@@ -162,11 +180,11 @@ class AilisaiyaPlugin(PetPlugin):
             if foe_sel is not None:
                 c.delete(2, [foe_sel])
         env = c.g.fields.environment.active
-        if env and env != '迷宫':
+        if env:
             left = c.g.fields.environment.rounds
             c.field('迷宫', 2 + left, False)
         if c.l.get('shilun', 0) * 100 > c.u.maximum * 65:
-            c.power += 30
+            c.power += min(60, c.l.get('shilun', 0) * 10 // 100)
         c.l['caiguang_after'] = True
 
     def skill_216(self, c):
@@ -182,13 +200,16 @@ class AilisaiyaPlugin(PetPlugin):
         c.power += min(100, diff * mult)
         if c.i != c.j and c.u.hp <= c.v.hp and c.v.hp > 0:
             c.strike(80)
+        if c.g.fields.weather.active == '疾风':
+            c.restore(1, exclude=c.k)
         rec = c.l.get('foe_prev_end_hp')
         prev_hp = rec[1] if (rec and rec[0] == c.b.teams[opp].active) else foe_front.hp
         if foe_front.hp > prev_hp:
             c.heal(foe_front.hp - prev_hp)
+            c.u.change('攻击', -1, force=True)
             if c.i != c.j:
                 stat = '攻击' if foe_pet.attack >= foe_pet.magic else '魔攻'
-                c.v.change(stat, -1)
+                c.v.change(stat, -1, force=True)
         elif c.i != c.j:
             foe_sel = c.g.selected[c.j]
             if foe_sel is not None:
@@ -196,6 +217,9 @@ class AilisaiyaPlugin(PetPlugin):
             c.splash(30)
 
     def on_cast_after(self, cast):
+        if not cast.follow and cast.p.awake and cast.l.get('pianruo', -1) >= cast.turn:
+            cast.l['pianruo_del_foe_armed'] = True
+            cast.l['pianruo_del_foe_next'] = cast.turn + 1
         if not cast.follow and cast.s.power > 0 and cast.l.get('mijing_follow_turn') == cast.turn:
             rel = str(cast.out.get('relation', ''))
             if rel.startswith('1/'):

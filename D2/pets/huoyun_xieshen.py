@@ -16,7 +16,7 @@ class HuoyunXieshenPlugin(PetPlugin):
     skill_tips = {
         '赤云绯雾': '连续 2 回合：首回合净异常免睡冰恐 2 回合（成功闪避），依敌最近技先手回 PP 删 PP 或+敌命中回本技；末回合回 35% 血。miss 仍生效。',
         '丹成体筑': '净化回 35% 血，5 回合免异常、视作无属性、不触发概率暴击；获盾 2 回合；上回合未用赤云绯雾则 1 回合必闪。',
-        '丹能初现': '召陨石（失败+1 魔攻）增威；依次触发恐惧/束缚/降魔防/固伤满 2 项；先手加防，后手获争先标记。miss 仍触发除控制外效果。',
+        '丹能初现': '召陨石（失败+1 魔攻）增威；依次触发恐惧/束缚/降魔防/删全技 1 PP/固伤满 2 项；先手双防+10%，后手获争先标记。miss 仍触发除控制外效果。',
         '朱红烈焰': '造固伤增威；召暴晒 6 回合（成功非强重置删最近 2 PP，失败强重置；重置失败删全技 PP）。必中。',
     }
 
@@ -28,23 +28,26 @@ class HuoyunXieshenPlugin(PetPlugin):
     def is_immune(self, game, side, pet, mem, status):
         return bool(mem.get('local', {}).get('maofa_immune'))
 
-    def on_cast_before_script(self, cast, hit):
+    def on_cast_passive(self, cast):
         if not cast.follow and cast.p.awake and cast.p.talent_id == 21:
             items = sum(1 for v in cast.u.stages.values() if v != 0)
             if items > 0:
                 reset_all(cast.u, force=True)
                 cast.g.change_pp(1 - cast.i, -items)
+        if not cast.follow and cast.key in (2343, 2344, 2345, 2346):
+            cast.l.pop('maofa_immune', None)
 
     def on_cast_after(self, cast):
         if not cast.follow and cast.key in (2343, 2344, 2345, 2346):
             cast.l.pop('maofa_immune', None)
 
     def on_defend_params(self, cast):
+        out = {}
         if remaining_sustain(cast.r, 'dancheng', cast.turn) > 0:
-            return {'neutral_attack': True}
-        if cast.r.get('danneng_phys_def_turn') == cast.turn and not cast.s.magic:
-            return {'def_pct': 110}
-        return {}
+            out['neutral_attack'] = True
+        if cast.r.get('danneng_phys_def_turn') == cast.turn:
+            out['def_pct'] = 110
+        return out
 
     def no_random_crit(self, cast):
         return remaining_sustain(cast.l, 'dancheng', cast.turn) > 0
@@ -146,6 +149,11 @@ class HuoyunXieshenPlugin(PetPlugin):
         if cnt < 2:
             row = c.v.change('魔防', -1, force=False)
             if row['old'] != row['new']:
+                cnt += 1
+        if cnt < 2:
+            before_pp = list(c.enemy)
+            c.delete(1)
+            if any(a < b for a, b in zip(c.enemy, before_pp)):
                 cnt += 1
         if cnt < 2:
             c.strike((c.v.maximum - c.v.hp) * 20 // 100)

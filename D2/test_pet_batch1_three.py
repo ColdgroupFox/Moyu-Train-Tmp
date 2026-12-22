@@ -65,14 +65,17 @@ class Batch1ThreeCostTests(unittest.TestCase):
         self.assertEqual(ev['relation_element'], '神草')
         self.assertEqual(ev['relation'], '2')  # 神草打神水 2 倍
 
-        # 2. 黛山拾翠(3847) 无灵能清灵露驱逐失败 -> 删全技2PP并本次在场任意伤+15%
+        # 2. 黛山拾翠(3847) 无灵能清灵露驱逐失败 -> 删全技2PP（不挂15%增伤）；碧云引风(3848) 驱逐失败 -> 挂 biyun_dmg_up
         g2 = _game([lj], [replace(ladder.load(ladder.DRAGON), awake=False)])
         g2.memory[1][0]['local']['dew'] = 2
         g2.battle.teams[1].expel_guard(True, 3)
         foe_pp_before = g2.pp[1][0][:]
         g2.step('m1', 'm0')
-        self.assertTrue(g2.memory[0][0]['local'].get('daishan_dmg_up'))
+        self.assertFalse(g2.memory[0][0]['local'].get('biyun_dmg_up'))
         self.assertEqual(g2.pp[1][0][1], foe_pp_before[1] - 2)
+        g2.pp[1][0][0] = 0
+        g2.step('m2', g2.legal(1)[0])
+        self.assertTrue(g2.memory[0][0]['local'].get('biyun_dmg_up'))
 
         # 3. 灵能反伤打海芙约忒吃 200 限伤
         g3 = _game([lj], [ladder.load('海芙约忒', talent_id=46)])

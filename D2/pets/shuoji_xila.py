@@ -19,7 +19,7 @@ class ShuojiXilaPlugin(PetPlugin):
         '湛蓝禁制': '首登首次回泓澄 1 PP 并全队回 150；净化异常全队回血并记录敌技；4 回合免睡冰烧寄毒，先手按同技/同类型锁无天气或降双攻删 PP。必中。',
         '摇舸逐波': '命中连发 4 回合且后续必中：首回合按速差增威、清场地、净负升魔攻双速、删全 1；后续回合按敌正面定威，无正速视神水且魔防-1。',
         '蜃影伏礁': '魔攻<1 置 1 并按 PP 增威；无天气回其他 1 PP；恐惧成功追 999 固伤，失败诅咒且先手挂沉没法阵删 PP 必闪、后手自损强删本技 1 PP 下次先手+2。必中。',
-        '冰灵柩': '视敌主属性为冰，克制后+1 魔攻；先手镜像敌回血并波及敌伤害 50%，后手+1 魔攻删敌本回合 2 PP。miss 无效。',
+        '冰灵柩': '先手本次攻击属性转敌主属性，镜像敌后手回血并波及敌场下血量最高单只 50% 所受伤害；后手+1 魔攻删敌本回合 2 PP；克制/抵抗后+1 魔攻。miss 无效。',
     }
 
     def is_immune(self, game, side, pet, mem, status):
@@ -72,8 +72,8 @@ class ShuojiXilaPlugin(PetPlugin):
         if cast.key == 3932 and cast.follow and cast.v.stages.get('速度', 0) <= 0:
             params['skill_element'] = '神水'
             params['def_stage_override'] = -1
-        elif cast.key == 2680:
-            params['foe_def_types'] = ('冰',)
+        elif cast.key == 2680 and cast.first and cast.v.types:
+            params['skill_element'] = cast.v.types[0]
         return params
 
     def on_check_certain(self, cast, certain):
@@ -87,6 +87,34 @@ class ShuojiXilaPlugin(PetPlugin):
             return -100, 100
         return 0, 100
 
+    def on_heal_after(self, game, owner_side, target_side, pet, mem, gain, source):
+        if (
+            target_side != owner_side
+            and gain > 0
+            and game.battle.teams[owner_side].front.hp > 0
+            and mem.get('local', {}).get('bingling_mirror_turn') == game.turn
+            and getattr(game, 'first', None) == owner_side
+        ):
+            game.heal(owner_side, gain, '跟随回血')
+
+    def on_order(self, game, side, first, subject, pet, mem):
+        loc = mem.get('local', {})
+        if (
+            first == side
+            and loc.get('zhanlan_watch', -1) >= game.turn
+            and loc.get('zhanlan_rec') is not None
+            and game.selected[1 - side] == loc.get('zhanlan_rec')
+        ):
+            loc['zhanlan_half_pp_turn'] = game.turn
+
+    def foe_pp_restore_half(self, game, target_side, owner_side, owner_pet, owner_mem):
+        if owner_mem.get('local', {}).get('zhanlan_half_pp_turn') != game.turn:
+            return False
+        if getattr(game, 'first', None) != owner_side:
+            return False
+        ac = getattr(game, '_active_cast', None)
+        return ac is None or ac.i == target_side
+
     def on_cast_before_script(self, cast, hit):
         if cast.p.awake and cast.s.category != '变化' and not cast.follow:
             if cast.r.get('fuying_mark') and cast.v.hp > 0:
@@ -99,6 +127,7 @@ class ShuojiXilaPlugin(PetPlugin):
                 if any(calc_aff(slot0_el, (t,)).multiplier > 1 for t in cast.v.types):
                     cast.delete(1)
                     cast.l['_xila_slot0_eff'] = True
+                    cast.l['_xila_slot0_eff_after'] = True
 
     def on_foe_active_cast(self, cast, hit, owner_side):
         pet, mem = cast.g.info(owner_side)
@@ -108,7 +137,7 @@ class ShuojiXilaPlugin(PetPlugin):
             if rec is not None and cast.g.selected[cast.i] == rec:
                 clear_board(cast.g, '无条件')
                 cast.field('锁定', 1)
-                loc['zhanlan_half_pp'] = True
+                loc['zhanlan_half_pp_turn'] = cast.turn
             rec_cat = loc.get('zhanlan_rec_cat')
             if rec_cat and (cast.s.category == '变化') == (rec_cat == '变化'):
                 for k in ('攻击', '魔攻'):
@@ -117,7 +146,10 @@ class ShuojiXilaPlugin(PetPlugin):
                 if rec is not None:
                     cast.g.change_pp(cast.i, -1, slots=[rec])
         if loc.get('bingling_mirror_turn') == cast.turn and cast.i != owner_side and cast.output > 0:
-            cast.d.bench_damage(cast.output * 50 // 100, lethal=False)
+            foe_bench = cast.a.bench()
+            if foe_bench:
+                tgt = max(foe_bench, key=lambda idx: (cast.a.members[idx].hp, -idx))
+                cast.a.bench_damage(cast.output * 50 // 100, lethal=False, targets=[tgt])
 
     def on_skill(self, c, sid):
         if sid == 3931:
@@ -192,6 +224,7 @@ class ShuojiXilaPlugin(PetPlugin):
             else:
                 c.power = min(100, 50 + 25 * len(positive(c.v)))
         elif sid == 3934:
+            c.m.pop('shenying_prio_bonus', None)
             if c.u.stages.get('魔攻', 0) < 1:
                 c.u.change('魔攻', 1 - c.u.stages.get('魔攻', 0), force=True)
             c.power += 30 * c.own[c.k]
@@ -229,15 +262,16 @@ class ShuojiXilaPlugin(PetPlugin):
     def on_cast_after(self, c):
         if c.l.get('hongcheng_active', -1) >= c.turn and c.out.get('effective') and c.output > 0:
             c.l['hongcheng_heal_red'] = True
-        if c.l.pop('_xila_slot0_eff_after', False):
-            pass
+        if c.l.pop('_xila_slot0_eff_after', False) and not c.out.get('effective') and c.output > 0 and c.v.hp > 0:
+            c.strike(min(200, c.output * 30 // 100))
         if c.key == 3934:
             for k in list(positive(c.u)):
                 c.u.change(k, -1, force=False)
-            if c.v.hp * 2 < c.v.maximum:
-                c.g.change_pp(c.i, 1, slots=[c.k], allow_protected=True)
-            if c.v.hp <= 0:
-                c.g.change_pp(c.i, 1, slots=[c.k], allow_protected=True)
+            if c.i != c.j:
+                if c.v.hp * 2 < c.v.maximum:
+                    c.g.change_pp(c.i, 1, slots=[c.k], allow_protected=True)
+                if c.v.hp <= 0:
+                    c.g.change_pp(c.i, 1, slots=[c.k], allow_protected=True)
         elif c.key == 2680 and c.output > 0:
             if c.out.get('effective') and c.u.stages.get('魔攻', 0) < 3:
                 c.u.change('魔攻', 1)

@@ -10,6 +10,9 @@ class VenomKingBase(PetPlugin):
     wing_sid = 0
     eye_sid = 0
     dark_sid = 0
+    ult_field = True
+    wing_field = False
+    eye_zhenshou_cleanse_scale = False
 
     def _slot_ult(self, pet):
         for idx, s in enumerate(pet.skills):
@@ -58,7 +61,8 @@ class VenomKingBase(PetPlugin):
             if idx != c.k and c.own[idx] < s.pp:
                 c.restore(s.pp - c.own[idx], slots=[idx])
         c.u.change('魔攻', 2)
-        c.field('瘴气', 6)
+        if self.ult_field:
+            c.field('瘴气', 6)
         c.m['zhenshou'] = True
         names = c.a.shared.setdefault('venom_immune_names', [])
         if self.name not in names:
@@ -86,6 +90,8 @@ class VenomKingBase(PetPlugin):
             c.l['_venom_seal_splash'] = True
 
     def _do_wing(self, c):
+        if self.wing_field:
+            c.field('瘴气', 6)
         c.heal(c.u.maximum * 30 // 100)
         ally_heal = c.u.maximum * 20 // 100
         for idx in c.a.bench():
@@ -125,8 +131,17 @@ class VenomKingBase(PetPlugin):
                     if c.u.stages.get(k, 0) > v:
                         c.v.change(k, v, force=False)
         else:
-            cleanse(c.u)
-            c.u.change('魔攻', 2)
+            if self.eye_zhenshou_cleanse_scale:
+                before_ticks = set(c.u.ticks)
+                before_negs = {k for k, v in c.u.stages.items() if v < 0}
+                cleanse(c.u)
+                cleansed = sum(1 for st in before_ticks if st not in c.u.ticks) + sum(
+                    1 for k in before_negs if c.u.stages.get(k, 0) >= 0
+                )
+                c.u.change('魔攻', 1 + cleansed)
+            else:
+                cleanse(c.u)
+                c.u.change('魔攻', 2)
 
     def _do_dark(self, c):
         if c.i != c.j:
@@ -187,6 +202,9 @@ class RuyiVenomPlugin(VenomKingBase):
     wing_sid = 2073
     eye_sid = 2072
     dark_sid = 2074
+    ult_field = False
+    wing_field = True
+    eye_zhenshou_cleanse_scale = True
     default_skills = (2070, 2071, 2073, 2072)
     skill_pool = (2070, 2071, 2073, 2072, 2074, 1438)
     self_target_skills = frozenset({2070, 2073})
@@ -198,10 +216,10 @@ class RuyiVenomPlugin(VenomKingBase):
         'M24 5c-4 7-11 11-11 20a11 11 0 0 0 22 0c0-9-7-13-11-20Zm0 10 5 9-5 9-5-9Z',
     )
     skill_tips = {
-        '如意': '净化回满，重置其他技 PP，+2 魔攻召瘴气 6 回合；永久进入鸩兽形态（免疫异常与负面）。PP 免疫删除且仅可被药剂回复。',
+        '如意': '净化回满，重置其他技 PP，+2 魔攻；永久进入如意使者形态（免疫异常与负面）。PP 免疫删除且仅可被药剂回复。',
         '安康': '束缚并删全技 2 PP（已束缚则取消威力打 999 固伤）；蔷薇强置穿透锁强倒置敌正强并吸血，鸩兽必暴且 30% 波及。miss 仍生效。',
-        '顺心': '回 30% 血并回存活队友 20% 自身最大精力；蔷薇受后手伤转治疗，鸩兽使对手后手回血变毒奶且按负面等级加伤。',
-        '和气': '迷惑对手（被免回其他 1 PP）；蔷薇虚弱敌 60% 1 回合（换下延续）并转移自身异常负面，鸩兽净化+2 魔攻。必中。',
+        '顺心': '召瘴气 6 回合，回 30% 血并回存活队友 20% 自身最大精力；蔷薇受后手伤转治疗，鸩兽使对手后手回血变毒奶且按负面等级加伤。',
+        '和气': '迷惑对手（被免回其他 1 PP）；蔷薇虚弱敌 60% 1 回合（换下延续）并转移自身异常负面，如意使者净化并强化 1+净化的异常与负面项数级魔攻。必中。',
         '祸福': '剧毒并追 35% 敌已损固伤；蔷薇删最近技 5 PP，鸩兽按自身已损与空 PP 技能数大幅增威。miss 仍生效。',
     }
 

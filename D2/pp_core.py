@@ -19,8 +19,7 @@ def payment(current,maximum,pressures=(),*,sealed=False,induced=False,automatic=
             if type(applies)!=bool:raise ValueError('双损条件')
             levels.setdefault(rank,[]).append(applies)
         top=min(levels,default=None)
-        if top and top!=3 and len(set(levels[top]))>1:raise NeedEvidence('同级双损冲突')
-        extra=bool(top and levels[top][-1])
+        extra=bool(top and (levels[top][-1] if top==3 else any(levels[top])))
     fee=0 if induced else 1+int(extra)
     change=pp_cost(current,fee)
     return dict(before=current,requested=fee,remaining=change.after,spent=-change.actual,

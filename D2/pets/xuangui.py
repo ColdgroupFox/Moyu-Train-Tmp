@@ -101,9 +101,13 @@ class XuanguiPlugin(PetPlugin):
             if '睡眠' in c.u.ticks:
                 c.u.deep_sleep = False
             c.u.ticks.clear()
+        has_pos_half = bool(c.u.rates('强化减效正向', '全部'))
         for k in list(c.u.stages):
             if k != '速度' and c.u.stages[k] < 0:
-                c.u.change(k, mode='reset', force=True)
+                if has_pos_half:
+                    c.u.change(k, -c.u.stages[k], force=True)
+                else:
+                    c.u.change(k, mode='reset', force=True)
         cnt = c.m.get('reclaim_count', 0)
         c.heal(c.u.maximum * 40 // 100 + 50 * cnt)
         c.extend_sustain('immune', 6)
@@ -157,18 +161,18 @@ class XuanguiPlugin(PetPlugin):
         my_spd = fx.speed(c.u, c.p)
         foe_spd = fx.speed(foe_front, foe_pet)
         if not c.follow:
-            s_diff = abs(c.u.stages.get('速度', 0) - foe_front.stages.get('速度', 0))
-            if s_diff >= 2:
-                c.heal(50)
-                restart_follow(c.l, c.k, 3)
-            else:
-                restart_follow(c.l, c.k, 1)
             if my_spd < foe_spd:
                 c.power += min(180, (foe_spd - my_spd) * 20 // 100)
             if c.first:
                 c.u.change('速度', -1)
             else:
                 c.v.change('速度', 1)
+            s_diff = abs(c.u.stages.get('速度', 0) - foe_front.stages.get('速度', 0))
+            if s_diff >= 2:
+                c.heal(50)
+                restart_follow(c.l, c.k, 3)
+            else:
+                restart_follow(c.l, c.k, 1)
         else:
             c.power = 0
             c.u.change('速度', -1)

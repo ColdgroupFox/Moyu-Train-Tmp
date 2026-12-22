@@ -42,6 +42,7 @@ class UpstreamTests(unittest.TestCase):
         c.m['attack_counts'] = {'0': 1}
         c.plugin.on_cast_before_script(c, True)
         c.plugin.skill_3270(c)
+        c.plugin.on_cast_after(c)
         self.assertEqual(c.m['gangqi_targets']['0'], 1)
         c.field.assert_not_called()
 

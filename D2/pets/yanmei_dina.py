@@ -10,10 +10,10 @@ class YanmeiDinaPlugin(PetPlugin):
     self_target_skills = frozenset({3191, 1386})
     crest = ('#2b95eb', '#ec6eb2', 'M24 6c8 6 12 14 12 22 0 6-6 12-12 14-6-2-12-8-12-14 0-8 4-16 12-22z')
     skill_tips = {
-        '积水成渊': '净化回 50% 血，免疫异常负面召阴雨 5 回合；先手概率闪避后手；主动威力技后删本技 1 PP；首回合 PP=5 下次威力必暴，<=2 回他技 2 PP。',
+        '积水成渊': '净化回 50% 血，免疫异常负面召阴雨 5 回合；先手概率闪避后手；主动威力技后删本技 1 PP；使用后 PP=4 下次威力必暴，<=1 回他技 2 PP。',
         '夜涌狂澜': '恐惧、删全技 1 PP、+1 魔攻；威力后若积水成渊 PP=0 则多删全技 1 PP 并 +1 魔攻，否则追 30% 固伤（上限 150）回等额血。必中。',
-        '沧溟凌空': '召阴雨 5 回合；依敌基础先手 >=10 回复或删除积水成渊 PP；造成（积水成渊 PP，上限 4）段 80% 护盾固伤（每段上限 50）。',
-        '飞燕凌波': '回复我方全体存活宠物 25% 最大精力；按使用前有效 PP 为全队存活强化。',
+        '沧溟凌空': '召阴雨 3 回合；依敌基础先手 >=10 回复(先手-9)或 <10 删除(11-先手)积水成渊 PP（上限 5）；造成（积水成渊 PP，上限 4）段 80% 护盾固伤（每段上限 50）。',
+        '飞燕凌波': '回复我方全体存活宠物 25% 最大精力；按使用后剩余 PP 为全队存活强化（2/+1双攻、1/+1速度、0/+2闪避）。',
     }
 
     def on_defend_scale(self, cast):
@@ -61,10 +61,10 @@ class YanmeiDinaPlugin(PetPlugin):
         c.u.immune_down = True
         c.sustain('jishui', 5)
         c.field('阴雨', 5, True)
-        eff_pp = c.l.get('last_pay_before', c.own[c.k] + 1) - (1 if c.l.get('last_pay_extra') else 0)
-        if eff_pp == 5:
+        post_pp = c.own[c.k]
+        if post_pp == 4:
             c.l['jishui_next_crit'] = True
-        elif eff_pp <= 2:
+        elif post_pp <= 1:
             c.restore(2, exclude=c.k)
 
     def skill_3192(self, c):
@@ -74,16 +74,15 @@ class YanmeiDinaPlugin(PetPlugin):
         c.l['yeyong_after'] = True
 
     def skill_3193(self, c):
-        c.field('阴雨', 5, True)
+        c.field('阴雨', 3, True)
         js_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid == 3191), None)
         foe_sel = c.g.selected[c.j]
         if js_slot is not None and foe_sel is not None:
             foe_prio = c.q.skills[foe_sel].priority
-            diff = abs(foe_prio - c.s.priority) + 1
-            if foe_prio >= c.s.priority:
-                c.restore(diff, slots=[js_slot])
+            if foe_prio >= 10:
+                c.restore(min(5, foe_prio - 9), slots=[js_slot])
             else:
-                c.g.change_pp(c.i, -diff, slots=[js_slot])
+                c.g.change_pp(c.i, -min(5, 11 - foe_prio), slots=[js_slot])
         if js_slot is not None:
             segs = min(4, c.own[js_slot])
             amt = min(50, c.u.shield * 80 // 100)

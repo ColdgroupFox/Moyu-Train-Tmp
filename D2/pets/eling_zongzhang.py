@@ -14,9 +14,9 @@ class ElingZongzhangPlugin(PetPlugin):
         '狱车囚界': '净化回复并免疫异常负面、召血月 5/8 回合；持双标记威力不被抵抗，用机械技删 1 PP 增威 30，受伤降低，携带按标记数增疗。',
         '烙轨链': 'miss 无效。威力前非强制重置敌正面（失败删本回合技 2 PP）；回血并威力后追 40% 已损+50（上限 150）固伤；仗剑先手 -1 后手必暴，雾灵删全技 1 PP 并清仗剑。',
         '骸灵贯穿': '先手必中。按自身负面与敌正面增威（上限 110）；威力后净化回血；恐惧（被免回他技 1 PP）；波及敌场下最高血单宠；先手依敌后手类型 2 回合删 PP 或禁克制。',
-        '独妙一枝': '威力前 +1 物攻（上限 3），受击额外 +1 物攻并使敌 1 回合回血转伤；血低于敌吸固伤（上限 120），否则随机增威 20~35 并波及。',
+        '独妙一枝': '威力前 +1 物攻（上限 3），受击额外 +1 物防并使敌 1 回合回血转伤；血低于敌吸等差精力并追固伤（固伤上限 120），否则随机增威 20~35 并波及。',
         '破防重锤': 'miss 仍生效。按敌正面双防增威，威力后追 20% 最大精力固伤；若敌剩余 <30% 有概率追加 9999 固伤。',
-        '互相伤害': '给对手造成（150%自身已损精力+50*(自身异常项数+负面项数)+10，上限500）点固伤后净化自身。必中。',
+        '互相伤害': '先净化自身，再给对手造成（150%自身已损精力+50*(自身异常项数+负面项数)+10，上限500）点固伤。必中。',
     }
 
     def on_round_prepare(self, game, side, pet, mem):
@@ -107,7 +107,7 @@ class ElingZongzhangPlugin(PetPlugin):
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
         if remaining_sustain(mem['local'], 'yuche', game.turn) > 0:
             cnt = mem['local'].get('yuche_count', 0)
-            pct = min(99, 5 + 5 * cnt)
+            pct = min(20, 5 + 5 * cnt)
             n = n * (100 - pct) // 100
         return n, cap
 
@@ -163,7 +163,7 @@ class ElingZongzhangPlugin(PetPlugin):
         cleanse(c.u)
         cnt = c.l.get('yuche_count', 0) + 1
         c.l['yuche_count'] = cnt
-        c.heal(200 + 50 * cnt)
+        c.heal(min(550, 200 + 50 * cnt))
         dur = 5 if c.first else 8
         c.extend_sustain('immune', dur)
         c.sustain('negative', dur)
@@ -210,13 +210,13 @@ class ElingZongzhangPlugin(PetPlugin):
         if c.u.stages.get('攻击', 0) < 3:
             c.u.change('攻击', 1)
         if c.g.hurt[c.i] > 0:
-            c.u.change('攻击', 1)
+            c.u.change('防御', 1)
             c.r['reverse'] = max(c.r.get('reverse', -1), c.turn + 1)
         if c.u.hp < c.v.hp:
-            diff = min(120, c.v.hp - c.u.hp)
-            if diff > 0:
-                c.strike(diff)
-                c.heal(diff)
+            raw = c.v.hp - c.u.hp
+            if raw > 0:
+                c.strike(min(120, raw))
+                c.heal(raw)
         else:
             c.power += c.g.rng.randint(20, 35)
             alive_foe = sum(1 for m in c.d.members if m.hp > 0)

@@ -1,4 +1,5 @@
 """琴澜鸣鹤插件（双血脉：57 猎手 / 98 鹤鸣九皋）。"""
+import math
 import rules215 as fx
 from phases import restart_follow
 from pets.base import PetPlugin, cleanse, positive, reset, reset_all
@@ -95,7 +96,7 @@ class QinlanPlugin(PetPlugin):
     def on_attack_params(self, cast):
         params = {}
         if cast.p.awake and cast.p.talent_id == 98:
-            if not cast.follow and cast.s.category != '变化' and cast.first and cast.m.get('resonance', 0) >= 4:
+            if not cast.follow and cast.s.category != '变化' and cast.first and cast.m.get('resonance', 0) >= 4 and not cast.l.get('_heming_res4_defer'):
                 cur_atk = cast.u.stages.get('攻击', 0)
                 if cur_atk < 3:
                     params['atk_stage_override'] = cur_atk + 1
@@ -122,6 +123,7 @@ class QinlanPlugin(PetPlugin):
         return certain
 
     def on_cast_before_script(self, cast, hit):
+        cast.l.pop('_heming_res4_defer', None)
         if not cast.follow and cast.p.awake and cast.p.talent_id == 98 and not cast.l.get('first_cast_done'):
             cast.l['first_cast_done'] = True
             # 鹤鸣九皋（3）：首招回 PP 不限类别，只有物防视为 -1 限威力技。
@@ -145,7 +147,7 @@ class QinlanPlugin(PetPlugin):
                     cast.power += 15 * (total - 4)
 
     def on_before_power_hit(self, cast):
-        if cast.p.awake and cast.p.talent_id == 98 and not cast.follow and cast.s.category != '变化' and cast.first and cast.m.get('resonance', 0) >= 4:
+        if cast.p.awake and cast.p.talent_id == 98 and not cast.follow and cast.s.category != '变化' and cast.first and cast.m.get('resonance', 0) >= 4 and not cast.l.get('_heming_res4_defer'):
             mult = fx.skill_affinity(cast.u, cast.v, cast.s, cast.g.common_field(), commit=False).multiplier
             if mult < 1:
                 cast.out['special_force'] = True
@@ -177,14 +179,17 @@ class QinlanPlugin(PetPlugin):
         if cnt >= 2:
             c.u.change('速度', 1)
             empty = sum(1 for v in c.own if v == 0)
-            c.delete(min(3, 1 + empty // 2))
+            c.delete(min(3, math.ceil(1 + empty * 0.5)))
         if cnt == 4:
             empty_slots = [idx for idx, v in enumerate(c.own) if idx != c.k and v == 0]
             if empty_slots:
                 c.restore(2, slots=empty_slots)
 
     def skill_3496(self, c):
-        c.m['resonance'] = min(4, c.m.get('resonance', 0) + 1)
+        prev_res = c.m.get('resonance', 0)
+        c.m['resonance'] = min(4, prev_res + 1)
+        if not c.follow and prev_res < 4 and c.m['resonance'] >= 4:
+            c.l['_heming_res4_defer'] = True
         if not c.follow:
             extra = 1
             if c.g.hurt[c.i] == 0:
@@ -248,6 +253,7 @@ class QinlanPlugin(PetPlugin):
                 c.m['resonance'] = max(1, 3 - max(0, c.u.stages.get('攻击', 0)))
             elif c.output > 0 and str(c.out.get('relation', '')).startswith('1/'):
                 c.m['resonance'] = min(4, c.m.get('resonance', 0) + 1)
+            c.l.pop('_heming_res4_defer', None)
 
     def on_post_follow_clear(self, c):
         if not c.follow and c.p.awake and c.p.talent_id == 98 and c.l.pop('_heming_first_restore', False):
@@ -259,6 +265,7 @@ class QinlanPlugin(PetPlugin):
 
     def on_cast_passive(self, c):
         c.l.pop('_heming_res4_used', None)
+        c.l.pop('_heming_res4_defer', None)
 
     def status_badges(self, game, side, slot, mem):
         res = mem.get('resonance', 0)

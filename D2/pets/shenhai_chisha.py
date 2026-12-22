@@ -14,17 +14,17 @@ class ShenhaiChishaPlugin(PetPlugin):
     skill_tips = {
         '猎影秘术': '按敌已损增威（上限 110）；净化回 30% 血，我方全体猎手暴击 +2；免疫异常负面 4 回合，受威伤 -50，暴击赋敌 1 层狩猎印记。必中。',
         '蜃海秘技': '印记 >=3 必中。增威，删本回合 3 PP，重置敌正面（>=3 强倒置），吸 20% 敌当前血（上限 200）；赋敌 1 印记，>=6 必暴追 30% 固伤；回剩余印记精力。',
-        '蜃影': '回猎影秘术 2 PP，+1 物攻速度，免疫异常 1 回合，召阴雨 6 回合赋敌 1 印记；敌 >50% 血再赋 1 印记并回合末驱逐自身，否则耗半数印记回 100 血他技 1 PP。必中且 PP 免删不可回。',
-        '飞燕凌波': '回复我方全体存活宠物 25% 最大精力；按使用前有效 PP 为全队存活强化。',
+        '蜃影': '回猎影秘术 2 PP，+1 物攻速度，免疫异常 1 回合，召阴雨 6 回合赋敌 2 印记；威力后敌 >50% 血再赋 1 印记并回合末驱逐自身，否则耗半数印记回 100 血他技 1 PP；最后回剩余印记精力。必中且 PP 免删不可回。',
+        '飞燕凌波': '回复我方全体存活宠物 25% 最大精力；按使用后剩余 PP 为全队存活强化（2/+1双攻、1/+1速度、0/+2闪避）。',
         '船锚风暴': '连续 3 回合发动，每回合造成（20% 计算强化的物攻值 + 10~25 随机）点固伤。必中。',
-        '觅迹寻踪': '至多连续发动 3 回合。首回合恐惧并记录对手位置；每回合吸固伤，若位置改变则停止发动并赋 1 层狩猎印记、删全技 1 PP 回他技 1 PP。',
+        '觅迹寻踪': '至多连续发动 3 回合。首回合恐惧并记录对手位置；每回合吸固伤，若位置改变则停止发动并赋 1 层狩猎印记、删全技 1 PP 回全技 1 PP。',
         '铁索横江': '净化自身，+2 物防 +1 魔防，免疫异常负面 4 回合，期间每次受威力伤反击 80 固伤。',
         '恩怨': '先手按敌方当前精力、后手按己方已损精力追加固伤。',
     }
 
     def on_enter(self, game, side, old, turn):
         pet, mem = game.info(side)
-        if pet.talent_id != 57:
+        if not pet.awake or pet.talent_id != 57:
             return
         front = game.battle.teams[side].front
         rst_lv = reset_all(front, True)
@@ -43,8 +43,8 @@ class ShenhaiChishaPlugin(PetPlugin):
                 foe_loc['hunt_mark'] = min(8, foe_loc.get('hunt_mark', 0) + add)
 
     def on_cast_passive(self, cast):
-        if cast.p.awake and cast.p.talent_id == 9 and cast.u.hp * 100 < cast.u.maximum * 45:
-            cast.heal(cast.u.maximum * 25 // 100)
+        if cast.p.awake and cast.p.talent_id == 9 and cast.output > 0 and cast.u.hp * 100 < cast.u.maximum * 45:
+            cast.heal(cast.u.maximum * 20 // 100)
 
     def on_attack_scale(self, cast):
         if cast.p.awake and cast.p.talent_id == 57 and cast.l.get('lieshou_until', -1) >= cast.turn:
@@ -75,7 +75,7 @@ class ShenhaiChishaPlugin(PetPlugin):
         cleanse(c.u)
         c.heal(c.u.maximum * 30 // 100)
         for idx, mate in enumerate(c.a.members):
-            if mate.hp > 0 and c.g.spec[c.i][idx].talent_id == 57:
+            if mate.hp > 0 and c.g.spec[c.i][idx].awake and c.g.spec[c.i][idx].talent_id == 57:
                 mate.critical = min(2, mate.critical + 2)
         c.extend_sustain('immune', 4)
         c.sustain('negative', 4)
@@ -114,17 +114,8 @@ class ShenhaiChishaPlugin(PetPlugin):
         c.u.change('速度', 1)
         c.extend_sustain('immune', 1)
         c.field('阴雨', 6, True)
-        c.r['hunt_mark'] = min(8, c.r.get('hunt_mark', 0) + 1)
-        if c.v.hp * 2 > c.v.maximum:
-            c.r['hunt_mark'] = min(8, c.r.get('hunt_mark', 0) + 1)
-            c.l['shenying_expel'] = True
-        else:
-            hm = c.r.get('hunt_mark', 0)
-            c.r['hunt_mark'] = hm - hm // 2
-            c.heal(100)
-            c.restore(1, exclude=c.k)
-        if c.r.get('hunt_mark', 0) > 0:
-            c.heal(c.r['hunt_mark'])
+        c.r['hunt_mark'] = min(8, c.r.get('hunt_mark', 0) + 2)
+        c.l['shenying_after'] = True
 
     def skill_1550(self, c):
         cleanse(c.u)
@@ -140,6 +131,17 @@ class ShenhaiChishaPlugin(PetPlugin):
             cast.r['hunt_mark'] = min(8, cast.r.get('hunt_mark', 0) + 1)
         if cast.l.pop('shenhai_6_after', False) and cast.output > 0 and cast.v.hp > 0:
             cast.strike(cast.output * 30 // 100)
+        if cast.l.pop('shenying_after', False):
+            if cast.v.hp * 2 > cast.v.maximum:
+                cast.r['hunt_mark'] = min(8, cast.r.get('hunt_mark', 0) + 1)
+                cast.l['shenying_expel'] = True
+            else:
+                hm = cast.r.get('hunt_mark', 0)
+                cast.r['hunt_mark'] = hm - hm // 2
+                cast.heal(100)
+                cast.restore(1, exclude=cast.k)
+            if cast.r.get('hunt_mark', 0) > 0:
+                cast.heal(cast.r['hunt_mark'])
 
     def on_round_end_team(self, game, side, old):
         if game.info(side)[1].get('local', {}).pop('shenying_expel', False):

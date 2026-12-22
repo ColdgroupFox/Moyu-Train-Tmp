@@ -48,7 +48,7 @@ class KongmingPlugin(PetPlugin):
     def on_attack_scale(self, cast):
         if not cast.follow and cast.p.awake and cast.out.get('effective') and cast.m.get('miaosuan', 0) >= 2:
             cast.m['miaosuan'] -= 1
-            cast.scale = cast.scale * 120 // 100
+            cast.scale = cast.scale * 125 // 100
 
     def on_check_certain(self, cast, certain):
         if cast.key == 3729 and not cast.follow and cast.g.hurt[cast.i] > 0:
@@ -95,7 +95,7 @@ class KongmingPlugin(PetPlugin):
                         c.restore(del_amt // 2, slots=[slot])
         else:
             for idx, v in enumerate(c.own):
-                if idx != c.k and 0 < v <= 6:
+                if idx != c.k and c.p.skills[idx].category != '变化' and 0 < v <= 6:
                     changes = c.g.change_pp(c.i, -v, slots=[idx])
                     actual = sum(max(0, -r['actual']) for r in changes.values())
                     if actual > 0:
@@ -143,6 +143,7 @@ class KongmingPlugin(PetPlugin):
 
     def skill_3729(self, c):
         if not c.follow:
+            c.l['mousuan_target'] = [c.j, c.d.active]
             restart_follow(c.l, c.k, 3)
             res = c.g.apply_status(c.j, '烧伤', source=c.i)
             c.log('烧伤', result=res)
@@ -172,7 +173,7 @@ class KongmingPlugin(PetPlugin):
                 c.g.change_pp(c.i, -1, slots=[c.k])
                 dmg = dmg * 120 // 100
                 c.heal(min(80, (c.u.maximum - c.u.hp) * 20 // 100))
-            else:
+            if c.i != c.j and c.l.get('mousuan_target') != [c.j, c.d.active]:
                 c.delete(1)
             if c.v.hp > 0 and dmg > 0:
                 c.strike(dmg)

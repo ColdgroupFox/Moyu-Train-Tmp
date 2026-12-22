@@ -16,7 +16,7 @@ class MeiyingYoulanPlugin(PetPlugin):
         '凝霜': '5 回合免异常，每回合回 150 精力，受威力伤-30%，受伤害时冰冻对手。',
         '纯白': '穿透锁强强制重置双方强化并锁定全场 5 回合（提前换下敌方锁强延续）。必中。',
         '雪隐': '连续 5 回合：首回合召冰雹 5 回合，回合内受威力伤-15%，每回合造 1/4~1/6 敌最大精力固伤。对水冰神水及 BOSS 必 miss。',
-        '寒冰': '冰冻对手（免疫删上回合 4 PP）；若对手已被冰冻，则令敌方下一只登场宠物被冰冻。必中。',
+        '寒冰': '冰冻对手（免疫删上回合 4 PP 并回其他技 1 PP）；若对手已被冰冻，则令敌方下一只登场宠物被冰冻。必中。',
     }
 
     def on_round_prepare(self, game, side, pet, mem):
@@ -66,3 +66,4 @@ class MeiyingYoulanPlugin(PetPlugin):
             prev = c.r.get('previous_cast')
             if prev is not None:
                 c.delete(4, [prev])
+            c.restore(1, exclude=c.k)

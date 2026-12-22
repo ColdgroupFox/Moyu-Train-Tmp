@@ -43,6 +43,32 @@ def reset_all(p, force=True, rule='', bypass_lock=False):
     return total
 
 
+def is_negative_immune(subject, local=None, turn=None):
+    """目标是否处于“免疫负面强化”状态（计入普通锁强 locked/locks，排除圣光祝福 holy_locks）。"""
+    if subject.immune_down or subject.has_buff('免疫负面', '双免') or subject.locked or bool(subject.locks):
+        return True
+    if local is not None and turn is not None:
+        from phases import remaining_sustain
+        if remaining_sustain(local, 'negative', turn) > 0:
+            return True
+    return False
+
+
+def try_induce(c, turns, *, allow=True, defer_pp=True):
+    """统一插件诱导入口：对齐 operations.py:145-153，条件失败时立即解除目标已有诱导。"""
+    if c.i == c.j:
+        old = c.g.info(1 - c.i)[1]['local']
+        if old.get('induce') and old.get('induce_source') == [c.i, c.a.active, c.k]:
+            old['induce_detached'] = True
+        return False
+    foe_sel = c.g.selected[c.j]
+    if allow and foe_sel is not None and c.g.induce(c.j, foe_sel, turns, defer_pp=defer_pp):
+        c.r['induce_source'] = [c.i, c.a.active, c.k]
+        return True
+    c.g.induce(c.j, None, 0)
+    return False
+
+
 class PetPlugin:
     name = ''
     default_skills = ()
@@ -180,6 +206,9 @@ class PetPlugin:
     def is_skill_immune(self, game, side, pet, mem, status):
         return False
 
+    # 仅对已验证可与瘴气叠乘的自身血脉增疗开启。
+    miasma_self_boost = False
+
     def on_heal_rate(self, game, owner_side, target_side, pet, mem):
         return 0, 0, False
 
@@ -235,6 +264,7 @@ class PetPlugin:
         return 0
 
     converted_crit_flag = False
+    converted_real_stats = False
 
     def is_power_to_fixed(self, cast):
         return False
@@ -321,4 +351,10 @@ class PetPlugin:
         return False
 
     def ignores_evasion(self, cast):
+        return False
+
+    def on_expelled(self, game, side, slot, pet, mem):
+        pass
+
+    def foe_pp_restore_half(self, game, target_side, owner_side, owner_pet, owner_mem):
         return False

@@ -10,15 +10,15 @@ class ChengyangQinglingPlugin(PetPlugin):
     protected_skills = frozenset({3774})
     self_target_skills = frozenset({3772})
     repeat_skills = {1516: 1}
-    own_restore_exception_skills = frozenset()
+    own_restore_exception_skills = frozenset({3774})
     crest = ('#ef5b36', '#d96b38', 'M24 8l6 10 10 4-10 4-6 10-6-10-10-4 10-4z')
     skill_tips = {
         '舞动时刻': '净化回血，免疫异常并召化境 6 回合；每回合有盾折半回场下并按溢出队友数加庆典值，无盾 +1 双防；最后物攻置于庆典值级。',
-        '合穗金浪': '删敌本回合 2 PP，回场下 50% 威伤（上限 200）；庆典 3 点清除并锁定无天气环境 6 回合；有盾回最少 PP 1 点，无盾获 100% 已损精力护盾（上限 750）。',
+        '合穗金浪': '删敌本回合 2 PP，回场下 50% 威伤（上限 200）；庆典 3 点清除并锁定无天气环境 6 回合；有盾回最少 PP 变化技 1 点，无盾必中增威 30% 已损精力并获 100% 已损精力护盾。',
         '丰稔庆典': '获 1 点庆典值并强重置敌正面；>=2 点下只队友免控 1 回合且回合末换 6 号位；=3 点删全技 1 PP 回他技 1 PP 并赋单属性队友庆典状态。PP 免删不可回。',
         '残焰幻影': '吸取场下队友各 150 精力获等额护盾（2 回合后清除）；2 回合内对手主动威力伤害后烧伤，被免则删敌全技 1 PP 并回己全技 1 PP。',
-        '最炫风': '雄性先打护盾值固伤并清盾，雌性全队存活雌性+1魔攻（miss 仍生效）；场上双方同性且敌方场下无异性则必暴。',
-        '云铃彻': '诅咒对手，成功则重置敌正面、删最近 4 PP 并吸 25% 最大精力；失败 3 回合威力 +35%。miss 仍生效。',
+        '最炫风': '雄性先打护盾值固伤并清盾（miss 仍生效），雌性全队存活雌性+1魔攻（命中生效）；场上双方同性且敌方场下无异性则必暴。',
+        '云铃彻': '诅咒对手，成功则重置敌正面、删最近 5 PP 并吸 25% 最大精力；失败 3 回合威力 +30%。miss 仍生效。',
         '落日弓': '连续 2 回合；首回合 +1 物攻（miss 仍生效），次回合必暴并吸 30% 威力伤害。',
         '远见明察': '按敌正面等级造成固伤（上限 525）后非强制重置；重置失败回自身最大精力 25%*失败项数。必中。',
     }
@@ -28,10 +28,17 @@ class ChengyangQinglingPlugin(PetPlugin):
             return hit_power * 125 // 100
         return hit_power
 
+    def on_check_certain(self, cast, certain):
+        if cast.key == 3773 and cast.u.shield <= 0:
+            return True
+        return certain
+
     def _wudong_tick(self, game, side, pet, mem):
         front = game.battle.teams[side].front
         if front.shield > 0:
-            front.shield //= 2
+            pos_def = max(0, front.stages.get('防御', 0)) + max(0, front.stages.get('魔防', 0))
+            drop = front.shield // 2 + 30 * pos_def
+            front.shield = max(0, front.shield - drop)
             heal_amt = front.hp * 20 // 100
             overflow_cnt = 0
             for idx in game.battle.teams[side].bench():
@@ -41,7 +48,7 @@ class ChengyangQinglingPlugin(PetPlugin):
                     overflow_cnt += 1
                 mate.heal(heal_amt)
             if overflow_cnt > 0:
-                mem['local']['qingdian'] = min(3, mem['local'].get('qingdian', 0) + overflow_cnt)
+                mem['local']['qingdian'] = min(3, mem['local'].get('qingdian', 0) + (overflow_cnt + 1) // 2)
         else:
             front.change('防御', 1)
             front.change('魔防', 1)
@@ -76,12 +83,15 @@ class ChengyangQinglingPlugin(PetPlugin):
             clear_board(c.g, '无条件')
             c.field('锁定', 6)
         if c.u.shield > 0:
-            min_idx = min(range(len(c.own)), key=lambda idx: (c.own[idx], idx))
-            c.restore(1, slots=[min_idx])
+            status_slots = [idx for idx, s in enumerate(c.p.skills) if s.category == '变化']
+            if status_slots:
+                min_idx = min(status_slots, key=lambda idx: (c.own[idx], idx))
+                c.restore(1, slots=[min_idx])
         else:
-            add = min(max(0, 750 - c.u.shield), c.u.maximum - c.u.hp)
-            if add > 0:
-                c.u.shield += add
+            lost = c.u.maximum - c.u.hp
+            c.power += lost * 30 // 100
+            if lost > 0:
+                c.u.shield += lost
 
     def skill_3774(self, c):
         qd = min(3, c.l.get('qingdian', 0) + 1)
@@ -108,7 +118,7 @@ class ChengyangQinglingPlugin(PetPlugin):
 
     def skill_1394(self, c):
         pos_lv = sum(positive(c.v).values())
-        dmg = min(525, 60 * pos_lv + c.g.rng.randint(40, 60))
+        dmg = min(525, 60 * pos_lv + c.g.rng.randint(40, 75))
         c.strike(dmg)
         pos_items = len(positive(c.v))
         if pos_items > 0:

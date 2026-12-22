@@ -1,17 +1,17 @@
 """跨宠物共用的通用/经典技能注册。"""
 from phases import restart_follow
 from timing import pressure_cast
-from pets.base import positive, cleanse, cleanse_status, reset, reset_all
+from pets.base import positive, cleanse, cleanse_status, reset, reset_all, is_negative_immune
 from pets.skills import register_skill
 
 
 @register_skill(
     1452,
     name='内讧',
-    tip='敌方全队每级正面强化增加 50 威力，最多增加 320。',
+    tip='敌方全体每项正面强化增加 50 威力，最多增加 400。',
 )
 def skill_1452(c):
-    c.power += min(320, 50 * sum(sum(positive(p).values()) for p in c.d.members))
+    c.power += min(400, 50 * sum(len(positive(p)) for p in c.d.members if p.hp > 0))
 
 
 @register_skill(
@@ -38,22 +38,21 @@ def skill_1540(c):
 
 
 def _after_1768(c):
-    if c.output > 0:
-        amt = c.output * 30 // 100
-        if amt > 0:
-            if c.v.hp:
-                c.strike(amt)
-            if c.g.common_field() == '沃土':
-                c.heal(amt)
-            else:
-                if c.i != c.j:
-                    c.splash(amt)
+    amt = c.output * 30 // 100
+    if amt > 0 and c.v.hp:
+        c.strike(amt)
+    if c.g.common_field() == '沃土':
+        pct = getattr(c.plugin, 'taishan_heal_pct', 20)
+        if pct:
+            c.heal(c.u.maximum * pct // 100)
+    elif amt > 0 and c.i != c.j:
+        c.splash(amt)
 
 
 @register_skill(
     1768,
     name='泰山压顶',
-    tip='对手有正面强化则增威（上限 300），否则删全技 2 PP；威力后追加 30% 固伤，沃土回等额血否则等额波及。',
+    tip='对手有正面强化则增威（上限 300），否则删全技 2 PP；威力后追加 30% 固伤，沃土回 20% 最大精力否则等额波及。',
     after_handler=_after_1768,
 )
 def skill_1768(c):
@@ -110,25 +109,25 @@ def skill_2965(c):
 @register_skill(
     1442,
     name='互相伤害',
-    tip='给对手造成（150%自身已损精力+50*(自身异常项数+负面项数)+10，上限500）点固伤后净化自身。必中。',
+    tip='先净化自身，再给对手造成（150%自身已损精力+50*(自身异常项数+负面项数)+10，上限500）点固伤。必中。',
 )
 def skill_1442(c):
     st_cnt = len(c.u.ticks)
     neg_cnt = sum(1 for v in c.u.stages.values() if v < 0)
     dmg = min(500, (c.u.maximum - c.u.hp) * 150 // 100 + 50 * (st_cnt + neg_cnt) + 10)
-    c.strike(dmg)
     cleanse(c.u)
+    c.strike(dmg)
 
 
 @register_skill(
     1735,
     name='自然之力',
     self_target=True,
-    tip='按使用后PP奇偶为我方全体存活强化1级双攻/双防；为场下当前精力最低存活队友回复30%最大精力与全技能1PP；有阵亡队友时额外强化自身魔攻。',
+    tip='按使用前PP奇偶（偶数+1双攻、奇数+1双防）为我方全体存活强化；为场下当前精力最低存活队友回复30%最大精力与全技能1PP；有阵亡队友时额外强化自身魔攻。',
 )
 def skill_1735(c):
-    after_pp = c.own[c.k]
-    if after_pp % 2 == 1:
+    before_pp = c.l.get('last_pay_before', c.own[c.k] + 1)
+    if before_pp % 2 == 0:
         for mate in c.a.members:
             if mate.hp > 0:
                 mate.change('攻击', 1)
@@ -153,10 +152,11 @@ def skill_1735(c):
 @register_skill(
     1632,
     name='玉殒',
-    self_target=True,
-    tip='使用后若受到后手致命伤害，对对手造成无视减免的 9999 点固伤；连续使用成功率每次降低 25%。',
+    tip='先手命中后若受到后手致命伤害，对对手造成无视减免的 9999 点固伤；连续使用成功率每次降低 25%。后手或 miss 无任何效果。',
 )
 def skill_1632(c):
+    if not c.first:
+        return
     streak = (c.l.get('yuyun_streak', 0) + 1) if c.l.get('previous_cast') == c.k else 1
     c.l['yuyun_streak'] = streak
     rate = max(0, 100 - 25 * (streak - 1))
@@ -174,7 +174,9 @@ def skill_1632(c):
     tip='净化自身并回复 50% 最大精力，4 回合免疫异常与负面；2 回合内每次受到威力伤害后反击 100% 所受威力伤害的固伤。',
 )
 def skill_1586(c):
-    c.protect(4, 50)
+    cleanse(c.u)
+    c.heal(c.u.maximum * 50 // 100)
+    c.extend_sustain('immune', 4)
     c.sustain('negative', 4)
     c.u.immune_down = True
     c.sustain('dragon_scale_armor', 2)
@@ -228,7 +230,7 @@ def skill_2280(c):
 @register_skill(
     2541,
     name='雷怒',
-    tip='麻醉对手（被免则 3 回合额外耗 1 PP）；雷暴按敌损血增威，否则威力前追固伤。对电/草/龙系必中且 +20 威力。',
+    tip='麻醉对手（被免则 3 回合额外耗 1 PP）；雷暴按敌损血增威，否则威力前按自身正面强化追固伤（上限 180）。对电/草/龙系必中且 +20 威力。',
     check_certain=lambda cast, certain: True if bool({'电', '草', '龙'} & set(cast.v.types)) else certain,
 )
 def skill_2541(c):
@@ -241,7 +243,7 @@ def skill_2541(c):
         new_p = 105 * (c.v.maximum + (c.v.maximum - c.v.hp)) // c.v.maximum
         c.power += max(0, new_p - 70)
     else:
-        c.strike(60 + 20 * sum(positive(c.v).values()))
+        c.strike(min(180, 60 + 20 * sum(positive(c.u).values())))
     if {'电', '草', '龙'} & set(c.v.types):
         c.power += 20
 
@@ -267,7 +269,7 @@ def skill_3131(c):
 @register_skill(
     3143,
     name='觅迹寻踪',
-    tip='至多连续发动 3 回合。首回合恐惧并记录对手位置（被免则为空 PP 技回 1 PP）；每回合按基础优势攻与对手狩猎印记打固伤吸血，对手换位则立即停止并赋 1 层狩猎印记、删敌全技 1 PP、回其他技 1 PP。',
+    tip='至多连续发动 3 回合。首回合恐惧并记录对手位置（被免则为空 PP 技回 1 PP）；每回合按基础优势攻与对手狩猎印记打固伤吸血，对手换位则立即停止并赋 1 层狩猎印记、删敌全技 1 PP、回全技 1 PP。',
 )
 def skill_3143(c):
     import rules215 as fx
@@ -289,7 +291,7 @@ def skill_3143(c):
         if c.v.hp > 0:
             c.r['hunt_mark'] = min(8, c.r.get('hunt_mark', 0) + 1)
         c.delete(1)
-        c.restore(1, exclude=c.k)
+        c.restore(1)
 
 
 def _after_1464(c):
@@ -316,17 +318,24 @@ def skill_1464(c):
     name='冰天雪地',
     target='全场',
     independent=('效果',),
-    tip='命中后持续发动直至累计命中 6 次，每回合造成对手最大精力 16%~25% 固伤；对冰系必 miss，首回合命中后续对非冰系必中。',
+    tip='命中后持续发动 6 回合，每回合对非冰系造成对手最大精力 16%~25% 固伤；对冰系必 miss，首回合命中后续对非冰系必中。',
     check_certain=lambda cast, certain: True if (cast.follow and '冰' not in cast.v.types) else certain,
 )
 def skill_614(c):
     if not c.out['check']['hit']:
-        if c.follow and 0 < c.l.get('bingtian_hits', 0) < 6:
+        if not c.follow:
+            c.l.pop('bingtian_hits', None)
+            return
+        turns = c.l.get('bingtian_hits', 0) + 1
+        if turns < 6:
+            c.l['bingtian_hits'] = turns
             restart_follow(c.l, c.k, 1)
+        else:
+            c.l.pop('bingtian_hits', None)
         return
-    hits = (c.l.get('bingtian_hits', 0) + 1) if c.follow else 1
-    c.l['bingtian_hits'] = hits
-    if hits < 6:
+    turns = (c.l.get('bingtian_hits', 0) + 1) if c.follow else 1
+    if turns < 6:
+        c.l['bingtian_hits'] = turns
         restart_follow(c.l, c.k, 1)
     else:
         c.l.pop('bingtian_hits', None)
@@ -349,7 +358,7 @@ def skill_405(c):
     1858,
     name='智慧领悟',
     self_target=True,
-    tip='净化自身，回复 30% 最大精力并强化 1 级魔攻，免疫异常与负面 4 回合。',
+    tip='净化自身，回复 30% 最大精力并强化 1 级魔攻，免疫异常与负面 4 回合；翼系额外 +1 魔攻并强置速度 -2。',
 )
 def skill_1858(c):
     cleanse(c.u)
@@ -358,6 +367,11 @@ def skill_1858(c):
     c.extend_sustain('immune', 4)
     c.sustain('negative', 4)
     c.u.immune_down = True
+    if '翼' in c.u.types:
+        c.u.change('魔攻', 1)
+        spd = c.u.stages.get('速度', 0)
+        if spd != -2:
+            c.u.change('速度', -2 - spd, force=True, bypass_lock=True)
 
 
 @register_skill(
@@ -395,6 +409,7 @@ def skill_3210(c):
                 killed_ally = True
                 if idx in c.near:
                     c.g.memory[c.i][idx]['youhun'] = True
+                break
         if killed_ally:
             c.restore(2)
     if was_enhanced and c.last is not None:
@@ -423,7 +438,7 @@ def skill_2667(c):
     pos_n = sum(1 for v in c.v.stages.values() if v > 0)
     neg_n = sum(1 for v in c.v.stages.values() if v < 0)
     if pos_n > neg_n:
-        max_pos = max(positive(c.u).values(), default=0)
+        max_pos = max(positive(c.v).values(), default=0)
         if max_pos > 0:
             c.strike(40 * max_pos)
             c.heal(40 * max_pos)
@@ -547,11 +562,13 @@ def skill_2542(c):
     if c.i != c.j:
         for idx, s in enumerate(c.q.skills):
             c.delete(ceil(s.pp * pct / 100), [idx])
-    min_slot = min(range(len(c.own)), key=lambda idx: (c.own[idx], idx))
-    c.restore(2, slots=[min_slot])
+    other_slots = [idx for idx in range(len(c.own)) if idx != c.k]
+    if other_slots:
+        min_slot = min(other_slots, key=lambda idx: (c.own[idx], idx))
+        c.restore(2, slots=[min_slot])
     if c.first:
         c.power += 20 + (50 if {'武', '土', '机械'} & set(c.v.types) else 0)
-        c.heal(50 + (c.u.maximum - c.u.hp) * 20 // 100)
+        c.heal(50 + (c.u.maximum - c.u.hp) * 50 // 100)
 
 
 @register_skill(
@@ -579,10 +596,11 @@ def skill_2058(c):
             c.v.change('防御', -1)
             c.v.change('魔防', -1)
     else:
-        amt = c.v.maximum * 10 // 100
-        if amt > 0:
-            c.strike(amt)
-            c.heal(amt)
+        if c.i != c.j:
+            amt = min(800, c.v.maximum * 10 // 100)
+            if amt > 0:
+                c.strike(amt)
+                c.heal(amt)
 
 
 @register_skill(
@@ -624,10 +642,10 @@ def skill_2209(c):
         return
     diff = int(fx.speed(c.u, c.p) - fx.speed(c.v, c.q))
     if c.g.fields.weather.active != '疾风' or c.u.shield > 0:
-        new_p = max(1, 135 + diff * 35 // 100)
+        new_p = min(270, max(1, 135 + diff * 35 // 100))
         c.delete(1)
     else:
-        new_p = max(1, 120 + diff * 25 // 100)
+        new_p = min(240, max(1, 120 + diff * 25 // 100))
     c.power = new_p
 
 
@@ -635,20 +653,20 @@ def skill_2209(c):
     1284,
     name='借尸还魂',
     self_target=True,
-    tip='自身受 9999 固伤，为场下精力未满存活队友（靠左优先）回 50% 最大精力并赋予自身当前魔攻强化等级。',
+    tip='自身受 9999 固伤，为场下损失血量最多的存活队友（同值靠左优先）回 50% 最大精力并赋予自身当前魔攻强化等级。',
 )
 def skill_1284(c):
     from segments import segment
     ma = c.u.stages.get('魔攻', 0)
     segment(c.g, c.i, 9999, source=c.i, skill_element='幽灵', enemy_skill=False)
     c.g.recover(False, c.i)
-    for idx in c.a.bench():
-        mate = c.a.members[idx]
-        if mate.hp < mate.maximum:
-            mate.heal(mate.maximum * 50 // 100)
-            if ma > 0 and mate.stages.get('魔攻', 0) != ma:
-                mate.change('魔攻', ma - mate.stages.get('魔攻', 0), force=True)
-            break
+    damaged = [idx for idx in c.a.bench() if c.a.members[idx].hp < c.a.members[idx].maximum]
+    if damaged:
+        tgt = max(damaged, key=lambda idx: (c.a.members[idx].maximum - c.a.members[idx].hp, -idx))
+        mate = c.a.members[tgt]
+        mate.heal(mate.maximum * 50 // 100)
+        if ma > 0 and mate.stages.get('魔攻', 0) != ma:
+            mate.change('魔攻', ma - mate.stages.get('魔攻', 0), force=True)
 
 
 def _after_962(c):
@@ -757,12 +775,13 @@ def skill_1438(c):
     if c.v.hp > 0 and c.j != c.i:
         c.r['power_weak'] = {
             'pct': 40,
-            'until': c.turn + 3,
+            'until': c.turn + (2 if c.first else 3),
             'source': [c.i, c.a.active],
             'perm': False,
         }
         c.sustain('power_weak_timer', 3)
         c.l['power_weak_target'] = [c.j, c.d.active]
+        c.l['power_weak_persist_on_exit'] = True
 
 
 
@@ -810,7 +829,7 @@ def skill_1753(c):
     2006,
     name='云铃彻',
     independent=('效果',),
-    tip='诅咒对手，成功则非强制重置正面、删最近技 4 PP、追 25% 敌最大精力固伤等额回血；被免疫则 3 回合威伤+35%。miss 仍生效。',
+    tip='诅咒对手，成功则非强制重置正面、删最近技 5 PP、追 25% 敌最大精力固伤等额回血；失败则 3 回合威伤+30%。miss 仍生效。',
 )
 def skill_2006(c):
     from pets.base import reset
@@ -822,13 +841,13 @@ def skill_2006(c):
         if c.v.hp > 0:
             reset(c.v, force=False)
         if c.last is not None:
-            c.delete(4, [c.last])
+            c.delete(5, [c.last])
         if c.v.hp > 0:
             amt = c.v.maximum * 25 // 100
             c.strike(amt)
             if c.u.hp > 0:
                 c.heal(amt)
-    elif res == '免疫':
+    else:
         c.sustain('yunling_up_until', 3)
 
 
@@ -849,12 +868,13 @@ def skill_2809(c):
                 min_slot = min(range(len(c.own)), key=lambda i: (c.own[i], i))
                 c.restore(2, slots=[min_slot])
     lh = getattr(c.g, 'last_hurt', [0, 0])[c.i]
-    if lh > 0:
+    if not c.first and lh > 0:
         if c.v.hp > 0:
             c.strike(min(150, max(100, lh // 2)))
         c.heal(lh // 2)
     else:
-        c.u.change('攻击', 1)
+        if c.u.stages.get('攻击', 0) < 3:
+            c.u.change('攻击', 1)
         bench_cnt = len(c.d.bench())
         if bench_cnt > 0:
             c.splash(20 * bench_cnt)
@@ -888,25 +908,27 @@ def _after_2365(c):
     if c.output > 0 and c.u.hp > 0:
         c.heal(c.output * 50 // 100)
     if c.u.hp > 0 and c.own:
-        min_idx = min(range(len(c.own)), key=lambda idx: (c.own[idx], idx))
-        c.restore(1, slots=[min_idx])
+        cands = [idx for idx in range(len(c.own)) if idx != c.k]
+        if cands:
+            min_idx = min(cands, key=lambda idx: (c.own[idx], idx))
+            c.restore(1, slots=[min_idx])
 
 
 @register_skill(
     2365,
     name='掠魂',
-    tip='必定暴击且威力前强制重置自身正负面强化；受过伤按己方已损增威并回本技能 1 PP，未受伤按敌已损增威并赋迷失标记；威力后回 50% 伤害血与最少 PP 技能 1 PP。必中。',
+    tip='必定暴击且威力前强制重置自身正负面强化；受过伤按己方已损 15% 增威（上限 75）并回本技能 1 PP，未受伤按敌已损 15% 增威（上限 75）并赋迷失标记；威力后回 50% 伤害血与其余最少 PP 技能 1 PP。必中。',
     after_handler=_after_2365,
 )
 def skill_2365(c):
     c.out['force_crit'] = True
     reset_all(c.u, force=True, bypass_lock=True)
     if c.g.hurt[c.i] > 0:
-        c.power += (c.u.maximum - c.u.hp) * 25 // 100
+        c.power += min(75, (c.u.maximum - c.u.hp) * 15 // 100)
         c.restore(1, slots=[c.k])
     else:
         foe_u = c.b.teams[1 - c.i].front
-        c.power += (foe_u.maximum - foe_u.hp) * 25 // 100
+        c.power += min(75, (foe_u.maximum - foe_u.hp) * 15 // 100)
         if c.i != c.j:
             c.r['lost_mark'] = True
 
@@ -919,13 +941,14 @@ def _miss_1786(c):
 @register_skill(
     1786,
     name='颠覆信仰',
-    tip='威力前召迷雾 5 回合（成功+35 威力），+1 魔攻并追加敌已损 30% 固伤；miss 仍召天气与+1 魔攻，对幽灵系必定 miss（优先于条件必中）。',
+    tip='威力前召迷雾 5 回合（迷雾天气下威力增幅 35%），+1 魔攻并追加敌已损 30% 固伤；miss 仍召天气与+1 魔攻，对幽灵系必定 miss（优先于条件必中）。',
     miss_handler=_miss_1786,
     force_miss_check=lambda cast: '幽灵' in cast.v.types,
 )
 def skill_1786(c):
-    if c.field('迷雾', 5, True):
-        c.power += 35
+    c.field('迷雾', 5, True)
+    if c.g.common_field() == '迷雾':
+        c.power = c.power * 135 // 100
     c.u.change('魔攻', 1)
     if c.i != c.j and c.v.hp > 0:
         c.strike((c.v.maximum - c.v.hp) * 30 // 100)
@@ -966,7 +989,7 @@ def skill_1451(c):
 )
 def skill_2502(c):
     if c.i != c.j:
-        if c.v.immune_down or c.r.get('negative', 0) > c.turn or c.v.has_buff('免疫负面', '双免'):
+        if is_negative_immune(c.v, c.r, c.turn):
             c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 35, 3)
         else:
             for k, v in positive(c.u).items():
@@ -977,7 +1000,7 @@ def skill_2502(c):
             if res == '免疫':
                 if c.last is not None:
                     c.delete(2, slots=[c.last])
-                c.strike(20 * max(0, c.s.pp - c.own[c.k]))
+                c.strike(min(160, 20 * max(0, c.s.pp - c.own[c.k])))
             return
     foe_u = c.b.teams[1 - c.i].front
     if foe_u.ticks:
@@ -989,10 +1012,10 @@ def skill_2502(c):
 @register_skill(
     394,
     name='冥想',
-    self_target=True,
-    tip='强化自身 1 级魔攻与魔防。',
+    tip='命中后强化自身 1 级魔攻与魔防。',
 )
 def skill_394(c):
+    # 引擎统一约定 target='自身' 必中（见 test_fix_batch19.py::Accuracy::test_dodge_window）。
     c.u.change('魔攻', 1)
     c.u.change('魔防', 1)
 
@@ -1012,10 +1035,10 @@ def skill_1466(c):
 @register_skill(
     1809,
     name='魂歌',
-    tip='随机冰冻或恐惧对手，被免疫则强化 1 级魔攻并闪避对手后手技能。必中。',
+    tip='随机冰冻或睡眠对手，被免疫则强化 1 级魔攻并闪避对手后手技能。必中。',
 )
 def skill_1809(c):
-    st = c.g.rng.choice(('冰冻', '恐惧'))
+    st = c.g.rng.choice(('冰冻', '睡眠'))
     res = c.g.apply_status(c.j, st, source=c.i)
     c.log(st, result=res)
     if res == '免疫':
@@ -1087,7 +1110,7 @@ def skill_1710(c):
 
 
 def _after_1742(c):
-    if c.output > 0 and c.u.hp > 0:
+    if c.out.get('check', {}).get('hit', True) and c.u.hp > 0:
         c.heal(min(170, 50 + 20 * sum(positive(c.v).values())))
 
 
@@ -1109,11 +1132,11 @@ def skill_1742(c):
 @register_skill(
     1326,
     name='泄洪',
-    tip='按对手正面等级总数*30 增威，威力前非强制重置对手正面（失败再增威 125）。miss 无效。',
+    tip='按对手正面等级总数*35 增威，威力前非强制重置对手正面（失败再增威 125）。miss 无效。',
 )
 def skill_1326(c):
     pos = sum(positive(c.v).values())
-    c.power += 30 * pos
+    c.power += 35 * pos
     if pos > 0:
         reset(c.v, force=False)
         if any(v > 0 for v in c.v.stages.values()):
@@ -1149,15 +1172,15 @@ def skill_1401(c):
     1194,
     name='护体石肤',
     self_target=True,
-    tip='强化自身 1 级物防，1 回合内首次受到主动物理伤害时反弹 65% 所受伤害的固伤。',
+    tip='强化自身 1 级物防；先手时反伤本回合后手、后手时反伤次回合先手首次主动物理伤害的 65%。',
 )
 def skill_1194(c):
     c.u.change('防御', 1)
-    c.l['stone_skin_turn'] = c.turn
+    c.l['stone_skin_turn'] = c.turn if c.first else c.turn + 1
 
 
 def _after_344(c):
-    if c.output > 0 and c.u.hp > 0:
+    if c.out.get('check', {}).get('hit', True) and c.u.hp > 0:
         c.u.change('魔攻', -2, force=False)
 
 
@@ -1175,10 +1198,11 @@ def skill_344(c):
 @register_skill(
     1992,
     name='猎血诅咒',
-    tip='赋 1 层猎血标记，按层数吸取敌最大精力 10%*层数 固伤并按比例删敌全 PP；3 层回全技 1 PP 并清标记。必中。',
+    tip='诅咒对方并赋 1 层猎血标记，按层数吸取敌最大精力 10%*层数 固伤并按比例删敌全 PP；3 层回全技 1 PP 并清标记。必中。',
 )
 def skill_1992(c):
     from math import ceil
+    c.status('诅咒')
     lv = c.r.get('blood_hunt', 0) + 1
     c.r['blood_hunt'] = lv
     dmg = c.v.maximum * 10 * lv // 100
@@ -1277,20 +1301,20 @@ def skill_2037(c):
     if c.p.name == '辉月土王':
         atk_abs = abs(c.u.stages.get('攻击', 0))
         if atk_abs > 0:
-            c.restore(atk_abs, exclude=c.k, exclude_ids=(2038,))
+            c.restore(min(3, atk_abs), exclude=c.k, exclude_ids=(2038,))
         if ok:
             c.sustain('huntian_dmg_up', 5)
         elif c.own[c.k] > 0:
             c.restore(1, slots=[c.k])
     elif c.p.name == '耀阳土王':
+        c.sustain('negative', 5)
+        c.u.immune_down = True
         if c.u.ticks or any(v < 0 for v in c.u.stages.values()):
             cleanse(c.u)
-            c.restore(1)
+            c.restore(1, exclude_ids=(2039,))
             for idx, pet in enumerate(c.g.spec[c.i]):
                 if idx != c.a.active and pet.name == '辉月土王':
                     c.g.change_pp(c.i, 1, member=idx)
-            c.sustain('negative', 5)
-            c.u.immune_down = True
         if not ok:
             import pp_core
             valid = [
@@ -1507,7 +1531,7 @@ def skill_2399(c):
 def skill_1426(c):
     c.l['power_weak'] = {'pct': 75, 'until': c.turn + 3, 'source': [c.i, c.a.active], 'perm': False}
     if c.j != c.i:
-        c.r['power_weak'] = {'pct': 75, 'until': c.turn + 3, 'source': [c.i, c.a.active], 'perm': False}
+        c.r['power_weak'] = {'pct': 75, 'until': c.turn + (2 if c.first else 3), 'source': [c.i, c.a.active], 'perm': False}
         c.sustain('power_weak_timer', 3)
         c.l['power_weak_target'] = [c.j, c.d.active]
         c.l['power_weak_persist_on_exit'] = True
@@ -1516,14 +1540,14 @@ def skill_1426(c):
 @register_skill(
     1310,
     name='迷之微笑',
-    tip='给对手造成（150%自身已损精力+50*(自身异常项数+负面项数)+10，上限500）点固伤后净化自身。必中。',
+    tip='先净化自身异常与负面强化，再对敌方造成（10+150%自身已损精力+50*(自身异常项数+负面项数)，上限500）点固伤。必中。',
 )
 def skill_1310(c):
     st_cnt = len(c.u.ticks)
     neg_cnt = sum(1 for v in c.u.stages.values() if v < 0)
     dmg = min(500, (c.u.maximum - c.u.hp) * 150 // 100 + 50 * (st_cnt + neg_cnt) + 10)
-    c.strike(dmg)
     cleanse(c.u)
+    c.strike(dmg)
 
 
 def _after_1921(c):
@@ -1578,25 +1602,26 @@ def _gender_of(mem, pet=None):
     return '雄'
 
 
-def _apply_1731_gender(c):
+def _miss_1731(c):
     if _gender_of(c.m, c.p) == '雄':
         if c.i != c.j and c.u.shield > 0:
             c.strike(c.u.shield)
             c.u.shield = 0
-    else:
-        for idx, mate in enumerate(c.a.members):
-            if mate.hp > 0 and _gender_of(c.g.memory[c.i][idx], c.g.spec[c.i][idx]) == '雌':
-                mate.change('魔攻', 1)
 
 
 @register_skill(
     1731,
     name='最炫风',
-    miss_handler=_apply_1731_gender,
-    tip='雄性先打护盾值固伤并清盾，雌性全队存活雌性+1魔攻（miss 仍生效）；场上双方同性且敌方场下无异性则必暴。',
+    miss_handler=_miss_1731,
+    tip='雄性先打护盾值固伤并清盾（miss 仍生效）；雌性全队存活雌性+1魔攻（命中生效）；场上双方同性且敌方场下无异性则必暴。',
 )
 def skill_1731(c):
-    _apply_1731_gender(c)
+    if _gender_of(c.m, c.p) == '雄':
+        _miss_1731(c)
+    else:
+        for idx, mate in enumerate(c.a.members):
+            if mate.hp > 0 and _gender_of(c.g.memory[c.i][idx], c.g.spec[c.i][idx]) == '雌':
+                mate.change('魔攻', 1)
     foe_side = 1 - c.i
     foe_spec, foe_mem = c.g.info(foe_side)
     foe_team = c.b.teams[foe_side]
@@ -1614,7 +1639,8 @@ def skill_1731(c):
 @register_skill(
     1213,
     name='洞察打击',
-    tip='删除对手最近使用技能 5 PP。miss 无效。',
+    tip='删除对手最近使用技能 5 PP。必中。',
+    check_certain=lambda c, certain: True,
 )
 def skill_1213(c):
     if c.last is not None:
@@ -1625,24 +1651,24 @@ def skill_1213(c):
     1386,
     name='飞燕凌波',
     self_target=True,
-    tip='回复我方全体存活宠物 25% 最大精力；按使用前有效 PP（受双损 -1）为全队存活强化：3/+1双攻、2/+1速度、0/+2闪避。',
+    tip='回复我方全体存活宠物 25% 最大精力；按使用后剩余 PP 为全队存活强化：2/+1双攻、1/+1速度、0/+2闪避。',
 )
 def skill_1386(c):
     heal_amt = c.u.maximum * 25 // 100
     for mate in c.a.members:
         if mate.hp > 0:
             mate.heal(heal_amt)
-    eff_pp = c.l.get('last_pay_before', c.own[c.k] + 1) - (1 if c.l.get('last_pay_extra') else 0)
-    if eff_pp == 3:
+    post_pp = c.own[c.k]
+    if post_pp == 2:
         for mate in c.a.members:
             if mate.hp > 0:
                 mate.change('攻击', 1)
                 mate.change('魔攻', 1)
-    elif eff_pp == 2:
+    elif post_pp == 1:
         for mate in c.a.members:
             if mate.hp > 0:
                 mate.change('速度', 1)
-    elif eff_pp <= 0:
+    elif post_pp == 0:
         for mate in c.a.members:
             if mate.hp > 0:
                 mate.change('闪避', 2)
@@ -1671,7 +1697,7 @@ def skill_3185(c):
         c.g.apply_status(c.j, '睡眠', deep=True, source=c.i)
     elif c.k not in c.l.get('follow', ()):
         c.field('芬芳', 3, False)
-    all_keys = [k for k, v in c.v.stages.items() if v != 0]
+    all_keys = [k for k in ('攻击', '防御', '魔攻', '魔防', '速度', '命中', '闪避') if c.v.stages.get(k, 0) > -6]
     if all_keys:
         c.v.change(c.g.rng.choice(all_keys), -1, force=False)
 
@@ -1697,9 +1723,9 @@ def skill_3186(c):
     c.power += min(80, 15 * neg_lv)
     if c.g.common_field() == '芬芳':
         c.restore(1, exclude=c.k)
-    from phases import remaining_sustain
-    if c.v.immune_down or remaining_sustain(c.r, 'negative', c.turn) > 0:
-        c.u.change('攻击', 1)
+    if is_negative_immune(c.v, c.r, c.turn):
+        if c.u.stages.get('攻击', 0) < 3:
+            c.u.change('攻击', 1)
 
 
 def _after_1708(c):
@@ -1765,7 +1791,7 @@ def _after_1725(c):
 def skill_1725(c):
     c.v.change('防御', -1, force=False)
     c.status('混乱')
-    c.r['power_weak'] = {'pct': 50, 'until': c.turn + 2, 'owner': (c.i, c.a.active)}
+    c.r['power_weak'] = {'pct': 50, 'until': c.turn + 2, 'owner': (c.i, c.a.active), 'source': [c.i, c.a.active]}
 
 
 @register_skill(
@@ -1825,16 +1851,21 @@ def _miss_1480(c):
     cleanse(c.u)
 
 
+def _after_1480(c):
+    if c.u.hp > 0:
+        cleanse(c.u)
+
+
 @register_skill(
     1480,
     name='笨鸟先飞',
-    tip='提升（50*自身异常项数与负面项数）点威力，威力伤害前净化自身。miss 仍能净化自身。',
+    tip='提升（50*自身异常项数与负面项数）点威力，造成伤害后净化自身。miss 仍能净化自身。',
+    after_handler=_after_1480,
     miss_handler=_miss_1480,
 )
 def skill_1480(c):
     bad = len(c.u.ticks) + sum(1 for v in c.u.stages.values() if v < 0)
     c.power += 50 * bad
-    cleanse(c.u)
 
 
 @register_skill(
@@ -1887,7 +1918,7 @@ def skill_1733(c):
     1734,
     name='金铠破阵',
     self_target=True,
-    tip='吸取场下当前精力最多队友至剩 1 血回己并获 1.5 倍护盾（2 回合后清除）；2 回合内对手主动造成威力伤害后烧伤对手（免疫则吸全 1 PP）。',
+    tip='吸取场下当前精力最多队友至剩 1 血回己并获 1.5 倍护盾；2 回合内对手主动使用威力技能命中时烧伤对手（免疫则回自身其他技能 1 PP，每回合最多 1 次）。',
 )
 def skill_1734(c):
     bench = [idx for idx in c.a.bench() if c.a.members[idx].hp > 1]
@@ -1898,8 +1929,7 @@ def skill_1734(c):
         if actual > 0:
             c.heal(actual)
             c.u.shield = actual * 3 // 2
-    c.sustain('canyan_shield_clear', 2)
-    c.sustain('canyan_burn', 2)
+    c.sustain('jinkai_burn', 2)
     c.sustain('jinkai', 2)
 
 
@@ -1974,16 +2004,16 @@ def skill_1355(c):
 @register_skill(
     1429,
     name='天魔解体',
-    tip='造成（65% 基础物攻+70*正面物攻+40~60 随机数）点固伤并波及 35%，随后自身受到 100% 最大精力固伤。必中。',
+    tip='造成（60% 基础物攻+70*正面物攻+55~80 随机数）点固伤并波及 35%，随后自身受到当前精力固伤。必中。',
 )
 def skill_1429(c):
     from segments import segment
-    dmg = c.p.attack * 65 // 100 + 70 * max(0, c.u.stages.get('攻击', 0)) + c.g.rng.randint(40, 60)
+    dmg = c.p.attack * 60 // 100 + 70 * max(0, c.u.stages.get('攻击', 0)) + c.g.rng.randint(55, 80)
     if dmg > 0:
         c.strike(dmg)
         c.splash(dmg * 35 // 100)
     if c.u.hp > 0:
-        segment(c.g, c.i, c.u.maximum, source=c.i, enemy_skill=False)
+        segment(c.g, c.i, c.u.hp, source=c.i, enemy_skill=False)
 
 
 @register_skill(
@@ -2008,9 +2038,17 @@ def skill_1400(c):
     pos_sum = sum(positive(c.v).values())
     c.strike(min(500, 50 * pos_sum))
     had_pos = pos_sum > 0
-    dropped = reset(c.v, force=False)
-    pct = 67 if (had_pos and dropped == 0) else 33
-    c.r['power_weak'] = {'pct': pct, 'until': c.turn + 2, 'owner': (c.i, c.a.active)}
+    reset(c.v, force=False)
+    pct = 67 if (had_pos and any(v > 0 for v in c.v.stages.values())) else 33
+    c.r['power_weak'] = {
+        'pct': pct,
+        'until': c.turn + (2 if c.first else 3),
+        'owner': (c.i, c.a.active),
+        'source': [c.i, c.a.active],
+        'perm': False,
+    }
+    c.sustain('power_weak_timer', 3)
+    c.l['power_weak_target'] = [c.j, c.d.active]
 
 
 SUPPLEMENTAL_META = {
@@ -2030,7 +2068,7 @@ SUPPLEMENTAL_META = {
     90023: {'skill_id': 90023, 'skill': '意念力', 'pp_max': 25, 'priority': 8, 'power': 50, 'damage_type': 2, 'attack_type': 2, 'kind': '萌系魔法', 'hit_hints': '非必中'},
     90024: {'skill_id': 90024, 'skill': '灵蔓缠绕', 'pp_max': 10, 'priority': 8, 'power': 120, 'damage_type': 2, 'attack_type': 2, 'kind': '草系魔法', 'hit_hints': '非必中'},
     90025: {'skill_id': 90025, 'skill': '圣藤之灭', 'pp_max': 5, 'priority': 9, 'power': 120, 'damage_type': 2, 'attack_type': 2, 'kind': '草系魔法', 'hit_hints': '非必中'},
-    90026: {'skill_id': 90026, 'skill': '圣藤控制', 'pp_max': 6, 'priority': 11, 'power': None, 'damage_type': 3, 'attack_type': 1, 'kind': '草系变化', 'hit_hints': '非必中'},
+    90026: {'skill_id': 90026, 'skill': '圣藤控制', 'pp_max': 5, 'priority': 11, 'power': None, 'damage_type': 3, 'attack_type': 1, 'kind': '草系变化', 'hit_hints': '非必中'},
     90027: {'skill_id': 90027, 'skill': '灵蔓盾击', 'pp_max': 1, 'priority': 8, 'power': None, 'damage_type': 3, 'attack_type': 1, 'kind': '草系变化', 'hit_hints': '非必中'},
     90028: {'skill_id': 90028, 'skill': '草之守护', 'pp_max': 3, 'priority': 12, 'power': None, 'damage_type': 3, 'attack_type': 1, 'kind': '草系变化', 'hit_hints': '非必中'},
     90029: {'skill_id': 90029, 'skill': '蔓藤舞动', 'pp_max': 8, 'priority': 10, 'power': None, 'damage_type': 3, 'attack_type': 1, 'kind': '草系变化', 'hit_hints': '非必中'},
@@ -2129,28 +2167,34 @@ def skill_1516(c):
         c.l['luori_after'] = True
 
 
+def _miss_90010(c):
+    c.u.change('攻击', 2)
+
+
 @register_skill(
     90010,
     name='龙威',
-    tip='恐惧对手并降 1 级物防，恐惧失败则额外强化自身 2 级物攻。',
+    miss_handler=_miss_90010,
+    tip='命中后恐惧对手并降 1 级物防，未命中或恐惧失败则自身物攻 +2。',
 )
 def skill_90010(c):
     if c.i != c.j:
         res = c.status('恐惧')
         c.v.change('防御', -1, force=False)
-        if res in ('免疫', '已有'):
+        if res not in ('已记录', '已刷新'):
             c.u.change('攻击', 2)
 
 
 @register_skill(
     90011,
     name='混乱龙息',
-    tip='提升对手 2 级物攻并令其陷入混乱状态。',
+    tip='提升对手 1 级物攻并反弹其后手技能，未命中无效。',
 )
 def skill_90011(c):
     if c.i != c.j:
-        c.v.change('攻击', 2)
-        c.status('混乱')
+        c.v.change('攻击', 1)
+        if c.first:
+            c.l['bounce'] = c.turn
 
 
 @register_skill(
@@ -2167,28 +2211,41 @@ def skill_90012(c):
     90013,
     name='真龙血脉',
     self_target=True,
-    tip='立即回复 30% 最大生命值，并驱散自身异常状态。',
+    tip='净化自身异常状态，回复自身 35% 最大精力。',
 )
 def skill_90013(c):
     cleanse_status(c.u)
-    c.heal(c.u.maximum * 30 // 100)
+    c.heal(c.u.maximum * 35 // 100)
 
 
 @register_skill(
     90014,
     name='圣龙恐吓',
     repeats=1,
-    tip='使用后下回合无法主动行动，下回合随机对对手造成 150 点固伤或回复自身 150 点精力。',
+    automatic=True,
+    combo=3,
+    tip='首回合命中后下回合无法主动行动并自动必中发动：若对手本回合使用技能则清空其该技能 PP 并造成其当前精力 30% 固伤，若对手换宠或未使用技能则回复自身当前精力等额生命；首回合未命中无任何效果。',
 )
 def skill_90014(c):
     if not c.follow:
         c.l['cannot_act_turn'] = c.turn + 1
+        return
+    if c.i == c.j:
+        return
+    opp = 1 - c.i
+    _, opp_mem = c.g.info(opp)
+    foe_sel = c.g.selected[opp]
+    foe_no_act = (
+        foe_sel is None
+        or c.g.before[opp] != c.b.teams[opp].active
+        or (not c.first and opp_mem['local'].get('cast') is None)
+    )
+    if foe_no_act:
+        c.heal(c.u.hp)
     else:
-        if c.g.rng.randint(0, 1) == 0:
-            if c.i != c.j and c.v.hp > 0:
-                c.strike(150)
-        else:
-            c.heal(150)
+        c.delete(999, [foe_sel])
+        if c.v.hp > 0:
+            c.strike(c.v.hp * 30 // 100)
 
 
 @register_skill(
@@ -2205,11 +2262,14 @@ def skill_90015(c):
 @register_skill(
     90016,
     name='口吐冰莲',
-    tip='50% 概率令对手进入冰冻状态。',
+    tip='命中后 30% 概率令对手冰冻，并造成（20+己方等级）点固伤。',
 )
 def skill_90016(c):
-    if c.i != c.j and c.g.rng.randint(1, 100) <= 50:
-        c.status('冰冻')
+    if c.i != c.j:
+        if c.g.rng.randint(1, 100) <= 30:
+            c.status('冰冻')
+        if c.v.hp > 0:
+            c.strike(20 + c.p.level)
 
 
 @register_skill(
@@ -2236,10 +2296,10 @@ def skill_90021(c):
 @register_skill(
     90022,
     name='总结经验',
-    tip='回复自身 30% 最大精力，复制对手双攻正面强化后重置对手该强化。',
+    tip='回复自身 100 点精力，复制对手双攻正面强化后重置对手该强化。',
 )
 def skill_90022(c):
-    c.heal(c.u.maximum * 30 // 100)
+    c.heal(100)
     for st in ('攻击', '魔攻'):
         val = c.v.stages.get(st, 0)
         if val > 0:
@@ -2297,11 +2357,17 @@ def skill_90026(c):
 @register_skill(
     90027,
     name='灵蔓盾击',
-    tip='对敌方造成 5 点固定伤害。',
+    tip='对敌方造成 5+0.2*(3-灵蔓护盾pp)*敌最大精力 固伤（未携带灵蔓护盾时恒为 5）。',
 )
 def skill_90027(c):
     if c.i != c.j:
-        c.strike(5)
+        shield_slot = next((idx for idx, s in enumerate(c.p.skills) if s.name == '灵蔓护盾'), None)
+        if shield_slot is not None:
+            shield_pp = c.own[shield_slot]
+            dmg = 5 + max(0, 3 - shield_pp) * c.v.maximum * 20 // 100
+        else:
+            dmg = 5
+        c.strike(dmg)
 
 
 @register_skill(
@@ -2521,6 +2587,8 @@ def skill_90041(c):
             c.v.heal(c.v.maximum * 10 // 100)
             c.v.change('防御', 1)
             c.b.expel(c.i, c.j)
+        else:
+            c.u.change('攻击', 2)
     else:
         c.u.change('攻击', 2)
 

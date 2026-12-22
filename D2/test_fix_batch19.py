@@ -100,6 +100,6 @@ class Accuracy(TestCase):
             c.u.hp=100
             c.g.board=Board().cast(ground('乐园',4))
             c.plugin.skill_4005(c)
-            self.assertEqual(c.u.hp,160 if intent>energy else 100)
-            self.assertEqual('dodge' in c.l,intent>energy)
-            self.assertEqual(c.g.board.sides[0].name,'乐园' if intent>energy else '')
+            self.assertEqual(c.u.hp,160 if intent<=energy else 100)
+            self.assertEqual('dodge' in c.l,intent<=energy)
+            self.assertEqual(c.g.board.sides[0].name,'乐园' if intent<=energy else '')

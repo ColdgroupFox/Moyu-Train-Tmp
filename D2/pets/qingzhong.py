@@ -41,7 +41,7 @@ class QingzhongPlugin(PetPlugin):
             og = old_board.sides[idx]
             ng = new_board.sides[idx]
             if og.kind == '天气' and og.name == '雷暴' and (ng.kind != '天气' or ng.name != '雷暴'):
-                game.change_pp(ac.i, -1, slots=[ac.k])
+                game.change_pp(ac.i, -2, slots=[ac.k])
                 break
 
     def priority_bonus(self, game, side, pet, mem, skill):
@@ -69,7 +69,7 @@ class QingzhongPlugin(PetPlugin):
         if defender.awake and n > 0:
             fl = mem.get('local', {}).get('fulei', 0)
             n = max(0, n - max(0, 75 - 5 * fl))
-            new_cap = game.battle.teams[side].front.maximum * (20 + fl) // 100
+            new_cap = game.battle.teams[side].front.maximum * (20 + 5 * fl) // 100
             cap = new_cap if cap is None else min(cap, new_cap)
         return n, cap
 
@@ -79,6 +79,8 @@ class QingzhongPlugin(PetPlugin):
             if defender.awake and loc.get('fulei_hurt_turn') != game.turn:
                 loc['fulei_hurt_turn'] = game.turn
                 self._add_fulei(loc, 1)
+                if game.battle.teams[side].front.hp > 0 and loc.get('fulei', 0) > 0:
+                    game.heal(side, loc['fulei'])
             ac = getattr(game, '_active_cast', None)
             if ac is not None and ac.i == 1 - side and not ac.follow:
                 slots = loc.get('dodge_foe_slots', {})
@@ -129,8 +131,8 @@ class QingzhongPlugin(PetPlugin):
         else:
             fl = c.l.get('fulei', 0)
             if c.v.hp > 0:
-                off = fx.ability(c.u, c.p, '魔攻')
-                dfn = fx.ability(c.v, c.q, '魔防')
+                off = fx.stat(c.u, c.p, '魔攻')
+                dfn = fx.stat(c.v, c.q, '魔防')
                 tmp_s = replace(c.s, element='', magic=True, fixed_formula=False)
                 trace = damage_core.formula(tmp_s, c.p.level, 70 + 5 * fl, (off, dfn), 1, 100, False, 100)
                 c.strike(trace['result'], skill_element='无')
@@ -165,17 +167,17 @@ class QingzhongPlugin(PetPlugin):
                     c.delete(2, targets)
         if not c.first:
             self._add_fulei(c.l, 1)
-            fl = c.l.get('fulei', 0)
-            if fl > 0:
-                c.heal(10 * fl)
-            if fl < 9:
-                if c.l.get('xuanling_2999_cnt', 0) < 3:
-                    slots_2999 = [idx for idx, s in enumerate(c.p.skills) if s.sid == 2999]
-                    if slots_2999:
-                        c.l['xuanling_2999_cnt'] = c.l.get('xuanling_2999_cnt', 0) + 1
-                        c.restore(1, slots=slots_2999)
-            else:
-                c.l['_xuanling_after'] = True
+        fl = c.l.get('fulei', 0)
+        if fl > 0:
+            c.heal(10 * fl)
+        if fl < 9:
+            if c.l.get('xuanling_2999_cnt', 0) < 3:
+                slots_2999 = [idx for idx, s in enumerate(c.p.skills) if s.sid == 2999]
+                if slots_2999:
+                    c.l['xuanling_2999_cnt'] = c.l.get('xuanling_2999_cnt', 0) + 1
+                    c.restore(1, slots=slots_2999)
+        else:
+            c.l['_xuanling_after'] = True
 
     def skill_2999(self, c):
         c.power += 10 * c.l.get('fulei', 0)
@@ -208,7 +210,11 @@ class QingzhongPlugin(PetPlugin):
                 c.a.members[idx].heal(25)
 
     def on_cast_passive(self, c):
+        if not c.p.awake or c.follow:
+            return
         self._add_fulei(c.l, 1)
+        if c.u.hp > 0 and c.l.get('fulei', 0) > 0:
+            c.heal(c.l['fulei'])
 
     def status_badges(self, game, side, slot, mem):
         out = []

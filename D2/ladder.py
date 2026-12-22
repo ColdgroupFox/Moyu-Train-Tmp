@@ -260,6 +260,10 @@ class LadderGame(Phases,Game):
         pet,m=self.info(i)
         if old is not None:
             prev=self.memory[i][old]
+            # 只移除绑定到离场者的锁，保留其他来源的全队锁强。
+            for key,lock in list(a.stage_locks.items()):
+                if lock.get('until_exit_slot')==old:
+                    a.lock_stage(key,holy=lock['holy'],remove=True)
             exit_pet=self.spec[i][old]
             exit_plugin=pets.get_plugin(exit_pet.name)
             if exit_plugin is not None:
@@ -379,6 +383,7 @@ class LadderGame(Phases,Game):
         self.alive_before=fx.living(self)
         self.prepare_history(commands)
         self.hurt=[0,0]
+        self.dragon_hit_turn=[-1,-1]
         self.hurt_power=[0,0]
         self.hurt_fixed=[0,0]
         self.last_hurt=[0,0]
@@ -465,6 +470,11 @@ class LadderGame(Phases,Game):
         t=self.battle.teams[i]
         p=t.members[k]
         half=n>0 and not potion and not ignore_half and k==t.active and self.board.local(i)=='风林火山' and p.hp*10<p.maximum*(4 if '神火' in p.types else 5)
+        if not half and n > 0 and not potion and not ignore_half and k == t.active and hasattr(self, 'spec'):
+            _fp, _fm = self.info(1 - i)
+            _fpl = pets.get_plugin(_fp.name)
+            if _fpl is not None and _fpl.foe_pp_restore_half(self, i, 1 - i, _fp, _fm):
+                half = True
         if potion and p.defence.get('no_potion'):return {}
         changes={}
         for x,skill in enumerate(self.spec[i][k].skills):
@@ -606,18 +616,20 @@ class Cast:
         self.log(k,result=res)
         return res
 
-    def splash(self,n,*,lethal=False,targets=None):
+    def splash(self,n,*,lethal=False,targets=None,is_splash=None):
+        if n<=0:return
+        real_splash=(targets is None) if is_splash is None else bool(is_splash)
+        if not real_splash:
+            res=self.d.bench_damage(n,lethal=lethal,targets=targets)
+            self.log('定向场下伤害',**res)
+            return
         if self.foe_plugin is not None and self.foe_plugin.on_splash_intercept(self,n):
             pass
         else:
-            if targets is not None:
-                eff_n=n*(100-self.v.defence.get('splash_reduction',0))//100
-                res=self.d.bench_damage(eff_n,lethal=lethal,targets=targets)
-            else:
-                res=self.d.bench_damage(n,lethal=lethal,reduction=self.v.defence.get('splash_reduction',0))
+            res=self.d.bench_damage(n,lethal=lethal,targets=targets,reduction=self.v.defence.get('splash_reduction',0))
             self.log('波及',**res)
             for slot,loss in res.get('losses',{}).items():
-                if loss>0 and slot<len(self.g.spec[self.j]):
+                if slot<len(self.g.spec[self.j]):
                     pl=pets.get_plugin(self.g.spec[self.j][slot].name)
                     if pl is not None:
                         pl.on_bench_splash(self.g,self.j,slot,self.g.spec[self.j][slot],self.g.memory[self.j][slot],loss)
@@ -712,11 +724,17 @@ class Cast:
                         net_crit=max(0,atk_gear_crit-def_gear_anti),crit_grade=u.critical)
         return chance,crit
 
-    def attack(self,hit_power=None):
+    def _attack_inputs(self,real):
         u,v,p,q=self.u,self.v,self.p,self.q
-        power=self.power if hit_power is None else hit_power
         params=dict(self.plugin.on_attack_params(self) if self.plugin is not None else {})
         foe_params=self.foe_plugin.on_defend_params(self) if self.foe_plugin is not None else {}
+        if real:
+            # 采撷保留技能实际威力，但不沿用受击物魔切换、虚拟等级或临时克制。
+            from affinity import calculate
+            atk,df=('魔攻','魔防') if self.s.magic else ('攻击','防御')
+            levels=dict(atk_stage_override=u.stages.get(atk,0),def_stage_override=v.stages.get(df,0))
+            stats=damage_core.inputs(self.s,p,q,u,v,**levels)
+            return self.s,self.s.magic,levels,stats,calculate(self.s.element,q.types)
         override=params.get('override')
         eff_skill=self.s
         if params.get('skill_element'):
@@ -782,6 +800,17 @@ class Cast:
             def_stage_override=params.get('def_stage_override') if params.get('def_stage_override') is not None else foe_params.get('def_stage_override'),
             atk_stat=params.get('atk_stat'),
             def_stat=params.get('def_stat'))
+        return eff_skill,eff_magic,params,stats,result
+
+    def attack(self,hit_power=None):
+        u,v,p,q=self.u,self.v,self.p,self.q
+        power=self.power if hit_power is None else hit_power
+        p2f=None if self.s.fixed_formula else next((pl for pl in (self.plugin,self.foe_plugin)
+            if pl is not None and pl.is_power_to_fixed(self)),None)
+        eff_skill,eff_magic,params,stats,result=self._attack_inputs(p2f is not None and p2f.converted_real_stats)
+        override=params.get('override')
+        mult=result.multiplier
+        f=self.g.common_field()
         self.out.update(relation_element=result.element,relation_types=list(result.types),
                         relation=str(mult),effective=mult>1,affinity=result.report())
         if self.plugin is not None:self.plugin.on_attack_scale(self)
@@ -829,7 +858,7 @@ class Cast:
         if _pw and (_pw.get('perm') or _pw.get('until',-1)>=self.turn):
             self.scale=max(0,self.scale*(100-_pw['pct'])//100)
         if self.l.get('yunling_up_until',-1)>=self.turn:
-            self.scale=self.scale*135//100
+            self.scale=self.scale*130//100
         _pv=self.r.get('power_vuln_pct',0)
         if _pv:
             self.scale=self.scale*(100+_pv)//100
@@ -845,11 +874,10 @@ class Cast:
                             relation='1',effective=False)
             self.strike(n*self.scale//100+self.s.extra)
             return
-        p2f=next((pl for pl in (self.plugin,self.foe_plugin) if pl is not None and pl.is_power_to_fixed(self)),None)
         if p2f:
             trace=damage_core.formula(self.s,p.level,power,stats,mult,roll,False,100)
             atk,df=('魔攻','魔防') if eff_magic else ('攻击','防御')
-            trace['stages']=dict(attack=params['atk_stage_override'] if params.get('atk_stage_override') is not None else u.combat_stage(atk),defense=v.combat_stage(df),
+            trace['stages']=dict(attack=params['atk_stage_override'] if params.get('atk_stage_override') is not None else u.combat_stage(atk),defense=params['def_stage_override'] if params.get('def_stage_override') is not None else v.combat_stage(df),
                                  ignore_positive=bool(params.get('ignore_positive')),override_attack=override is not None)
             self.out['calculation']=trace
             raw=trace['result']
@@ -967,14 +995,7 @@ class Cast:
         certain=combo_sure(self.s.combo,self.follow,first_hit) or self.s.sure
         certain=pets.check_registered_skill_certain(self,sid,certain)
         if self.plugin is not None:certain=self.plugin.on_check_certain(self,certain)
-        if pets.check_registered_skill_force_miss(self,sid):
-            certain=False
-            dodge='必闪'
-            target='对方'
-        if self.l.get('all_miss_until',-1)>=self.turn and self.s.targets_enemy:
-            certain=False
-            dodge='必闪'
-            target='对方'
+        force_invalid=pets.check_registered_skill_force_miss(self,sid)
         blocked=consume_blind(self.m,self.k)
         if self.m.get('blind_turns',{}).get(str(self.k),-1)>=self.turn:
             blocked=max(blocked,1)
@@ -1001,17 +1022,17 @@ class Cast:
         if target=='对方' and blocked and self.s.blind_over_sure and not self.s.sure:certain=False
         if sid==614 and self.follow:certain=True
         if sid==1978 and not self.first and any({'毒','幽灵','恶魔'}&set(self.g.spec[self.i][idx].types) for idx in self.a.bench()):certain=True
-        if sid==614 and '冰' in self.v.types:
+        if target=='对方' and self.l.get('all_miss_until',-1)>=self.turn:
             certain=False
-            dodge='必闪'
-            target='对方'
+            blocked=max(blocked,1)
+        ice_invalid=sid==614 and '冰' in self.v.types
         if not self.first and self.r.get('legacy_later',-1)>=self.turn and target=='对方':dodge='闪避后手'
         elemental=self.r.get('element_dodge',{}).get(self.s.element,-1)>=self.turn
         _,info=Move(1,1,blind=blocked).cast(sure=certain,target=target,
             accuracy=acc,dodge=dodge,later=not self.first,rng=self.g.rng,
-            independent=self.s.independent,invalid=self.s.element in self.v.defence.get('invalid',[]) or bool(set(self.s.invalid_types)&set(self.v.types)),
+            independent=self.s.independent,invalid=force_invalid or ice_invalid or self.s.element in self.v.defence.get('invalid',[]) or bool(set(self.s.invalid_types)&set(self.v.types)),
             elemental=elemental,miss_on_dodge=self.s.miss_on_dodge,
-            perfect=f=='化境' and '武' in self.u.types and self.s.targets_enemy,
+            perfect=f=='化境' and '武' in self.u.types,
             status_move=self.s.category=='变化')
 
         hook=getattr(self.g,'decision_hook',None)
@@ -1040,7 +1061,19 @@ class Cast:
         fx.first_use(self)
         hit=self.check()
         settle_combo(self.l,self.k,self.s.repeats,self.s.combo,self.follow,hit)
-        if self.out['check']['reason']=='无效':return self.out
+        if self.out['check']['reason']=='无效':
+            if pets.check_registered_skill_force_miss(self,sid):
+                pets.run_registered_skill_miss(self,sid)
+            elif sid==614 and self.follow:
+                turns=self.l.get('bingtian_hits',0)+1
+                if turns<6:
+                    self.l['bingtian_hits']=turns
+                    from phases import restart_follow
+                    restart_follow(self.l,self.k,1)
+                else:
+                    self.l.pop('bingtian_hits',None)
+            return self.out
+        field_core.volcano_mark(self,hit)
         run_effects(self,'前置')
         if hit:
             self.l['effective_slot']=self.k

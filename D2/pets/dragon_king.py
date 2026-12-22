@@ -18,7 +18,7 @@ class DragonKingPlugin(PetPlugin):
     )
     skill_tips = {
         '唤魂龙谕': '净化恢复，叠加龙魂并召唤龙阵，首回合闪避后手。',
-        '圣怒逆鳞': '连续 3 回合。首回合恐惧删 PP 固伤吸血，仅净异常并反删后手异常 PP 且不耗龙魂；后续按异常打 999 或固伤波及。',
+        '圣怒逆鳞': '连续 3 回合。首回合恐惧删 PP 固伤吸血，净异常并反弹后手异常，不耗龙魂。同一次出招仅反删和回 PP 一次，龙阵下只删变化格；后续按异常打 999 或固伤波及。',
         '衔烛移星': '先手必中，诅咒并删 PP，自身精力较低时获得护盾；未克制强制重置，被抵抗降疗。',
         '踏绛龙行': '删 PP 并回复其他专属技能，根据受伤情况增威，强化分支取决于自身状态。',
         '武震寰宇': '全队武系技能增威，按上回合先手值比较决定追加发动或删 PP 吸血。',
@@ -57,6 +57,14 @@ class DragonKingPlugin(PetPlugin):
             and getattr(game, 'first', None) == side
             and src not in (None, side)
         ):
+            # 仅在技能出招内逐项反弹。独立异常通知没有施法上下文。
+            cast = getattr(game, '_active_cast', None)
+            if cast is not None:
+                game.apply_status(src, status)  # 无来源返还，避免再次反弹
+                # 同回合其他技能或续段另有 Cast，不共用 PP 结算标记。
+                if getattr(cast, '_shengnu_pp_paid', False):
+                    return
+                cast._shengnu_pp_paid = True
             if game.board.local(src) == '龙阵':
                 foe_pet = game.info(src)[0]
                 status_slots = [idx for idx, s in enumerate(foe_pet.skills) if s.category == '变化']
@@ -81,7 +89,7 @@ class DragonKingPlugin(PetPlugin):
             loc['souls'] -= 1
 
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
-        if not defender.awake:
+        if not defender.awake or mem['local'].get('_tajiang_cost'):
             return n, cap
         return max(0, n - 40 - 15 * mem['local'].get('souls', 0)), cap
 
@@ -162,7 +170,12 @@ class DragonKingPlugin(PetPlugin):
                 c.scale = c.scale * 150 // 100
             else:
                 from segments import segment
-                res = segment(c.g, c.i, c.u.hp - c.u.maximum // 2, source=c.i, enemy_skill=False)
+                # 踏绛龙行按高于半血的部分换盾。这一笔自身代价不再扣龙魂减伤。
+                c.l['_tajiang_cost'] = True
+                try:
+                    res = segment(c.g, c.i, c.u.hp - c.u.maximum // 2, source=c.i, enemy_skill=False)
+                finally:
+                    c.l.pop('_tajiang_cost', None)
                 cost = res['output']
                 if cost > 0:
                     c.g.recover(False, c.i)

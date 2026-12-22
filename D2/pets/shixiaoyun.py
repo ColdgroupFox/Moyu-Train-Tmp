@@ -1,6 +1,6 @@
 """史小韵 (pet_id=2908) — 石/草，单血脉：名留青史 (28)。"""
 from fractions import Fraction
-from pets.base import PetPlugin, cleanse, reset
+from pets.base import PetPlugin, cleanse, reset, is_negative_immune
 import rules215 as fx
 
 
@@ -13,9 +13,9 @@ class ShixiaoyunPlugin(PetPlugin):
     self_target_skills = frozenset({2590})
 
     skill_tips = {
-        '千古绝唱': '净化按双方威力技数回血，5 回合免控召陨石（失败延至 6 回合且+30 基础减伤）；次回合起自身变化 PP 减少时回 200 血并按敌是否换宠删 PP/回 PP；减伤随受击次数递减。',
-        '鸿篇细作': '追 80 固伤吸等量血并召芬芳；催眠束缚（均中追 999，否则强制重置敌双攻或删全回其他）；强制重置己方强化并净化负面，全队锁强 3 回合并加固伤与回血。己血低必中。',
-        '墨笔流芳': '按敌双防增威（上限 95）删最近 2 PP；非陨石必中并追固伤；下次在场威力技无属性且威力前敌魔防置-2（免疫则己魔攻置 1 回本技 1 PP）。',
+        '千古绝唱': '净化按双方威力技数回血，5 回合免控召陨石（失败延至 6 回合且减伤保底 30）；次回合起自身变化 PP 减少时回 200 血并按敌是否换宠删 PP(失败+1)/回 PP；减伤随受击次数递减。',
+        '鸿篇细作': '追 80 固伤吸等量血并召芬芳(场下草系数，至少 2)；催眠束缚（均中追 999，否则强制重置敌双攻或删全回其他）；强制重置己方强化并净化负面，全队锁强 3 回合并加固伤与回血。己血低必中。',
+        '墨笔流芳': '按敌不计强化双防差绝对值*0.2 增威（上限 95）删最近 2 PP；非陨石必中并追固伤；下次在场威力技无属性且威力前敌魔防置-2（免疫则己魔攻置 1 回本技 1 PP）。',
         '积羽沉舟': '先手反转敌回血，后手为存活队友回 150 血；威力伤害上限为自身基础魔攻 40%，按减免量删全 2 PP 必暴或波及回血；被抵抗删敌本回合 3 PP 并闪避后手。',
     }
 
@@ -38,7 +38,7 @@ class ShixiaoyunPlugin(PetPlugin):
         loc = mem.get('local', {})
         if loc.get('qiangu_active', -1) >= game.turn:
             hits = loc.get('sxy_hit_cnt', 0)
-            red = max(0, 80 - 20 * hits) + (30 if loc.get('qiangu_fail_bonus') else 0)
+            red = max(30, 80 - 20 * hits) if loc.get('qiangu_fail_bonus') else max(0, 80 - 20 * hits)
             if red > 0:
                 n = max(1, n - red)
         return n, cap
@@ -68,7 +68,8 @@ class ShixiaoyunPlugin(PetPlugin):
                 elif cur_foe_status_pp >= prev_foe_status_pp:
                     foe_last = game.info(foe_side)[1]['local'].get('last')
                     if foe_last is not None:
-                        game.change_pp(foe_side, -2, slots=[foe_last])
+                        del_amt = 3 if loc.get('qiangu_fail_bonus') else 2
+                        game.change_pp(foe_side, -del_amt, slots=[foe_last])
 
     def on_check_certain(self, cast, certain):
         if cast.key == 2591 and cast.u.hp < cast.v.hp:
@@ -79,8 +80,10 @@ class ShixiaoyunPlugin(PetPlugin):
 
     def on_attack_power(self, cast, hit_power):
         if cast.p.awake and not cast.follow and cast.s.category != '变化':
-            prev = cast.l.get('previous_cast')
-            if prev is not None and cast.p.skills[prev].category == '变化':
+            foe_prev = cast.r.get('last')
+            if foe_prev is None:
+                foe_prev = cast.r.get('previous_cast')
+            if foe_prev is not None and cast.q.skills[foe_prev].category == '变化':
                 hit_power += cast.q.resist * 12 // 100
         return hit_power
 
@@ -98,14 +101,16 @@ class ShixiaoyunPlugin(PetPlugin):
 
     def on_cast_before_script(self, cast, hit):
         if cast.p.awake and not cast.follow and cast.s.category != '变化':
-            prev = cast.l.get('previous_cast')
-            if prev is not None and cast.p.skills[prev].category == '变化':
+            foe_prev = cast.r.get('last')
+            if foe_prev is None:
+                foe_prev = cast.r.get('previous_cast')
+            if foe_prev is not None and cast.q.skills[foe_prev].category == '变化':
                 cast.extend_sustain('immune', 1)
 
     def on_before_power_hit(self, cast):
         if cast.l.pop('_mobi_apply_md', False):
             cur_md = cast.v.stages.get('魔防', 0)
-            if cast.v.immune_down or cast.r.get('negative', 0) > cast.turn:
+            if is_negative_immune(cast.v, cast.r, cast.turn):
                 cur_ma = cast.u.stages.get('魔攻', 0)
                 if cur_ma != 1:
                     cast.u.change('魔攻', 1 - cur_ma, force=True)
@@ -134,7 +139,7 @@ class ShixiaoyunPlugin(PetPlugin):
             c.l['qiangu_prev_foe_pid'] = foe_pet.pid
         elif sid == 2591:
             dmg = 80
-            grass_cnt = sum(1 for idx in range(len(c.a.members)) if '草' in c.g.spec[c.i][idx].types)
+            grass_cnt = sum(1 for idx in range(len(c.a.members)) if idx != c.a.active and '草' in c.g.spec[c.i][idx].types)
             c.field('芬芳', max(2, grass_cnt))
             r1 = c.g.apply_status(c.j, '睡眠', source=c.i)
             c.log('睡眠', result=r1)
@@ -173,7 +178,7 @@ class ShixiaoyunPlugin(PetPlugin):
                 c.strike(dmg)
             c.heal(dmg)
         elif sid == 2592:
-            c.power += min(95, (c.q.defense + c.q.resist) * 20 // 100)
+            c.power += min(95, abs(c.q.defense - c.q.resist) * 20 // 100)
             if c.last is not None:
                 c.delete(2, slots=[c.last])
             if c.g.common_field() != '陨石' and c.v.hp > 0:

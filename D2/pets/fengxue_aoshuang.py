@@ -105,7 +105,7 @@ class FengxueAoshuangPlugin(PetPlugin):
             if c.i != c.j:
                 if c.r.get('fengshuang', 0) > 0:
                     c.delete(1)
-                    c.v.modify(f'{c.i}/{c.a.active}/2992', '比例减疗', '全部', 80, 1)
+                    c.v.modify(f'{c.i}/{c.a.active}/2992', '减疗', '全部', 80, 1)
                 else:
                     c.restore(1, exclude=c.k)
                     c.r['fengxue_prio_minus1_turn'] = c.turn + 1

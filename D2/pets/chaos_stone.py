@@ -2,7 +2,6 @@
 import rules215 as fx
 from phases import restart_follow
 from segments import segment
-from timing import replace_third
 from pets.base import PetPlugin, cleanse, cleanse_status, positive, reset
 
 
@@ -92,7 +91,7 @@ class ChaosStonePlugin(PetPlugin):
                 if ft.active == fslot:
                     floc = game.memory[fs][fslot].get('local', {})
                     floc.pop('suiyan_mark', None)
-                    floc['pressure'] = [row for row in floc.get('pressure', ()) if row != (3, '石')]
+                    floc['pressure'] = [row for row in floc.get('pressure', ()) if row != (2, '石')]
 
     def skill_1838(self, c):
         self._cancel_key(c.l, 'lieshi')
@@ -140,7 +139,8 @@ class ChaosStonePlugin(PetPlugin):
             if py_slot is not None and c.own[py_slot] == 0:
                 if any(v > 0 for v in c.own):
                     c.g.change_pp(c.i, 1, slots=[py_slot], allow_protected=True)
-            elif py_slot is not None and c.own[py_slot] > 0:
+            elif py_slot is not None and c.own[py_slot] > 0 and not c.l.get('lieshi_reflect_used'):
+                c.l['lieshi_reflect_used'] = True
                 c.sustain('lieshi_reflect', 2)
 
     def skill_1840(self, c):
@@ -150,6 +150,12 @@ class ChaosStonePlugin(PetPlugin):
             c.power += 20
         has_rock = bool(c.g.info(1 - c.i)[1]['local'].get('suiyan_mark'))
         if not c.out['check']['hit']:
+            if not self._is_attack_stance(c.l, c.turn):
+                neg_sum = sum(-v for v in c.u.stages.values() if v < 0)
+                heal_amt = max(60, 30 * neg_sum)
+                c.heal(heal_amt)
+                for idx in c.a.bench():
+                    c.a.members[idx].heal(heal_amt)
             if has_rock:
                 if c.i != c.j:
                     c.delete(1)
@@ -164,8 +170,8 @@ class ChaosStonePlugin(PetPlugin):
         if not c.follow and c.i != c.j:
             c.status('恐惧')
         if self._is_attack_stance(c.l, c.turn):
-            pos_sum = sum(positive(c.u).values())
-            c.power += 25 * pos_sum
+            pos_cnt = len(positive(c.u))
+            c.power += 25 * pos_cnt
         else:
             if c.i != c.j:
                 c.delete(1)
@@ -198,11 +204,9 @@ class ChaosStonePlugin(PetPlugin):
                 c.strike(60)
         if c.i != c.j and c.v.hp > 0:
             c.r['suiyan_mark'] = True
-            peers = [c.g.info(x)[1]['local'] for x in (0, 1)]
-            replace_third(peers, [c.j, c.d.active])
             plist = c.r.setdefault('pressure', [])
-            if (3, '石') not in plist:
-                plist.append((3, '石'))
+            if (2, '石') not in plist:
+                plist.append((2, '石'))
             c.sustain('suiyan_clear', 3)
             c.l['suiyan_target'] = [c.j, c.d.active]
         if self._is_attack_stance(c.l, c.turn):
@@ -220,13 +224,13 @@ class ChaosStonePlugin(PetPlugin):
 
     def skill_1841(self, c):
         if not self._is_attack_stance(c.l, c.turn):
-            c.u.change('速度', -1, force=False)
+            c.l['_poyun_def_slow'] = True
         if c.first:
             c.u.change('攻击', 1)
         else:
             if c.i != c.j and c.v.hp > 0:
                 c.strike((c.u.maximum - c.u.hp) * 50 // 100)
-            if any(v > 0 for v in c.own):
+            if c.own[c.k] > 0:
                 c.restore(1)
         if c.g.fields.weather.active == '陨石':
             c.l['_poyun_meteor_splash'] = True
@@ -238,7 +242,9 @@ class ChaosStonePlugin(PetPlugin):
             bench = c.d.bench()
             if bench:
                 tgt = max(bench, key=lambda idx: (c.d.members[idx].hp, -idx))
-                c.log('波及', **c.d.bench_damage(c.output, targets=[tgt]))
+                c.log('波及', **c.d.bench_damage(min(240, c.output), targets=[tgt]))
+        if c.key == 1841 and c.l.pop('_poyun_def_slow', False) and c.u.hp > 0:
+            c.u.change('速度', -1, force=False)
 
     def status_badges(self, game, side, slot, mem):
         loc = mem.get('local', {})

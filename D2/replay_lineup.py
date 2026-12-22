@@ -144,7 +144,7 @@ class Replay(Tracker):
         g.board,g.expired=field_core.finish(g.board,lambda f:0)
         g.sort_board=g.order_board()
         g.fields=project(g.board)
-        g.sync_enhanced_fields()
+        g.sync_enhanced_fields(keep_expired=True)
 
     def visible_field(self):
         g=self.g

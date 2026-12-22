@@ -1,5 +1,5 @@
 """蹦天御尊 (pet_id=2419) — 神草，无血脉。"""
-from pets.base import PetPlugin, cleanse
+from pets.base import PetPlugin, cleanse, try_induce
 
 
 class BengtianYuzunPlugin(PetPlugin):
@@ -41,10 +41,7 @@ class BengtianYuzunPlugin(PetPlugin):
             if c.i != c.j and dmg > 0 and c.v.hp > 0:
                 c.strike(dmg)
         elif sid == 1757:
-            if c.i != c.j:
-                foe_sel = c.g.selected[c.j]
-                if foe_sel is not None:
-                    c.g.induce(c.j, foe_sel, 2, defer_pp=True)
+            try_induce(c, 2)
             lh = c.g.last_hurt[c.i]
             if lh > 0:
                 if c.i != c.j and c.v.hp > 0:

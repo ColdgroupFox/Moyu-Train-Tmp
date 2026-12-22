@@ -19,7 +19,7 @@ class ZhenshaXuanwuPlugin(PetPlugin):
         '执明': '净化回 50% 血按溢出/已损获盾（上限 100）；5 回合免控、全队防驱逐、用技后追护盾等额固伤、护盾被击破回血。',
         '元斗': '连续 3 回合每回合赋敌 1 层星穹阵（上限 8，威技命中叠盾）；首回合回 PP 恐惧（免疫再删回）并依血差固伤；后续未受伤为队友回血。必中。',
         '天节': '依敌物防增威；威力前造无属性魔法固伤并净化（无异常负面物攻置 1）；先手固伤删全 1 PP，后手波及 15% 物攻。必中。',
-        '玄宫': '删本回合 2 PP（星穹阵>=3/>=7 加量）；下回合敌先手-1；未受伤威力后追固伤；复制敌负面并依敌正面获-1 级。miss 仍生效。',
+        '玄宫': '删本回合 2 PP（星穹阵>=3/>=7 加量）；下回合敌先手-1；未受伤威力后追固伤；对方有任意正负面强化则令自身对应项降 1 级。miss 仍生效。',
     }
 
     def ignores_evasion(self, cast):
@@ -102,12 +102,13 @@ class ZhenshaXuanwuPlugin(PetPlugin):
 
     def skill_2864(self, c):
         cleanse(c.u)
-        c.heal(c.u.maximum * 50 // 100)
-        ov = getattr(c.g, 'last_heal_overflow', 0)
-        if ov > 0:
-            c.u.shield = min(100, ov * 40 // 100)
+        lost = c.u.maximum - c.u.hp
+        half = c.u.maximum // 2
+        if c.u.hp * 2 >= c.u.maximum:
+            c.u.shield = min(100, max(0, (half - lost) * 40 // 100))
         else:
-            c.u.shield = min(100, (c.u.maximum - c.u.hp) * 30 // 100)
+            c.u.shield = min(100, max(0, (lost - half) * 30 // 100))
+        c.heal(c.u.maximum * 50 // 100)
         c.sustain('zhiming', 5)
         c.a.expel_guard(True, duration=5, source=c.a.active)
 
@@ -118,12 +119,12 @@ class ZhenshaXuanwuPlugin(PetPlugin):
         c.l['yuandou_turn'] = c.turn
         if not c.follow:
             has_stage = any(v != 0 for v in c.u.stages.values()) or any(v != 0 for v in c.v.stages.values())
+            b = 1 if has_stage else 0
             if c.status('恐惧') == '免疫':
-                b = 1 if has_stage else 0
                 c.restore(1 + b, exclude=c.k)
                 c.delete(1 + b)
             else:
-                c.restore(1, exclude=c.k)
+                c.restore(1 + b, exclude=c.k)
             if c.u.hp >= c.v.hp:
                 amt = max(0, 80 + (c.q.speed - c.p.speed) * 50 // 100)
                 if amt > 0:
@@ -144,7 +145,7 @@ class ZhenshaXuanwuPlugin(PetPlugin):
     def skill_2873(self, c):
         c.power += min(50, c.q.defense * 10 // 100)
         bad_cnt = len(c.u.ticks) + sum(1 for v in c.u.stages.values() if v < 0)
-        pw = 40 + 30 * bad_cnt
+        pw = 40 + 30 * min(2, bad_cnt)
         stats = damage_core.inputs(c.s, c.p, c.q, c.u, c.v, use_magic=True)
         fixed_dmg = damage_core.formula(c.s, c.p.level, pw, stats, 1, 100)['result']
         if fixed_dmg > 0:
@@ -170,9 +171,7 @@ class ZhenshaXuanwuPlugin(PetPlugin):
             c.delete(del_n, [foe_sel])
         c.r['xuangong_prio_turn'] = c.turn + 1
         for k, v in list(c.v.stages.items()):
-            if v < 0:
-                c.u.change(k, v)
-            elif v > 0:
+            if v != 0:
                 c.u.change(k, -1)
         if c.l.get('took_dmg_turn') != c.turn:
             c.l['xuangong_after'] = True

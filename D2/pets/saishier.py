@@ -17,7 +17,7 @@ class SaishierPlugin(PetPlugin):
         '半月黯': '净异常恐惧（免疫强重置敌正面并赋己负面）；负面<3 降速删全 2 PP 并波及，>=3 增威删最近半 PP 净负面+1 攻。必中。',
         '新月升': '造 100+30*己阵亡数固伤；有负面再造敌最大精力比例固伤并等量回血后重置负面。miss 仍生效。',
         '暗月绝': '免控 1 回合；敌现血低于阈值造 9999 固伤+1 攻，否则删最近 4 PP；净化自身负面。必中。',
-        '天魔解体': '造成高额固伤并波及 35%，随后自身受到 100% 最大精力固伤。必中。',
+        '天魔解体': '造成（60% 基础物攻+70*正面物攻+55~80 随机数）点固伤并波及 35%，随后自身受到当前精力固伤。必中。',
         '互相伤害': '依已损与异常负面造成固伤后净化自身。必中。',
     }
 
@@ -28,7 +28,7 @@ class SaishierPlugin(PetPlugin):
     def on_segment_after_merge(self, game, side, defender, mem, n, cap):
         if n > 0 and remaining_sustain(mem.get('local', {}), 'yuanyue', game.turn) > 0:
             ac = getattr(game, '_active_cast', None)
-            if ac is not None and (set(ac.p.types) & {'虫', '武'}):
+            if ac is not None and getattr(game, '_segment_power', False) and (set(ac.p.types) & {'虫', '武'}):
                 n = n * 30 // 100
         return n, cap
 
@@ -72,11 +72,13 @@ class SaishierPlugin(PetPlugin):
             c.delete(2)
             c.splash(50 + 25 * neg_cnt)
         else:
-            c.power += 30 * neg_cnt
+            before_neg = sum(1 for v in c.u.stages.values() if v < 0)
+            c.u.cleanse_down(force=True)
+            after_neg = sum(1 for v in c.u.stages.values() if v < 0)
+            c.power += 30 * max(0, before_neg - after_neg)
             prev = c.r.get('previous_cast')
             if prev is not None:
                 c.delete(math.ceil(c.q.skills[prev].pp * 0.5), [prev])
-            c.u.cleanse_down(force=True)
             c.u.change('攻击', 1)
 
     def skill_1954(self, c):

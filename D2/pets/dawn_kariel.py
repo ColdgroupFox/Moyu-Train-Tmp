@@ -1,6 +1,6 @@
 """破晓凯瑞尔插件（4 魔力值·光系·无血脉·双形态：常态 / 觉醒形态）。"""
 from extensions214 import clear_board
-from pets.base import PetPlugin, cleanse
+from pets.base import PetPlugin, cleanse, reset_all
 
 
 class DawnKarielPlugin(PetPlugin):
@@ -22,8 +22,8 @@ class DawnKarielPlugin(PetPlugin):
     skill_tips = {
         '曦光霁曙': '清除天气环境、净化并重置自身强化、回满精力并重置其他技能 PP、1 回合免疫威力伤害并进入觉醒形态（免疫异常与负面，灼霞先手+3）。本技能 PP 免疫删除且不可回复。',
         '云涛晓雾': '主动使用退出觉醒形态。首回合闪避后手非必中技能，净化回血并召唤曙光 6 回合、免疫异常 5 回合；连续 5 回合按实时形态获得 120 护盾与固伤吸血（非觉醒）或回血回 PP（觉醒）。miss 仍生效。',
-        '灼霞': '连续 3 回合按实时形态发动：非觉醒诅咒并删敌 PP；觉醒恐惧（免疫则回流辉 PP）、置防至 1 级并按对手强化项数造成固伤吸血。miss 仍生效。',
-        '流辉': '必中。非觉醒倒置自身负面、加物攻并打固伤重置对手强化；觉醒清场、强置自身强化、穿透锁强倒置敌正面强化、大幅增威并必定暴击且删全技能 PP。',
+        '灼霞': '连续 3 回合按实时形态发动。常态首段诅咒并召曙光，群删 PP。觉醒每段置防，首段恐惧，续段按强化项数造成固伤并回复两倍。未命中提示不阻止效果。',
+        '流辉': '必中。常态倒置自身负面、加物攻，伤后清除敌强化。觉醒清场、必暴、倒置正面、群删 PP，回复威力伤害的 25% 并减免威力伤害 30% 一回合。',
     }
 
     def on_enter_always(self, game, side, old, turn):
@@ -43,7 +43,9 @@ class DawnKarielPlugin(PetPlugin):
         if cast.key not in self.independent_skills:
             return certain
         if not cast.first and cast.r.get('later', -1) >= cast.turn:
-            return certain or cast.r.get('report_later_miss_turn') != cast.turn
+            if cast.r.get('report_later_miss_turn') == cast.turn or cast.r.get('shalu_counter_turn') == cast.turn:
+                return certain
+            return True
         return True
 
     def priority_bonus(self, game, side, pet, mem, skill):
@@ -81,18 +83,14 @@ class DawnKarielPlugin(PetPlugin):
             ok = c.field('曙光', 6, True)
             c.l['yuntao_weather_fail'] = not ok
             c.extend_sustain('immune', 5)
-            if c.m.get('dawn_awake'):
-                c.heal(c.u.maximum * 20 // 100)
-                c.restore(1)
-            else:
-                c.u.give_shield(120, stack=False)
+            c.u.give_shield(120, stack=False)
             return
 
+        c.u.give_shield(120, stack=False)
         if c.m.get('dawn_awake'):
             c.heal(c.u.maximum * 20 // 100)
-            c.restore(1)
+            c.restore(1, exclude_ids=(2104,))
         else:
-            c.u.give_shield(120, stack=False)
             rate = 15 if c.l.get('yuntao_weather_fail') else 10
             dmg = c.v.maximum * rate // 100
             c.strike(dmg)
@@ -100,15 +98,14 @@ class DawnKarielPlugin(PetPlugin):
 
     def skill_2106(self, c):
         # C1 实锤：曙光天气下使用灼霞会刷新曙光天气回合（endR 11->12, left=6）
-        if c.g.common_field() == '曙光':
-            c.field('曙光', 6, True)
         if not c.m.get('dawn_awake'):
             if not c.follow:
                 res = c.g.apply_status(c.j, '诅咒', source=c.i)
                 c.log('诅咒', result=res)
                 c.l['zhuoxia_cursed'] = res in ('已记录', '已保留', '已刷新')
-                if res == '免疫':
-                    c.restore(1, exclude=c.k)
+                c.field('曙光', 6, True)
+                if not c.l['zhuoxia_cursed']:
+                    c.restore(1, exclude=c.k, exclude_ids=(2104,))
                 c.delete(2)
             else:
                 c.delete(1 + int(bool(c.l.get('zhuoxia_cursed'))))
@@ -125,10 +122,12 @@ class DawnKarielPlugin(PetPlugin):
         cur_def = c.v.stages.get('防御', 0)
         if cur_def < 1:
             c.v.change('防御', 1 - cur_def)
+        if not c.follow:
+            return
         items = sum(1 for v in c.v.stages.values() if v != 0)
         dmg = 15 * (1 + items)
         c.strike(dmg)
-        c.heal(dmg)
+        c.heal(2 * dmg)
 
     def skill_2105(self, c):
         if not c.m.get('dawn_awake'):
@@ -138,9 +137,7 @@ class DawnKarielPlugin(PetPlugin):
             if c.u.stages.get('攻击', 0) < 2:
                 c.u.change('攻击', 1, cap_stage=2)
             has_stages = any(v != 0 for v in c.v.stages.values())
-            for k in list(c.v.stages):
-                c.v.change(k, mode='reset', force=False)
-            dmg = c.v.maximum * (8 if has_stages else 12) // 100
+            dmg = c.v.maximum * (8 if has_stages else 18) // 100
             c.strike(dmg)
             return
 
@@ -155,10 +152,26 @@ class DawnKarielPlugin(PetPlugin):
                 c.v.change(k, mode='invert', force=True, bypass_lock=True)
         empty_pp = sum(1 for v in c.own if v == 0)
         neg_levels = sum(-n for k, n in c.v.stages.items() if k != '防御' and n < 0)
-        c.power += 55 + 30 * empty_pp + 70 * neg_levels
+        c.power += 55 + 30 * empty_pp + 70 * min(6, neg_levels)
         c.out['force_crit'] = True
         has_neg = any(n < 0 for n in c.v.stages.values())
-        c.delete(1 + int(cleared or has_neg))
+        c.liuhui_delete = 1 + int(cleared or has_neg)
+
+    def on_cast_after(self, c):
+        if c.key != 2105:
+            return
+        if not c.m.get('dawn_awake'):
+            reset_all(c.v, force=False)
+            return
+        if c.output > 0:
+            c.heal(c.output // 4)
+        c.sustain('liuhui_reduce', 1)
+        c.delete(c.liuhui_delete)
+
+    def on_segment_pre(self, game, side, defender, mem, main, fixed, cap, near, shares):
+        if mem['local'].get('liuhui_reduce', -1) >= game.turn:
+            main = main * 70 // 100
+        return main, fixed, cap
 
     def status_badges(self, game, side, slot, mem):
         return ['觉醒形态'] if mem.get('dawn_awake') else []

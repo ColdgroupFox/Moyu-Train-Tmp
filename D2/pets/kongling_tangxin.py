@@ -51,7 +51,7 @@ class KonglingTangxinPlugin(PetPlugin):
                 if diff >= 2 and loc.get('candy', 0) > 0:
                     lost = min(loc['candy'], diff)
                     loc['candy'] -= lost
-                    heal_amt = 50 * diff
+                    heal_amt = min(200, 50 * diff)
                     active = game.battle.teams[side].active
                     for idx in game.battle.teams[side].bench():
                         if abs(idx - active) == 1:
@@ -77,6 +77,7 @@ class KonglingTangxinPlugin(PetPlugin):
         c.heal(c.u.maximum * 50 // 100)
         if c.l.get('candy', 0) == 0:
             c.l['candy'] = sum(s.pp for s in c.p.skills)
+            c.heal(c.l['candy'])
         c.extend_sustain('immune', 5)
         c.sustain('negative', 5)
         c.u.immune_down = True

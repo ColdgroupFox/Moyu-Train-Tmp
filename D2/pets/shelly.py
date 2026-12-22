@@ -1,6 +1,6 @@
 """雪莉再生机插件（血脉：陨石亲和）。"""
 from dataclasses import replace
-from math import ceil
+from stage_core import STATS
 import damage_core
 import rules215 as fx
 from phases import restart_follow
@@ -23,7 +23,7 @@ class ShellyPlugin(PetPlugin):
     skill_tips = {
         'A101再生': '清空陨石结晶进入暴走并免控免负，回其他技 PP、回血、降固伤、威力+25%并召铁壁（失败回 1 结晶），清除护盾。',
         '吹星落雨': '净负魔攻+1 魔攻删敌 PP；节能挂 4 回合双损；暴走强置 1 魔攻追固伤；狂暴波及并全队回血或回 100 血再删 PP。',
-        '金玉之锻': '连发 2 回合；首回合打魔攻固伤强置全强化锁魔攻，次回合重获魔攻打固伤；节能回血、暴走加攻、狂暴删 PP。必中。',
+        '金玉之锻': '连发 2 回合；首段狂暴删最近技能 PP，重置强化并锁魔攻以外强化；续段先打固伤再重获魔攻；节能回血、暴走加攻。必中。',
         '翳月沉雾': '敌睡/冰/恐则 999 固伤回全技 2 PP；重置敌正面；节能+1 魔攻束缚（被免虚弱敌 40% 换下延续）；暴走诅咒（失败固伤回血降敌疗）；狂暴恐惧（被免删 3 PP）。',
     }
 
@@ -45,6 +45,14 @@ class ShellyPlugin(PetPlugin):
         loc['shelly_first_use'] = True
         idx = self._slot_2622(pet)
         loc['prev_other_pp'] = sum(v for i, v in enumerate(game.pp[side][game.battle.teams[side].active]) if i != idx)
+        paused = mem.pop('shelly_paused_od', None)
+        if paused and paused.get('rem', 0) > 0:
+            from phases import sustain
+            rem = int(paused['rem'])
+            src = idx if idx is not None else 0
+            for key in ('shelly_overdrive', 'immune', 'negative'):
+                sustain(loc, key, rem, src, turn)
+            game.battle.teams[side].front.immune_down = True
 
     def on_enter(self, game, side, old, turn):
         pet, mem = game.info(side)
@@ -55,14 +63,6 @@ class ShellyPlugin(PetPlugin):
         sh = max(0, front.maximum * max(0, 60 - 10 * cr) // 100 - front.hp)
         if sh > 0:
             front.give_shield(sh, stack=True)
-
-    def on_round_prepare(self, game, side, pet, mem):
-        loc = mem['local']
-        idx = self._slot_2622(pet)
-        cur = sum(v for i, v in enumerate(game.pp[side][game.battle.teams[side].active]) if i != idx)
-        prev = loc.get('prev_other_pp', cur)
-        loc['shelly_pp_loss'] = max(0, prev - cur)
-        loc['prev_other_pp'] = cur
 
     def on_duration_expire(self, game, side, pet, mem, key, slot, emit):
         if key == 'yiyue_weak_timer':
@@ -75,6 +75,10 @@ class ShellyPlugin(PetPlugin):
 
     def on_exit(self, game, side, exiting_slot, pet, mem):
         loc = mem.get('local', {})
+        from phases import remaining_sustain
+        rem = remaining_sustain(loc, 'shelly_overdrive', game.turn)
+        if rem > 0:
+            mem['shelly_paused_od'] = {'rem': rem}
         if loc.get('yiyue_weak_timer', -1) >= game.turn:
             target = loc.get('yiyue_weak_target')
             if target is not None:
@@ -144,13 +148,15 @@ class ShellyPlugin(PetPlugin):
             if not overdrive and hit:
                 peers = [c.g.info(x)[1]['local'] for x in (0, 1)]
                 pressure_cast(c.l, c.k, [c.j, c.d.active], c.turn, 4, 3, '', False, peers=peers)
+                # 吹星落雨随来源退场解除，已支付的本回合费用不退。
+                c.l['pressure_tasks'][str(c.k)]['clear_on_caster_exit'] = True
         extra_dmg = 0
         if overdrive and c.u.stages.get('魔攻', 0) > 1:
             drop = c.u.stages['魔攻'] - 1
             row = c.u.change('魔攻', -drop, force=True, bypass_lock=True)
             actual_drop = max(0, row['old'] - row['new'])
             if actual_drop > 0 and c.i != c.j and c.v.hp > 0:
-                off = fx.ability(c.u, c.p, '魔攻')
+                off = fx.stat(c.u, c.p, '魔攻')
                 dfn = fx.ability(c.v, c.q, '魔防')
                 tmp_s = replace(c.s, element='普通', magic=True, fixed_formula=False)
                 roll = c.g.rng.randint(80, 100)
@@ -189,32 +195,33 @@ class ShellyPlugin(PetPlugin):
         if not c.follow:
             restart_follow(c.l, c.k, 1)
             c.l['jinyu_first_overdrive'] = overdrive
+            if overdrive and c.u.stages.get('魔攻', 0) <= 4:
+                c.u.change('魔攻', 1)
             ma = abs(c.u.stages.get('魔攻', 0))
             eff_ma = fx.boosted(fx.stat(c.u, c.p, '魔攻'), ma)
             dmg = self._decay_md(c, eff_ma * 16 // 100 + c.g.rng.randint(12, 25))
             if c.i != c.j and c.v.hp > 0 and dmg > 0:
                 c.strike(dmg)
-            if overdrive:
-                c.u.change('魔攻', 1)
-            c.l['jinyu_reset_ma'] = abs(c.u.stages.get('魔攻', 0))
-            c.l['jinyu_reset_other'] = sum(abs(v) for k, v in c.u.stages.items() if k != '魔攻')
+            other = sum(abs(v) for k, v in c.u.stages.items() if k != '魔攻')
+            m = abs(c.u.stages.get('魔攻', 0)) + (other + 1) // 2
+            if c.l.get('previous_cast') == c.k:
+                m = max(m, c.l.get('jinyu_m', 0))
+            c.l['jinyu_m'] = m
             reset_all(c.u, force=True, bypass_lock=True)
-            c.a.lock_stage('魔攻', duration=1 if c.first else 2, source='金玉之锻')
+            for key in STATS:
+                if key != '魔攻' and key not in c.a.stage_locks:
+                    c.a.lock_stage(key, duration=1, source='金玉之锻')
+            if cr == 0 and c.i != c.j and c.last is not None:
+                c.delete(min(4, 2 + m), [c.last])
         else:
-            gain = min(4, ceil(c.l.get('jinyu_reset_ma', 0) * 0.5 + c.l.get('jinyu_reset_other', 0)))
-            actual_gain = 0
-            own_jinyu_lock = c.a.stage_locks.get('魔攻', {}).get('source') == '金玉之锻'
-            if gain > 0:
-                row = c.u.change('魔攻', gain, bypass_lock=own_jinyu_lock)
-                actual_gain = max(0, row['new'] - row['old'])
-            if not c.l.get('jinyu_first_overdrive') and overdrive:
-                c.u.change('魔攻', 1, bypass_lock=own_jinyu_lock)
+            m = c.l.pop('jinyu_m', 0)
             base_ma = fx.stat(c.u, c.p, '魔攻')
-            dmg = self._decay_md(c, base_ma * 16 // 100 + c.g.rng.randint(12, 25) + 20 * actual_gain)
+            dmg = self._decay_md(c, base_ma * 16 // 100 + c.g.rng.randint(12, 25) + 20 * m)
             if c.i != c.j and c.v.hp > 0 and dmg > 0:
                 c.strike(dmg)
-            if cr == 0 and c.i != c.j and c.last is not None:
-                c.delete(min(4, 2 + actual_gain), [c.last])
+            extra = not c.l.pop('jinyu_first_overdrive', False) and overdrive
+            if m or extra:
+                c.u.change('魔攻', m + int(extra), cap_stage=4)
 
     def skill_2625(self, c):
         hit = c.out['check']['hit']
@@ -236,7 +243,7 @@ class ShellyPlugin(PetPlugin):
                 c.log('束缚', result=res)
                 if res in ('已记录', '已刷新'):
                     c.l['_yiyue_atk_after'] = True
-                elif res == '免疫':
+                else:
                     until = c.turn + (2 if c.first else 3)
                     c.r['yiyue_weak'] = [40, until, c.i, c.a.active]
                     c.sustain('yiyue_weak_timer', 3)
@@ -263,21 +270,25 @@ class ShellyPlugin(PetPlugin):
                 c.u.change('魔攻', 1)
 
     def on_cast_passive(self, c):
-        if not c.follow and c.u.hp > 0:
-            first_use = c.l.pop('shelly_first_use', False)
-            if c.key != 2622:
-                idx = self._slot_2622(c.p)
-                if idx is not None:
-                    max_pp = c.p.skills[idx].pp
-                    if first_use:
-                        if c.own[idx] < max_pp:
-                            c.g.change_pp(c.i, max_pp - c.own[idx], slots=[idx])
-                    elif c.own[idx] == 0:
-                        cur_other = sum(v for i, v in enumerate(c.own) if i != idx)
-                        prev_other = c.l.get('prev_other_pp', cur_other)
-                        pp_loss = max(c.l.get('shelly_pp_loss', 0), prev_other - cur_other)
-                        add = 1 + int(pp_loss > 4)
-                        c.g.change_pp(c.i, add, slots=[idx])
+        if c.follow or c.u.hp <= 0:
+            return
+        idx = self._slot_2622(c.p)
+        if idx is None:
+            return
+        # 陨石亲和按两次主动出招结算点比较，包含上次出手后被删的 PP。
+        # A101 也更新比较基准，但不触发回收，其自身 PP 始终不计入。
+        first_use = c.l.pop('shelly_first_use', False)
+        other = sum(v for i, v in enumerate(c.own) if i != idx)
+        lost = c.l.get('prev_other_pp', other) - other
+        c.l['prev_other_pp'] = other
+        if c.key == 2622:
+            return
+        if first_use:
+            add = c.p.skills[idx].pp - c.own[idx]
+        else:
+            add = int(c.own[idx] == 0) + int(lost > 4)
+        if add > 0:
+            c.g.change_pp(c.i, add, slots=[idx])
 
     def status_badges(self, game, side, slot, mem):
         out = []

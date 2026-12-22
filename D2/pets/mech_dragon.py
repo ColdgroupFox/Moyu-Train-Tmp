@@ -66,7 +66,8 @@ class MechDragonPlugin(PetPlugin):
                 n = n * min(80, 40 + 10 * count) // 100
             local['count'] = min(8, count + 1)
         else:
-            new_cap = min(480, 120 + 120 * local.get('caps', 0))
+            base = 120 if self._has_1571(defender) else 90
+            new_cap = min(base * 4, base + base * local.get('caps', 0))
             cap = new_cap if cap is None else min(cap, new_cap)
         return n, cap
 
@@ -97,35 +98,36 @@ class MechDragonPlugin(PetPlugin):
     def skill_2638(self, c):
         clean = cleanse_status(c.u) > 0
         if clean:
-            half = c.b.teams[1 - c.i].front.maximum // 2
-            if c.i != c.j and c.v.hp > 0:
-                c.strike(half)
-            c.heal(half)
+            half = c.b.teams[1 - c.i].front.hp // 2
+            if half > 0:
+                if c.i != c.j and c.v.hp > 0:
+                    c.strike(half)
+                c.heal(half)
         count, caps = c.l.get('count', 0), c.l.get('caps', 0)
         if c.follow:
             c.power += min(120, 15 * count + 25 * caps)
             opp = 1 - c.i
             if all(v == 0 for v in c.u.stages.values()) or (c.g.selected[opp] is not None and c.g.selected[opp] == c.l.get('prior_enemy')):
                 c.u.change('攻击', 1)
-            old_board = c.g.board
-            cleared_any = False
-            for idx in (0, 1):
-                field = c.g.board.sides[idx]
-                if field.kind in ('天气', '环境') and field.name != '雷暴':
-                    c.g.board = c.g.board.clear('无条件', idx)
-                    c.g.expired = c.g.expired.clear('无条件', idx)
-                    cleared_any = True
-            if cleared_any:
-                c.g.fields = project(c.g.board)
-                from extensions214 import notify_board_change
-                notify_board_change(c.g, old_board, 'clear')
+                old_board = c.g.board
+                cleared_any = False
+                for idx in (0, 1):
+                    field = c.g.board.sides[idx]
+                    if field.kind in ('天气', '环境') and field.name != '雷暴':
+                        c.g.board = c.g.board.clear('无条件', idx)
+                        c.g.expired = c.g.expired.clear('无条件', idx)
+                        cleared_any = True
+                if cleared_any:
+                    c.g.fields = project(c.g.board)
+                    from extensions214 import notify_board_change
+                    notify_board_change(c.g, old_board, 'clear')
         else:
             c.l['prior_enemy'] = c.g.selected[1 - c.i]
             c.heal(max(0, 200 - 100 * self._status_count(c.p) + 20 * count + 40 * caps))
             if c.i != c.j:
                 c.delete(1 + int(clean))
             c.power += min(20, 5 * sum(positive(c.u).values()))
-            if c.i != c.j and c.u.stages.get('攻击', 0) < 2:
+            if c.i != c.j and sum(positive(c.u).values()) < 2:
                 change = c.v.change('防御', -1)
                 if change['old'] == change['new']:
                     c.splash(100)
@@ -137,8 +139,7 @@ class MechDragonPlugin(PetPlugin):
         if c.u.stages.get('攻击', 0) < 4:
             c.u.change('攻击', 1)
         if c.key == 2639:
-            if not missed:
-                c.u.change('速度', 1)
+            c.u.change('速度', 1)
             c.restore(1, exclude=c.k)
 
     def skill_2639(self, c):
@@ -185,7 +186,7 @@ class MechDragonPlugin(PetPlugin):
     def skill_2195(self, c):
         if not c.field('铁壁', 6):
             if c.i != c.j and c.last is not None:
-                c.delete(1 + int(c.own[c.k] <= 3), [c.last])
+                c.delete(1 + int(c.own[c.k] < 3), [c.last])
 
     def skill_1571(self, c):
         c.heal(c.u.maximum * 30 // 100)

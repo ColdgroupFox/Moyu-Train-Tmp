@@ -12,7 +12,7 @@ class DongguaDundunPlugin(PetPlugin):
     crest = ('#80b918', '#55a630', 'M24 6c9 0 14 7 14 18s-5 18-14 18-14-7-14-18S15 6 24 6z')
     skill_tips = {
         '瓜田石阵': '净化回 60*双方威力技数，5 回合免控免负召芬芳；先手降敌后手伤，后手必中降敌物防；非芬芳其他技先手+1 并召陨石。',
-        '饭瓜流弹': '恐惧（免疫按敌最大 PP 增威）；有天气+1 攻获盾；抵抗追固伤、克制波及；下回合无盾删敌当回合 2 PP。miss 无效。',
+        '饭瓜流弹': '恐惧（免疫按敌最大 PP 增威）；有天气+1 攻获盾（被先手技打破删该技 2 PP）；抵抗追固伤（上限 150）、克制按双方全强化绝对值和波及。miss 无效。',
         '千鸟穿空': '删全技（不同正面项数，上限 2）PP；芬芳+50 威回其他 1 PP，非芬芳天气翻倍。miss 无效。',
         '爆裂碎击': '降 1 物防混乱并虚弱 50% 威伤 3 回合；陨石波及 30%。miss 无效。',
         '船锚风暴': '连续 3 回合每回合造成 20% 物攻+10~25 固伤。必中。',
@@ -35,12 +35,21 @@ class DongguaDundunPlugin(PetPlugin):
             from extensions214 import cast_ground
             cast_ground(game, side, '陨石', 1 + left, True)
 
+    def on_segment_post(self, game, side, defender, mem, result):
+        loc = mem.get('local', {})
+        if loc.get('fangua_shield_watch') and result.get('shield_broken'):
+            loc['fangua_shield_watch'] = False
+            if (
+                result.get('enemy')
+                and getattr(game, '_segment_enemy_skill', False)
+                and getattr(game, 'first', None) == 1 - side
+            ):
+                foe_sel = game.selected[1 - side]
+                if foe_sel is not None:
+                    game.change_pp(1 - side, -2, slots=[foe_sel])
+
     def on_order(self, game, side, first, subject, pet, mem):
         loc = mem.setdefault('local', {})
-        if loc.get('fangua_next_del_turn') == game.turn and subject.shield <= 0:
-            foe_sel = game.selected[1 - side]
-            if foe_sel is not None:
-                game.change_pp(1 - side, -2, slots=[foe_sel])
         if remaining_sustain(loc, 'guatian', game.turn) > 0:
             if first:
                 foe_sel = game.selected[1 - side]
@@ -69,11 +78,11 @@ class DongguaDundunPlugin(PetPlugin):
             from fractions import Fraction
             r = Fraction(rel)
             if r < 1 and cast.v.hp > 0:
-                cast.strike(80 + cast.u.shield)
+                cast.strike(min(150, 80 + cast.u.shield))
             elif r > 1:
-                def_abs = abs(cast.u.stages.get('防御', 0)) + abs(cast.u.stages.get('魔防', 0))
+                stage_abs = sum(abs(v) for v in cast.u.stages.values()) + sum(abs(v) for v in cast.v.stages.values())
                 bench_alive = sum(1 for idx, m in enumerate(cast.d.members) if idx != cast.d.active and m.hp > 0)
-                cast.splash(5 * def_abs + 10 * bench_alive)
+                cast.splash(5 * stage_abs + 10 * bench_alive)
 
     def on_exit(self, game, side, exiting_slot, pet, mem):
         opp_loc = game.info(1 - side)[1].get('local', {})
@@ -100,5 +109,5 @@ class DongguaDundunPlugin(PetPlugin):
             c.u.change('攻击', 1)
             pos_lv = sum(positive(c.u).values())
             c.u.shield = min(200, 100 + 30 * pos_lv)
-        c.l['fangua_next_del_turn'] = c.turn + 1
+            c.l['fangua_shield_watch'] = True
         c.l['fangua_after'] = True

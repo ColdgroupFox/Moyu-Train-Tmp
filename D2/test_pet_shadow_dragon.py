@@ -21,11 +21,11 @@ def _game(left, right, *, seed=37):
 
 class ShadowDragonTests(unittest.TestCase):
     def test_bloodline_tear_certain_and_power_scale(self):
-        # 1. 杀戮律动(miss 仍全生效)赋撕裂印记、新目标回 30% 血、非龙系 4 回合双损
+        # 1. 杀戮律动必中，赋戮影印记、新目标回 30% 血、非龙系 4 回合双损
         g = _game(['戮影龙皇'], [replace(ladder.load(ladder.PAN), awake=False), ladder.INK])
         g.battle.teams[0].front.hp = 200
         g.memory[0][0]['blind'] = {'1': 1}
-        g.step('m1', 'm3')  # 杀戮律动 miss
+        g.step('m1', 'm3')  # 致盲不拦必中
         self.assertIn(0, g.memory[0][0]['tear_targets'])
         self.assertTrue(g.immune(0, '迷惑'))
         self.assertGreater(g.battle.teams[0].front.hp, 200)

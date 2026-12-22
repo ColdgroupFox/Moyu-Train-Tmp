@@ -22,7 +22,7 @@ class ChiyiMaoniuPlugin(PetPlugin):
 
     def on_segment_post(self, game, side, defender, mem, result):
         if defender.awake and getattr(game, '_segment_power', False):
-            excess = max(0, result.get('after_shield', 0) - 150)
+            excess = max(0, result.get('output', result.get('after_shield', 0)) - 150)
             if excess > 0:
                 front = game.battle.teams[side].front
                 mem['nuhuo'] = min(front.maximum, mem.get('nuhuo', 0) + excess)
@@ -49,7 +49,11 @@ class ChiyiMaoniuPlugin(PetPlugin):
         if cast.p.awake and not cast.follow and cast.s.power > 0:
             if cast.l.get('previous_cast') == cast.k:
                 nh = cast.m.get('nuhuo', 0)
-                cast.m['nuhuo'] = nh - nh * 25 // 100
+                spent = min(120, nh * 25 // 100)
+                if spent > 0:
+                    cast.m['nuhuo'] = nh - spent
+                    if cast.i != cast.j and cast.v.hp > 0:
+                        cast.strike(spent)
 
     def on_cast_passive(self, cast):
         if not cast.p.awake or cast.follow or cast.u.hp <= 0 or cast.s.power <= 0:
@@ -62,8 +66,8 @@ class ChiyiMaoniuPlugin(PetPlugin):
                 cast.u.change('攻击', 1)
                 cast.u.change('速度', 1)
             elif yy < 4:
-                cast.u.shield += 50 * yy
-                cast.m['yanying'] = min(4, yy + 2)
+                cast.u.shield = max(cast.u.shield, 50 * yy)
+                cast.m['yanying'] = min(4, yy + 1)
             if cast.m.get('yanying', 0) >= 4:
                 spent = cast.m.get('nuhuo', 0)
                 cast.m['nuhuo'] = 0
@@ -121,7 +125,7 @@ class ChiyiMaoniuPlugin(PetPlugin):
         if c.i != c.j:
             rst = reset(c.v, full)
             if rst > 0:
-                drop = rst // 2
+                drop = (rst + 1) // 2
                 if drop > 0:
                     c.u.change('防御', -drop, force=True)
                     c.u.change('魔防', -drop, force=True)
@@ -149,10 +153,11 @@ class ChiyiMaoniuPlugin(PetPlugin):
 
     def on_cast_after(self, cast):
         if cast.l.pop('fenyun_after', False) and cast.output > 0:
-            if cast.i != cast.j and cast.v.hp > 0:
-                cast.strike(min(120, cast.output * 30 // 100))
-            gain = cast.u.hp * 10 // 100 + cast.output * 20 // 100
-            cast.m['nuhuo'] = min(cast.u.maximum, cast.m.get('nuhuo', 0) + gain)
+            amt = min(120, cast.output * 20 // 100 + cast.u.hp * 10 // 100)
+            if amt > 0:
+                if cast.i != cast.j and cast.v.hp > 0:
+                    cast.strike(amt)
+                cast.m['nuhuo'] = min(cast.u.maximum, cast.m.get('nuhuo', 0) + amt)
 
     def status_badges(self, game, side, slot, mem):
         badges = []

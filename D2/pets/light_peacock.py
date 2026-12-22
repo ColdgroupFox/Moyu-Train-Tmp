@@ -18,7 +18,7 @@ class LightPeacockPlugin(PetPlugin):
         'M24 6c-3 6-7 10-7 16a7 7 0 0 0 14 0c0-6-4-10-7-16Zm-9 12c-5 2-9 6-9 11 4 0 8-2 10-5m17-6c5 2 9 6 9 11-4 0-8-2-10-5M24 32v10',
     )
     skill_tips = {
-        '苏生绽放': '净化异常与除魔攻速度外负面，按强化绝对值总和回血并免控 4 回合；连发 4 回合全队回血，前 2 回合+1 速，后 2 回合-1 速并为存活暗黑孔雀女王+1 速。',
+        '苏生绽放': '先按强化绝对值总和回血，再净化异常与除魔攻速度外负面，免控 4 回合；连发 4 回合全队回血，前 2 回合+1 速，后 2 回合-1 速并为存活暗黑孔雀女王+1 速。',
         '金鳞明光': '催眠对手并造成全体固伤；催眠失败闪避后手且受后手主动伤后删该技 3 PP 回本技 1 PP；按魔攻与速度等级回其他技 PP 或删敌全技 PP。必中。',
         '玄晖沐羽': '连续 2 回合减威删最近技 PP 并清场地；首回合非强制消正面+1 魔攻，清场成功免控 3 回合（无场主动用则取消本技免控）；末回合必中降 1 魔攻。miss 仍生效。',
     }
@@ -28,15 +28,17 @@ class LightPeacockPlugin(PetPlugin):
         if not owner_pet.awake:
             return 0
         owner_sub = cast.g.battle.teams[owner_side].front
-        abs_stages = sum(abs(v) for v in owner_sub.stages.values())
+        neg_spd_ma = max(0, -owner_sub.stages.get('速度', 0)) + max(0, -owner_sub.stages.get('魔攻', 0))
         base_spd = fx.stat(owner_sub, owner_pet, '速度')
-        return -(30 * abs_stages + base_spd * 3 // 10)
+        return -min(140, 30 * neg_spd_ma + base_spd * 3 // 10)
+
+    def on_cast_before_script(self, cast, hit):
+        if cast.p.awake and not cast.follow:
+            cast.u.shield = 0
 
     def on_post_follow_clear(self, cast):
         if not (cast.p.awake and cast.u.hp > 0):
             return
-        if not cast.follow:
-            cast.u.shield = 0
         abs_stages = sum(abs(v) for v in cast.u.stages.values())
         gain = min(120, 65 + 20 * abs_stages)
         cast.u.shield += gain
@@ -54,7 +56,7 @@ class LightPeacockPlugin(PetPlugin):
         if not jc or jc[0] != cast.turn:
             return
         dealt = any(
-            ev.get('event') in ('威力', '固伤') and ev.get('output', 0) > 0
+            ev.get('event') in ('威力', '固伤') and ev.get('hp_loss', 0) > 0
             for ev in cast.out.get('events', ())
         )
         if dealt and cast.b.teams[owner_side].front.hp > 0:
@@ -70,12 +72,12 @@ class LightPeacockPlugin(PetPlugin):
         if not c.follow:
             c.l['susheng_step'] = 1
             restart_follow(c.l, c.k, 3)
+            abs_sum = sum(abs(v) for v in c.u.stages.values())
+            c.heal(c.u.maximum * (40 + 5 * abs_sum) // 100)
             cleanse_status(c.u)
             for k in list(c.u.stages):
                 if k not in ('魔攻', '速度') and c.u.stages[k] < 0:
                     c.u.change(k, mode='reset', force=True)
-            abs_sum = sum(abs(v) for v in c.u.stages.values())
-            c.heal(c.u.maximum * (40 + 5 * abs_sum) // 100)
             c.extend_sustain('immune', 4)
         else:
             step = c.l.get('susheng_step', 1) + 1
@@ -106,7 +108,7 @@ class LightPeacockPlugin(PetPlugin):
         spd = c.u.stages.get('速度', 0)
         if ma >= 2 and spd >= 2:
             c.restore(2, exclude=c.k)
-        if (0 < ma < 2) or (0 < spd < 2):
+        elif ma > 0 or spd > 0:
             c.restore(1, exclude=c.k)
         if (ma < 2 or spd < 2) and c.i != c.j:
             c.delete(1)
@@ -122,16 +124,16 @@ class LightPeacockPlugin(PetPlugin):
                     c.l.pop('immune', None)
         base_spd = fx.stat(c.u, c.p, '速度')
         c.power = max(1, c.power - 3 * (base_spd % 10))
-        if c.i != c.j and c.last is not None:
-            abs_sum = sum(abs(v) for v in c.u.stages.values())
-            c.delete(min(3, 1 + abs_sum), [c.last])
-        cleared = clear_board(c.g, '非双指定或双锁') if had_field else False
         if not c.follow:
             if c.i != c.j:
                 reset(c.v, force=False)
             c.u.change('魔攻', 1)
-            if cleared:
-                c.extend_sustain('immune', 3)
+        if c.i != c.j and c.last is not None:
+            abs_sum = sum(abs(v) for v in c.u.stages.values())
+            c.delete(min(3, 1 + abs_sum), [c.last])
+        cleared = clear_board(c.g, '非双指定或双锁') if had_field else False
+        if not c.follow and cleared:
+            c.extend_sustain('immune', 3)
 
     def on_cast_after(self, cast):
         if cast.key == 2479 and cast.follow:

@@ -1,6 +1,6 @@
 """岩鳞蜥蜴侠（3299）宠物插件。"""
 from phases import remaining_sustain, restart_follow
-from pets.base import PetPlugin, cleanse, positive, reset
+from pets.base import PetPlugin, cleanse, positive, reset, is_negative_immune
 
 
 class YanlinXiyiPlugin(PetPlugin):
@@ -72,7 +72,11 @@ class YanlinXiyiPlugin(PetPlugin):
         loc = mem.get('local', {})
         if loc.pop('shoulie_record_turn', False) and pet.awake:
             val = loc.get('shoulie_turn_hurt', 0)
-            mem['shoulie_rec'] = max(80, min(120, val))
+            mem['shoulie_rec'] = min(120, val)
+
+    def on_duration_expire(self, game, side, pet, mem, key, slot, emit):
+        if key == 'shoulie':
+            mem['shoulie_rec'] = 0
 
     def on_attack_params(self, cast):
         if remaining_sustain(cast.l, 'chuanlin', cast.turn) > 0 and not cast.s.magic and cast.s.power > 0:
@@ -91,7 +95,7 @@ class YanlinXiyiPlugin(PetPlugin):
             and source != target
         ):
             cast = getattr(game, '_active_cast', None)
-            if cast is not None and cast.s.category == '变化':
+            if cast is not None and not cast.follow and cast.s.category == '变化':
                 return amount * 120 // 100
         return amount
 
@@ -103,7 +107,7 @@ class YanlinXiyiPlugin(PetPlugin):
     def on_cast_before_script(self, cast, hit):
         if not hit:
             return
-        if cast.m.get('shoulie_awake_used') and cast.s.category == '变化':
+        if not cast.follow and cast.m.get('shoulie_awake_used') and cast.s.category == '变化':
             cast.v.shield = 0
 
     def skill_3647(self, c):
@@ -166,14 +170,13 @@ class YanlinXiyiPlugin(PetPlugin):
         heal_pct = min(60, 30 + 10 * neg_lv)
         c.heal(dmg * heal_pct // 100)
         imm_fear = c.g.immune(c.j, '恐惧')
-        imm_neg = c.v.immune_down or remaining_sustain(c.r, 'negative', c.turn) > 0
+        imm_neg = is_negative_immune(c.v, c.r, c.turn)
         if imm_fear:
             c.delete(1)
         if imm_neg:
             drop_lv = max(1, neg_lv)
             c.v.change('攻击', -drop_lv, force=True)
             c.v.change('魔攻', -drop_lv, force=True)
-            c.u.cleanse_down(force=True)
         if imm_fear and imm_neg:
             c.sustain('dodge', 1)
         foe_sel = c.g.selected[c.j]
@@ -183,7 +186,7 @@ class YanlinXiyiPlugin(PetPlugin):
                 c.delete(2 if foe_prio >= 11 else 1, [foe_sel])
             else:
                 c.u.change('攻击', 1)
-                c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 80, 2)
+                c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 80, 1 if c.first else 2)
         rec = c.m.get('shoulie_rec', 0)
         if rec > 0:
             c.strike(rec)
@@ -252,7 +255,7 @@ class YanlinXiyiPlugin(PetPlugin):
                 for idx in cast.a.bench():
                     cast.a.members[idx].heal(80 * drop)
             if not cast.p.awake:
-                cast.m['shoulie_rec'] = max(80, min(120, cast.output))
+                cast.m['shoulie_rec'] = min(144, cast.output)
         if cast.l.pop('yinshi_env_after', False) and cast.v.hp > 0:
             cast.strike(cast.v.hp * 20 // 100)
 

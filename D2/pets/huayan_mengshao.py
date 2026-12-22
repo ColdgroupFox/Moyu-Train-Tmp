@@ -1,4 +1,5 @@
 """华魇萌少 (pet_id=3297) — 萌/幽灵，单血脉：游灵 (104)。"""
+from math import ceil
 from pets.base import PetPlugin, positive, cleanse, reset_all
 from phases import restart_follow
 import damage_core
@@ -73,6 +74,7 @@ class HuayanMengshaoPlugin(PetPlugin):
         if not defender.awake or mem.get('youling_lethal_used'):
             return False
         mem['youling_lethal_used'] = True
+        game.battle.teams[side].front.hp = 1
         saved.append('游灵锁血')
         return True
 
@@ -100,7 +102,7 @@ class HuayanMengshaoPlugin(PetPlugin):
         return certain
 
     def no_random_crit(self, cast):
-        return cast.p.awake and cast.l.get('youling_stance') == 'power'
+        return cast.p.awake and cast.l.get('youling_stance') == 'power' and cast.key != 2365
 
     def on_attack_scale(self, cast):
         if not cast.p.awake:
@@ -223,18 +225,23 @@ class HuayanMengshaoPlugin(PetPlugin):
             c.power += 20 * yl
             c.heal(c.u.maximum * (20 + 10 * yl) // 100)
             c.field('迷雾', 3, True)
-            del_amt = 4 if yl <= 1 else 3
-            if c.i != c.j and c.g.selected[c.j] is not None:
-                c.delete(del_amt, slots=[c.g.selected[c.j]])
             if yl <= 1:
                 if c.i != c.j:
                     for k, v in list(c.v.stages.items()):
                         if v > 0:
                             c.v.change(k, mode='invert', force=True, bypass_lock=True)
+                    neg_items = sum(1 for v in c.v.stages.values() if v < 0)
+                    del_amt = 3 + min(3, 1 + neg_items // 2)
+                else:
+                    del_amt = 3
                 c.restore(1, slots=[c.k], own=True)
+            else:
+                del_amt = 3
+            if c.i != c.j and c.g.selected[c.j] is not None:
+                c.delete(del_amt, slots=[c.g.selected[c.j]])
             if c.l.get('previous_cast') == c.k:
                 c.g.change_pp(c.i, -1, slots=[c.k], allow_protected=True)
-            c.l['youling_3642_follow'] = (yl == 3)
+            c.l['youling_3642_segs'] = ceil(yl * 0.5)
         elif sid == 3640:
             c.sustain('negative', 1)
             c.u.immune_down = True
@@ -276,6 +283,10 @@ class HuayanMengshaoPlugin(PetPlugin):
                         c.delete(2, slots=[foe_sel])
                         c.restore(1, exclude=c.k)
             c.l['youying_next_reverse_turn'] = c.turn + 1
+            if c.m.get('youling', 0) <= 0:
+                c.m['youling'] = 1
+                if c.i != c.j:
+                    c.delete(2)
         elif sid == 3641:
             if c.follow:
                 if c.i != c.j and c.v.hp > 0:
@@ -291,11 +302,11 @@ class HuayanMengshaoPlugin(PetPlugin):
                     reset_levels += abs(row['old'] - row['new'])
             dmg_out = 0
             if c.i != c.j:
-                pwr = min(160, 100 + reset_levels)
+                pwr = min(160, 100 + reset_levels * 20)
                 stats = damage_core.inputs(c.s, c.p, c.q, c.u, c.v, use_magic=True)
                 raw = damage_core.formula(c.s, c.p.level, pwr, stats, 1, 100)['result']
                 c.strike(raw)
-                dmg_out = c.out['events'][-1].get('fixed_output', 0) if c.out.get('events') else 0
+                dmg_out = c.out['events'][-1].get('output', 0) if c.out.get('events') else 0
             if dmg_out < 200:
                 c.u.change('魔攻', 1)
                 c.u.change('魔防', 1)
@@ -319,9 +330,10 @@ class HuayanMengshaoPlugin(PetPlugin):
         if not power or c.i == c.j:
             return
         if c.key == 3642 and c.v.hp > 0:
-            c.strike(40)
-            if c.l.pop('youling_3642_follow', False) and c.v.hp > 0:
-                c.strike(40)
+            segs = c.l.pop('youling_3642_segs', 0)
+            for _ in range(segs):
+                if c.v.hp > 0:
+                    c.strike(40)
         elif c.key == 3640 and c.l.pop('zhimeng_post', False):
             if c.v.hp > 0:
                 own_pos = positive(c.u)

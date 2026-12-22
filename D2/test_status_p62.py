@@ -37,16 +37,18 @@ class Status(TestCase):
 
     def test_release(self):
         for k,rates in [('恐惧',[0,40,40,100]),('混乱',[70,50,50,100]),('睡眠',[0,None,None,100]),('冰冻',[10]*4)]:
-            self.assertEqual([sc.rate(k,'解除',n) for n in range(4)],rates)
+            self.assertEqual([sc.rate(k,'解除',n) for n in range(len(rates))],rates)
         with self.assertRaises(NeedEvidence):decision('睡眠','解除',1,roll=0)
+        with self.assertRaises(NeedEvidence):decision('睡眠','解除',2,roll=0)
         self.assertTrue(decision('睡眠','解除',3)['result'])
         self.assertFalse(decision('睡眠','解除',1,roll=30,sleep_rate=30)['result'])
 
     def test_legacy(self):
         self.assertEqual(validate_rules({'wake':[15,30,50,80]})[0]['wake'],[15,30])
+        self.assertEqual(validate_rules({'wake':[15,30]})[0]['wake'],[15,30])
 
     def test_chaining(self):
-        for k,r in [('迷惑',50),('麻醉',30)]:
+        for k,r in [('迷惑',50),('麻醉',50)]:
             p=Subject(100,100,ticks={k:1})
             for roll in (r,r-1):
                 sc.mark_block(p,decision(k,'禁行',1,roll=roll))
@@ -64,13 +66,16 @@ class Status(TestCase):
         from random import Random
         rng=Random(1)
         before=rng.getstate()
-        teams=[NS(front=Subject(100,100,ticks={k:0})) for k in ('麻醉','迷惑')]
-        self.assertEqual(selection_plan(teams,rng,commit=True),[None,None])
+        soft=[NS(front=Subject(100,100,ticks={k:0})) for k in ('麻醉','迷惑')]
+        self.assertTrue(all(selection_plan(soft,rng)))
         self.assertEqual(before,rng.getstate())
-        for team in teams:
-            team.front.ticks=dict.fromkeys(team.front.ticks,1)
-        self.assertTrue(all(selection_plan(teams,rng)))
-        self.assertEqual(before,rng.getstate())
+        self.assertTrue(all(selection_plan(soft,rng,commit=True)))
+        self.assertNotEqual(before,rng.getstate())
+        hard_rng=Random(1)
+        hard_before=hard_rng.getstate()
+        hard=[NS(front=Subject(100,100,ticks={k:0})) for k in ('睡眠','冰冻','恐惧')]
+        self.assertEqual(selection_plan(hard,hard_rng,commit=True),[None,None,None])
+        self.assertEqual(hard_before,hard_rng.getstate())
 
     def test_redirect(self):
         pet=NS(skills=[NS(targets_enemy=False),NS(targets_enemy=True)])
@@ -88,7 +93,7 @@ class Status(TestCase):
         self.assertEqual(thaw(p,NS(types=('火',))),[])
 
     def test_loss(self):
-        for k,n,loss in [('中毒',0,200),('烧伤',0,200),('剧毒',0,250),('剧毒',2,500),('诅咒',0,1000)]:
+        for k,n,loss in [('中毒',0,200),('烧伤',0,200),('剧毒',0,250),('剧毒',2,500),('诅咒',0,500)]:
             p=Subject(4000,4000,ticks={k:n},shield=300)
             other=Subject(800,401)
             self.assertEqual(status_event(p,other,k)['loss'],loss)
@@ -120,3 +125,6 @@ class Status(TestCase):
         self.assertEqual(by['睡眠']['note'],'下次解除 100%')
         self.assertEqual(by['剧毒']['note'],'下次理论扣 150')
         self.assertEqual(initial['ticks'],{'睡眠':3,'剧毒':2})
+        rows4=sc.worksheet(NS(types=('火',),hp=800),{'ticks':{'睡眠':2}},[20,30])
+        by4={r['name']:r for r in rows4}
+        self.assertEqual(by4['睡眠']['note'],'下次解除 30%')

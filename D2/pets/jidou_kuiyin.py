@@ -12,10 +12,10 @@ class JidouKuiyinPlugin(PetPlugin):
     repeat_skills = {3252: 2}
     crest = ('#38b55d', '#68d47a', 'M12 10l12 6 12-6v16l-12 12-12-12z')
     skill_tips = {
-        '炮弹装载': '每次上场首次用回满本技 PP；净化，回血并 +1 物攻，免疫异常负面召芬芳 6 回合；期间主动用其他变化技回本技 1 PP 且 1 回合受伤 -15%；用机炮类技删本技 1 PP。PP 免删仅限特定效果回复。',
-        '精准连击': '连续 3 回合；每回合按双方速度等级差打多段固伤；首回合恐惧并回炮弹装载 PP；后续除炮弹装载外 PP 减少 >=6 删最近 2 PP 回炮弹装载 1 PP。miss 无效。',
-        '炮无虚发': '降敌 1 速回其他威力技 1 PP；威力前清空炮弹装载 PP 并按清空数叠加增威、多段固伤、强重置、强降物防、波及 150、+2 物攻回全技 2 PP。必中。',
-        '洞察打击': '删除对手最近使用技能 5 PP。miss 无效。',
+        '炮弹装载': '每次上场首次用回满本技 PP；净化，回血并 +1 物攻，免疫异常负面召芬芳 5 回合；期间主动用其他变化技回本技 1 PP 且 1 回合受伤 -15%；用机炮类技删本技 1 PP。PP 免删仅限特定效果回复。',
+        '精准连击': '连续 3 回合；每回合按双方速度等级差（向上取整，至少 1 段）及对手强化项数打多段固伤（40*项数，上限 120）；首回合恐惧并回炮弹装载 PP；后续除炮弹装载外 PP 减少 >=6 删最近 2 PP 回炮弹装载 1 PP。miss 无效。',
+        '炮无虚发': '降敌 1 速回除炮弹装载与本技外其余技能 1 PP；威力前清空炮弹装载 PP 并按清空数叠加增威、多段固伤、强重置、强降物防、波及 150、+2 物攻回全技 2 PP。必中。',
+        '洞察打击': '删除对手最近使用技能 5 PP。必中。',
         '朽化': '连续 3 回合；首回合沉睡对手，末回合召芬芳 3 回合；每回合非强制降敌随机 1 项强化 1 级；魔攻高于物攻时按魔攻魔防结算。miss 无效。',
     }
 
@@ -70,21 +70,20 @@ class JidouKuiyinPlugin(PetPlugin):
         cleanse(c.u)
         c.heal(c.u.maximum * pct // 100)
         c.u.change('攻击', 1)
-        c.extend_sustain('immune', 6)
-        c.sustain('negative', 6)
+        c.extend_sustain('immune', 5)
+        c.sustain('negative', 5)
         c.u.immune_down = True
-        c.sustain('paodan', 6)
-        c.field('芬芳', 6, False)
+        c.sustain('paodan', 5)
+        c.field('芬芳', 5, False)
 
     def skill_3252(self, c):
-        segs = abs(c.u.stages.get('速度', 0) - c.v.stages.get('速度', 0)) // 2
-        if segs > 0:
-            foe_lv = sum(abs(v) for v in c.v.stages.values() if v != 0)
-            amt = min(120, 40 * foe_lv)
-            if amt > 0:
-                for _ in range(segs):
-                    if c.v.hp > 0:
-                        c.strike(amt)
+        foe_items = sum(1 for v in c.v.stages.values() if v != 0)
+        amt = min(120, 40 * foe_items)
+        if amt > 0:
+            segs = max(1, (abs(c.u.stages.get('速度', 0) - c.v.stages.get('速度', 0)) + 1) // 2)
+            for _ in range(segs):
+                if c.v.hp > 0:
+                    c.strike(amt)
         pao_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid == 3251), None)
         if not c.follow:
             c.status('恐惧')
@@ -101,9 +100,9 @@ class JidouKuiyinPlugin(PetPlugin):
 
     def skill_3253(self, c):
         c.v.change('速度', -1, force=False)
-        pw_other = [idx for idx, s in enumerate(c.p.skills) if s.power > 0 and idx != c.k]
-        if pw_other:
-            c.restore(1, slots=pw_other)
+        other_skills = [idx for idx, s in enumerate(c.p.skills) if idx != c.k and s.sid != 3251]
+        if other_skills:
+            c.restore(1, slots=other_skills)
         pao_slot = next((idx for idx, s in enumerate(c.p.skills) if s.sid == 3251), None)
         cleared = 0
         if pao_slot is not None and c.own[pao_slot] > 0:

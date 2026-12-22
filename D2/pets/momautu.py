@@ -13,6 +13,7 @@ class MomautuPlugin(PetPlugin):
     self_target_skills = frozenset({3117})
     protected_skills = frozenset({3117, 3118})
     independent_skills = {3120: ('效果',)}
+    taishan_heal_pct = 20
     crest = (
         '#ffe580',
         '#8a5d1c',
@@ -32,8 +33,8 @@ class MomautuPlugin(PetPlugin):
     def _pp_pair(self, game, side, slot, pet):
         s1 = self._slot_of(pet, 3117)
         s2 = self._slot_of(pet, 3118)
-        pp1 = game.pp[side][slot][s1] if s1 is not None else None
-        pp2 = game.pp[side][slot][s2] if s2 is not None else None
+        pp1 = game.pp[side][slot][s1] if s1 is not None else 3
+        pp2 = game.pp[side][slot][s2] if s2 is not None else 3
         return pp1, pp2
 
     def _cycle_pp(self, game, side, slot, pet, target_sid, check_others=True):
@@ -76,7 +77,7 @@ class MomautuPlugin(PetPlugin):
             game.heal(owner_side, (front.maximum - front.hp) * pct // 100)
 
     def priority_bonus(self, game, side, pet, mem, skill):
-        if mem.get('local', {}).get('huanchou_prio_down_turn') == game.turn:
+        if skill.sid == 3119 and mem.get('local', {}).get('huanchou_prio_down_turn') == game.turn:
             return -1
         return 0
 
@@ -150,6 +151,7 @@ class MomautuPlugin(PetPlugin):
         c.extend_sustain('immune', 4)
         c.sustain('negative', 4)
         c.u.immune_down = True
+        c.heal(c.u.maximum * 25 // 100)
         foe_front = c.b.teams[1 - c.i].front
         c.power = 120 * (foe_front.maximum + (foe_front.maximum - foe_front.hp)) // max(1, foe_front.maximum)
         w = c.g.fields.weather
@@ -168,7 +170,7 @@ class MomautuPlugin(PetPlugin):
         c.status('恐惧')
         has_neg = any(v < 0 for v in c.u.stages.values())
         was_hurt = c.g.hurt[c.i] > 0
-        c.delete(1 + int(has_neg or was_hurt))
+        c.delete(1 + int(has_neg) + int(was_hurt))
         foe_front = c.b.teams[1 - c.i].front
         c.power += min(135, abs(c.u.hp - foe_front.hp) * 50 // 100)
         c.out['_huanchou_own_neg'] = min((c.u.stages.get(k, 0) for k in ('防御', '魔防')), default=0)
@@ -184,7 +186,7 @@ class MomautuPlugin(PetPlugin):
                 c.heal(foe_front.hp - c.u.hp)
         elif not has_neg:
             c.l['_huanchou_self_dmg'] = True
-        if c.l.get('previous_cast') != c.k:
+        if c.g.fields.environment.active and c.l.get('previous_cast') != c.k:
             c.l['huanchou_prio_down_turn'] = c.turn + 1
 
     def skill_3120(self, c):
@@ -223,9 +225,8 @@ class MomautuPlugin(PetPlugin):
 
     def on_cast_after(self, c):
         if c.key == 3118 and c.l.pop('_shenxing_after', False):
-            if c.output > 0 and c.u.hp > 0:
-                pct = 25 if c.l.get('previous_cast') == c.k else 50
-                c.heal(min(300, c.output * pct // 100))
+            if c.l.get('previous_cast') != c.k and c.output > 0 and c.u.hp > 0:
+                c.heal(min(300, c.output * 50 // 100))
             self._cycle_pp(c.g, c.i, c.a.active, c.p, 3117, check_others=True)
         if c.key == 3119 and c.l.pop('_huanchou_self_dmg', False):
             if c.output > 0 and c.u.hp > 1:

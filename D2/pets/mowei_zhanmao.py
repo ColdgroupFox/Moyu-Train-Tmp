@@ -12,12 +12,11 @@ class MoweiZhanmaoPlugin(PetPlugin):
     supplemental_skills = frozenset({1394, 90042, 90040, 1516, 90041})
     extra_skill_meta = SUPPLEMENTAL_META
     self_target_skills = frozenset({2004})
-    independent_skills = {2005: ('效果',)}
     crest = ('#ff8a65', '#4e342e', 'M24 6l10 12-4 20H18l-4-20z')
     skill_tips = {
         '魔尾焰': '净化回 35% 血，5 回合免异常并召唤化境环境。',
-        '云铃彻': '诅咒对手（成功非强重置敌正面删最近 4 PP，威力前造 25% 敌最大固伤回等量血；免疫 3 回合威力伤+35%）。miss 仍生效。',
-        '引风舞': '基础物攻高于对手则一回合 3 段威力伤害；否则连续 3 回合发动，首回合+1 物攻。miss 仍生效。',
+        '云铃彻': '诅咒对手（成功非强重置敌正面删最近 5 PP，威力前造 25% 敌最大固伤回等量血；失败 3 回合威力伤+30%）。miss 仍生效。',
+        '引风舞': '基础物攻高于对手则一回合 3 段威力伤害；否则连续 3 回合发动，首回合+1 物攻。miss 无效。',
     }
 
     def on_cast_after(self, cast):

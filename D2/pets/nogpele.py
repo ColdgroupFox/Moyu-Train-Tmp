@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import damage_core
-import pp_core
+import status_core
 import rules215 as fx
-from operations import notify
 from phases import restart_follow
-from pets.base import PetPlugin, cleanse
+from pets.base import PetPlugin, cleanse, cleanse_status, is_negative_immune
 
 
 class NogpelePlugin(PetPlugin):
@@ -18,7 +17,6 @@ class NogpelePlugin(PetPlugin):
     independent_skills = {2683: ('效果',)}
     repeat_skills = {2683: 1}
     protected_skills = frozenset({2682})
-    innate_immunities = frozenset({'诅咒'})
     crest = (
         '#ff7b47',
         '#8c1d18',
@@ -26,18 +24,23 @@ class NogpelePlugin(PetPlugin):
     )
     skill_tips = {
         '乾明四至': '免疫异常并召唤风林火山 6 回合，回合内强化非神火减伤；首回合净化并按理智值回血、回其他技 PP，之后回满理智（连用 3 次清空）。',
-        '羲庭伏波': '连续 2 回合（首回合无环境则 3 回合），miss 仍生效；首回合增威、新目标回血免控/旧目标诅咒；魔攻高于物攻按魔攻算；波及高血队友并免疫后手异常；逐回合重置敌强化并召风林火山/暴晒。',
-        '若木凰仪': '必中。召唤暴晒 6 回合，上回合非变化技则恐惧对手（免疫回 PP，狂暴回全技）；按双方技能类型同异删 6 PP 固伤回血或降疗，变化技致盲 3 次、威力技降伤。',
+        '羲庭伏波': '连续 2 回合，首回合无环境则 3 回合。首段按较高双攻（相等取物攻），续段改另一攻。新目标净化、回血免控，旧目标诅咒。未命中不阻断续段。',
+        '若木凰仪': '必中。恐惧免疫时按排除本招和乾明后的首格及非首格余量回费，狂暴额外回本招。相同类型删 6 PP 并吸血，否则减疗。变化技逐格致盲，威力技降伤至任一方退场。',
         '绛明天墟': '物攻更高必中并删全技 1 PP；净化并强制重置自身强化、降敌物防（圣光锁强不算失败），失败召风林火山 3 回合并额外删 PP/增威/必暴；狂暴下威力吸血。',
         '金灯烛夜': '魔攻更高必中、删全技 1 PP 并魔攻上限提至 3；净化异常负面成功获 1 回合必闪并提魔攻；敌免负面时追固伤并删全技 1 PP；狂暴下威力吸血。',
     }
 
-    @staticmethod
-    def _mark_enhanced_field(c, name):
-        if c.routed:
-            c.g.enhanced_fields[c.i] = name
-        else:
-            c.g.enhanced_fields = [name, name]
+    def on_board_change(self, game, side, pet, mem, old_board, new_board, reason):
+        # 只标记本次实际召出的场地，不追认入场前已有的天气或环境。
+        if reason != 'cast' or not pet.awake or not game.battle.teams[side].front.hp:
+            return
+        for i, field in enumerate(new_board.sides):
+            if field != old_board.sides[i] and field.name in ('暴晒', '风林火山'):
+                game.enhanced_fields[i] = field.name
+
+    def on_exit(self, game, side, exiting_slot, pet, mem):
+        foe = game.info(1 - side)[1]['local']
+        foe.pop('ruomu_down', None)
 
     @staticmethod
     def _sanity_slot(pet):
@@ -53,26 +56,31 @@ class NogpelePlugin(PetPlugin):
         return game.pp[side][slot][idx]
 
     def _is_berserk(self, game, side, pet, slot):
-        return pet.awake and self._sanity(game, side, pet, slot) == 0
-
-    def is_immune(self, game, side, pet, mem, status):
-        return self._sanity(game, side, pet, game.battle.teams[side].active) == 0
+        return self._sanity(game, side, pet, slot) == 0
 
     def is_skill_immune(self, game, side, pet, mem, status):
+        if status == '诅咒' and self._sanity_slot(pet) is not None:
+            return True
         loc = mem.get('local', {})
-        return (
+        return self._is_berserk(game, side, pet, game.battle.teams[side].active) or (
             loc.get('xiting_later_immune') == game.turn
             and game.first == side
             and getattr(game, '_status_source', None) == 1 - side
         )
 
     def on_segment_pre(self, game, side, defender, mem, main, fixed, cap, near, shares):
-        if defender.awake and main > 0:
-            el = getattr(game, '_segment_element', '')
-            if el and el != '神火':
-                sv = self._sanity(game, side, defender, game.battle.teams[side].active)
-                red = 40 + 15 * sv if mem.get('local', {}).get('qianming_boost', -1) >= game.turn else 40
-                main = max(0, main - red)
+        boosted = mem['local'].get('qianming_boost', -1) >= game.turn
+        if not (defender.awake or boosted):
+            return main, fixed, cap
+        red = 40
+        if boosted:
+            red += 15 * self._sanity(game, side, defender, game.battle.teams[side].active)
+        # 一个伤害段只扣一次。神火仅豁免威力部分，合并的固定部分仍可减免。
+        if getattr(game, '_segment_element', '') != '神火':
+            used = min(main, red)
+            main -= used
+            red -= used
+        fixed = max(0, fixed - red)
         return main, fixed, cap
 
     def on_segment_rescue(self, game, side, defender, mem, saved):
@@ -81,6 +89,9 @@ class NogpelePlugin(PetPlugin):
         mem['revived'] = True
         team = game.battle.teams[side]
         p = team.front
+        for status in status_core.CONTROL:
+            status_core.remove(p, status)
+        p.deep_sleep = False
         p.hp = p.maximum
         mem['local']['invincible'] = game.turn
         idx = self._sanity_slot(defender)
@@ -91,8 +102,8 @@ class NogpelePlugin(PetPlugin):
                 game.change_pp(side, target_pp - cur, slots=[idx], member=team.active, allow_protected=True, ignore_half=True)
         return True
 
-    def on_cast_before_script(self, cast, hit):
-        if cast.p.awake and cast.s.sid != 2682:
+    def on_post_follow_clear(self, cast):
+        if not cast.follow and cast.s.sid != 2682:
             idx = self._sanity_slot(cast.p)
             if idx is not None and cast.own[idx] > 0:
                 cast.g.change_pp(cast.i, -1, slots=[idx], allow_protected=True)
@@ -101,12 +112,12 @@ class NogpelePlugin(PetPlugin):
         params = {}
         if (
             cast.p.awake
-            and cast.s.element == '火'
+            and cast.s.element != '神火'
             and (self._is_berserk(cast.g, cast.i, cast.p, cast.a.active) or cast.m.get('revived'))
         ):
             params['skill_element'] = '神火'
-        if cast.s.sid == 2683 and cast.p.magic > cast.p.attack:
-            params['force_magic'] = True
+        if cast.s.sid == 2683:
+            params['force_magic'] = (cast.p.magic > cast.p.attack) != cast.follow
         return params
 
     def on_check_certain(self, cast, certain):
@@ -117,30 +128,29 @@ class NogpelePlugin(PetPlugin):
         return certain
 
     def skill_2682(self, c):
-        c.extend_sustain('immune', 6)
-        if c.field('风林火山', 6) and c.p.awake:
-            self._mark_enhanced_field(c, '风林火山')
-        c.sustain('qianming_boost', 6)
         cleanse(c.u)
-        s_val = max(0, c.l.get('last_pay_before', c.own[c.k] + 1) - int(c.l.get('last_pay_extra', False)))
+        remaining = c.own[c.k]
         streak = (c.l.get('qianming_streak', 0) + 1) if c.l.get('previous_cast') == c.k else 1
         c.l['qianming_streak'] = streak
 
-        pct = max(10, 80 - 20 * s_val)
+        pct = max(10, 20 * (3 - remaining))
         amt = c.u.maximum * pct // 100
-        if s_val >= 3:
+        if remaining >= 2:
             amt += (c.u.maximum - c.u.hp) * 25 // 100
         c.heal(amt)
 
-        if s_val <= 2:
+        if remaining <= 1:
             c.restore(1, exclude=c.k)
-        if s_val <= 1:
+        if remaining == 0:
             power_slots = [idx for idx, s in enumerate(c.p.skills) if s.category != '变化']
             if power_slots:
                 target = min(power_slots, key=lambda idx: (c.own[idx], idx))
                 c.restore(1, slots=[target])
                 c.g.heal(c.i, c.p.skills[target].priority, source='真实回血')
 
+        c.extend_sustain('immune', 6)
+        c.sustain('qianming_boost', 6)
+        c.field('风林火山', 6)
         if streak >= 3:
             if c.own[c.k] > 0:
                 c.g.change_pp(c.i, -c.own[c.k], slots=[c.k], allow_protected=True)
@@ -169,6 +179,7 @@ class NogpelePlugin(PetPlugin):
             targets = c.m.setdefault('xiting_targets', [])
             if c.i != c.j and c.d.active not in targets:
                 targets.append(c.d.active)
+                cleanse_status(c.u)
                 c.heal(c.u.maximum * 30 // 100)
                 c.extend_sustain('immune', 2)
             else:
@@ -177,50 +188,43 @@ class NogpelePlugin(PetPlugin):
                 if c.v.stages.get(k, 0) > 0:
                     c.v.change(k, mode='reset', force=False)
         elif step == 2:
-            if c.field('风林火山', 5) and c.p.awake:
-                self._mark_enhanced_field(c, '风林火山')
             for k, v in list(c.v.stages.items()):
                 if k not in ('攻击', '魔攻') and v > 0:
                     c.v.change(k, mode='reset', force=False)
+            c.field('风林火山', 5)
         else:
-            if c.field('暴晒', 5) and c.p.awake:
-                self._mark_enhanced_field(c, '暴晒')
             for k, v in list(c.v.stages.items()):
                 if v < 0:
                     c.v.change(k, mode='reset', force=False)
+            c.field('暴晒', 5)
 
     def skill_2684(self, c):
-        if c.field('暴晒', 6) and c.p.awake:
-            self._mark_enhanced_field(c, '暴晒')
+        c.field('暴晒', 6)
         prev = c.l.get('previous_cast')
         prev_skill = c.p.skills[prev] if prev is not None else None
         if prev_skill is None or prev_skill.category != '变化':
             res = c.g.apply_status(c.j, '恐惧', source=c.i)
             c.log('恐惧', result=res)
             if res == '免疫':
-                if self._is_berserk(c.g, c.i, c.p, c.a.active):
-                    c.restore(1)
-                else:
-                    if any(idx != c.k and c.own[idx] == 0 for idx in range(len(c.own))):
-                        c.restore(1, exclude=c.k)
-                    else:
-                        for idx, s in enumerate(c.p.skills):
-                            if idx != c.k and not pp_core.protected_slot(s.sid, idx, c.u.defence) and c.own[idx] < s.pp:
-                                c.restore(2, slots=[idx])
-                                break
+                slots = [i for i, s in enumerate(c.p.skills) if s.sid not in (2682, 2684)]
+                if any(c.own[i] == 0 for i in slots[1:]):
+                    c.restore(1, slots=slots)
+                elif slots:
+                    c.restore(2, slots=slots[:1])
+            if self._is_berserk(c.g, c.i, c.p, c.a.active):
+                c.restore(1, slots=[c.k])
 
         foe_slot = c.g.selected[c.j]
         if foe_slot is not None:
             foe_is_status = c.q.skills[foe_slot].category == '变化'
-            if prev_skill is not None:
-                if (prev_skill.category == '变化') == foe_is_status:
-                    changes = c.g.change_pp(c.j, -6, slots=[foe_slot])
-                    removed = -changes.get(foe_slot, {}).get('actual', 0)
-                    if removed > 0:
-                        c.strike(35 * removed)
-                        c.heal(35 * removed)
-                else:
-                    c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 25, 3)
+            if prev_skill is not None and (prev_skill.category == '变化') == foe_is_status:
+                changes = c.g.change_pp(c.j, -6, slots=[foe_slot])
+                removed = -changes.get(foe_slot, {}).get('actual', 0)
+                if removed > 0:
+                    c.strike(35 * removed)
+                    c.heal(35 * removed)
+            else:
+                c.v.modify(f'{c.i}/{c.a.active}/{c.s.sid}', '减疗', '全部', 25, 3)
             if foe_is_status:
                 blind = c.n.setdefault('blind', {})
                 blind_self = c.n.setdefault('blind_self_slots', {})
@@ -240,31 +244,24 @@ class NogpelePlugin(PetPlugin):
             c.delete(1)
             del_total += 1
 
-        st_cnt = len(c.u.ticks)
-        if '睡眠' in c.u.ticks:
-            c.u.deep_sleep = False
-        c.u.ticks.clear()
-        atk_abs = abs(c.u.stages.get('攻击', 0)) + abs(c.u.stages.get('魔攻', 0))
-        other_abs = sum(abs(v) for k, v in c.u.stages.items() if k not in ('攻击', '魔攻'))
-        for k in list(c.u.stages):
-            c.u.change(k, mode='reset', force=True)
-
-        cleanse_ok = (st_cnt > 0 or atk_abs + other_abs > 0)
-        if cleanse_ok:
-            if del_total < 2:
-                c.delete(1)
-                del_total += 1
-            drop_n = min(3, max(1, st_cnt + atk_abs + 2 * other_abs))
-        else:
-            foe_pos = sum(v for v in c.v.stages.values() if v > 0)
-            drop_n = min(3, max(1, foe_pos))
+        weight = cleanse_status(c.u)
+        for k, level in list(c.u.stages.items()):
+            if c.u.locked or k in c.u.locks or k in c.u.holy_locks:
+                continue
+            row = c.u.change(k, mode='reset', force=True)
+            if level and not row['new']:
+                weight += abs(level) * (1 if k in ('攻击', '魔攻') else 2)
+        if weight:
+            c.delete(1)
+            del_total += 1
+        foe_pos = sum(v for v in c.v.stages.values() if v > 0)
+        drop_n = min(3, max(1, weight, foe_pos))
 
         row = c.v.change('防御', -drop_n, force=False)
         holy_locked = (row['reason'] == '锁强' and '防御' in c.v.holy_locks)
         failed = (row['new'] == row['old']) and not holy_locked
         if failed:
-            if c.field('风林火山', 3) and c.p.awake:
-                self._mark_enhanced_field(c, '风林火山')
+            c.field('风林火山', 3)
             if del_total < 2:
                 c.delete(1)
                 del_total += 1
@@ -278,13 +275,15 @@ class NogpelePlugin(PetPlugin):
         cap = 3 if mag_higher else 1
         if mag_higher:
             c.delete(1)
-        st_cnt = len(c.u.ticks)
-        neg_sum = sum(-v for v in c.u.stages.values() if v < 0)
-        cleanse(c.u)
-        if st_cnt + neg_sum > 0:
+        bonus = cleanse_status(c.u)
+        bonus += sum(max(0, row['new'] - row['old']) for row in c.u.cleanse_down(force=True))
+        if c.u.stages.get('魔攻', 0) < cap:
+            c.u.change('魔攻', 1, cap_stage=cap)
+        if bonus:
             c.sustain('dodge', 1)
-            c.u.change('魔攻', st_cnt + neg_sum, cap_stage=cap)
-        c.l['jindeng_foe_imm_neg'] = bool(c.v.immune_down or c.v.has_buff('免疫负面', '双免'))
+            if c.u.stages.get('魔攻', 0) < 3:
+                c.u.change('魔攻', bonus, cap_stage=3)
+        c.l['jindeng_foe_imm_neg'] = is_negative_immune(c.v, c.r, c.turn)
 
     def on_cast_after(self, c):
         sid = c.s.sid
@@ -314,7 +313,7 @@ class NogpelePlugin(PetPlugin):
         if self._sanity_slot(pet) is not None:
             sv = self._sanity(game, side, pet, slot)
             badges.append(f'理智x{sv}')
-            if pet.awake and sv == 0:
+            if sv == 0:
                 badges.append('狂暴')
         if mem.get('revived'):
             badges.append('复生')

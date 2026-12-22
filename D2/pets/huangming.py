@@ -2,7 +2,7 @@
 from math import ceil
 import rules215 as fx
 from extensions214 import adjust_board, clear_board
-from pets.base import PetPlugin, cleanse, reset
+from pets.base import PetPlugin, cleanse, reset, is_negative_immune
 
 
 class HuangmingPlugin(PetPlugin):
@@ -107,16 +107,24 @@ class HuangmingPlugin(PetPlugin):
         if not defender.awake:
             return
         loc = mem['local']
-        if result.get('shield_broken'):
+        if result.get('shield_broken') and result.get('enemy'):
             foe_side = 1 - side
             foe_t = game.battle.teams[foe_side]
-            bench = foe_t.bench()
-            if bench:
-                tgt = max(bench, key=lambda idx: (foe_t.members[idx].hp, -idx))
+            foe_pet, foe_mem = game.info(foe_side)
+            foe_last = foe_mem.get('local', {}).get('last')
+            if foe_last is not None:
+                pp_max = foe_pet.skills[foe_last].pp
+            else:
                 ac = getattr(game, '_active_cast', None)
                 pp_max = ac.s.pp if (ac is not None and ac.i == foe_side) else 10
-                amt = min(80, 8 * pp_max)
-                if amt > 0:
+            amt = min(80, 8 * pp_max)
+            if amt > 0:
+                if foe_t.front.hp > 0:
+                    from segments import segment
+                    segment(game, foe_side, amt, source=side, skill_element='火', enemy_skill=False)
+                bench = foe_t.bench()
+                if bench:
+                    tgt = max(bench, key=lambda idx: (foe_t.members[idx].hp, -idx))
                     foe_t.members[tgt].lose(min(max(0, foe_t.members[tgt].hp - 1), amt))
         if result.get('capped') and result.get('cap_source') == '专属' and mem.get('xuzhiqi', 0) > 0 and loc.get('xu_cap_turn') != game.turn:
             loc['xu_cap_turn'] = game.turn
@@ -184,7 +192,7 @@ class HuangmingPlugin(PetPlugin):
                     c.delete(min(4, 2 + r * 4 // 10), [c.g.selected[c.j]])
                 neg_sum = sum(-v for v in c.u.stages.values() if v < 0)
                 pct = min(12, 8 + 2 * neg_sum)
-                amt = min(120, c.v.maximum * pct // 100)
+                amt = c.v.maximum * pct // 100
                 for _ in range(min(2, r)):
                     if c.v.hp > 0:
                         c.strike(amt)
@@ -206,8 +214,9 @@ class HuangmingPlugin(PetPlugin):
         if c.i != c.j:
             c.delete(1)
         neg_sum = sum(-v for v in c.u.stages.values() if v < 0)
-        c.power += 15 * (1 + neg_sum)
-        c.u.cleanse_down(force=True)
+        if neg_sum > 0:
+            c.power += 15 * (1 + neg_sum)
+            c.u.cleanse_down(force=True)
         if c.u.stages.get('魔攻', 0) < 3:
             c.u.change('魔攻', 1)
         if c.i != c.j:
@@ -217,7 +226,7 @@ class HuangmingPlugin(PetPlugin):
             if res in ('已记录', '已刷新'):
                 if was_fear and c.v.hp > 0:
                     c.strike(999)
-            elif res == '免疫':
+            else:
                 c.u.change('攻击', -1)
             pct = min(40, 5 * c.m.get('xuzhiqi', 0))
             if pct > 0:
@@ -231,14 +240,17 @@ class HuangmingPlugin(PetPlugin):
 
     def skill_2673(self, c):
         if c.i != c.j:
-            if not c.m.get('qiyan_first_reset') and any(v > 0 for v in c.v.stages.values()):
+            has_pos = any(v > 0 for v in c.v.stages.values())
+            foe_imm_down = is_negative_immune(c.v, c.r, c.turn)
+            if not c.m.get('qiyan_first_reset') and has_pos and foe_imm_down:
                 c.m['qiyan_first_reset'] = True
                 reset(c.v, True)
             res = c.g.apply_status(c.j, '恐惧', source=c.i)
             c.log('恐惧', result=res)
             if res == '免疫':
                 reset(c.v, False)
-                c.r['lose_pos_on_exit'] = True
+                if any(v > 0 for v in c.v.stages.values()) and foe_imm_down:
+                    c.r['lose_pos_on_exit'] = True
             if c.v.hp > 0:
                 base_md = fx.stat(c.v, c.q, '魔防')
                 pos_md = max(0, c.v.stages.get('魔防', 0))
@@ -261,7 +273,7 @@ class HuangmingPlugin(PetPlugin):
         if c.i != c.j:
             res = c.g.apply_status(c.j, '烧伤', source=c.i)
             c.log('烧伤', result=res)
-            if res == '免疫':
+            if res not in ('已记录', '已刷新'):
                 c.sustain('tianzhao_dmg_until', 4)
             if c.g.selected[c.j] is not None:
                 c.delete(min(3, 1 + hg), [c.g.selected[c.j]])
@@ -274,6 +286,7 @@ class HuangmingPlugin(PetPlugin):
             c.restore(hg // 2, exclude=c.k)
         if hg > 0:
             dur = ceil(hg * 0.7)
+            c.heal(dur)
             c.sustain('tianzhao_neutral_until', dur)
         c.g.change_pp(c.i, -c.own[c.k], slots=[c.k], allow_protected=True)
         if res in ('已记录', '已刷新'):

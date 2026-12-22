@@ -16,7 +16,7 @@ class HongguYuanshuaiPlugin(PetPlugin):
         '雷杼': '增威（上限 100），麻醉删全技 1 PP（实际删 <4 清敌盾追 20% 固伤）；持天雷对抵抗电系威伤 +100%；持地火按火系算克制；回他技 1 PP，用后 PP 为 0 则威力后 +1 魔攻且多删 1 PP。必中。',
         '擘山轰鼓': '消耗雷杼 1 PP 强化魔攻、删敌最近 PP 并免疫异常 2 回合；雷杼耗尽追 50% 固伤；敌有正面双防耗地火强重置。miss 无效。',
         '唤雨断章': '威力前召阴雨 6 回合（失败威伤+50%）；威力后依对手基础双防高低追 2 段 20% 威伤固伤或 1 段魔攻物防差固伤。必中。',
-        '雷惊电绕': 'miss 仍生效。麻醉（免疫或已麻醉删最近 1 PP，已雷暴或环境多删 1 PP）；非雷暴召雷暴 5 回合，已雷暴或环境打 20% 敌最大精力固伤。',
+        '雷惊电绕': 'miss 仍生效。麻醉（免疫或已麻醉删最近 1 PP，已雷暴或环境多删 1 PP）；非雷暴召雷暴 4 回合，已雷暴或环境吸取敌 20% 最大精力回复自身。',
     }
 
     def on_heal_rate(self, game, owner_side, target_side, pet, mem):
@@ -46,7 +46,7 @@ class HongguYuanshuaiPlugin(PetPlugin):
             and cast.s.power > 0
         ):
             lz_pp = next((cast.own[idx] for idx, s in enumerate(cast.p.skills) if s.sid == 3460), 0)
-            extra = 1 + lz_pp * 4 // 10
+            extra = 1 + ceil(lz_pp * 0.4)
             cur = cast.u.stages.get('攻击', 0)
             params['atk_stage_override'] = min(6, cur + extra)
         if cast.key == 3460 and cast.l.get('dihuo'):
@@ -58,6 +58,14 @@ class HongguYuanshuaiPlugin(PetPlugin):
             rel = str(cast.out.get('relation', ''))
             if rel.startswith('1/'):
                 cast.scale = cast.scale * 200 // 100
+        if cast.key == 3460 and cast.l.get('dihuo'):
+            f = cast.g.common_field()
+            if f == '雷暴':
+                cast.scale = cast.scale * 135 // 100
+            elif f == '暴晒':
+                cast.scale = ceil(cast.scale * 100 / 140)
+            elif f == '阴雨':
+                cast.scale = ceil(cast.scale * 100 / 60)
 
     def on_cast_before_script(self, cast, hit):
         if (
@@ -89,7 +97,7 @@ class HongguYuanshuaiPlugin(PetPlugin):
         if cast.key not in (3459, 3460, 3461):
             for idx, s in enumerate(cast.p.skills):
                 if s.sid == 3460:
-                    cast.restore(1, slots=[idx])
+                    cast.restore(2, slots=[idx])
                     break
 
     def skill_3459(self, c):
@@ -132,6 +140,7 @@ class HongguYuanshuaiPlugin(PetPlugin):
                 c.l['bo_shan_after'] = True
         if (c.v.stages.get('防御', 0) > 0 or c.v.stages.get('魔防', 0) > 0) and c.l.get('dihuo'):
             c.l['dihuo'] = 0
+            c.u.change('暴击', mode='reset', force=True)
             c.v.change('防御', mode='reset', force=True)
             c.v.change('魔防', mode='reset', force=True)
 
@@ -144,15 +153,19 @@ class HongguYuanshuaiPlugin(PetPlugin):
         if res in ('免疫', '已存在') and c.last is not None:
             c.delete(2 if in_thunder_or_env else 1, [c.last])
         if w != '雷暴':
-            c.field('雷暴', 5, True)
+            c.field('雷暴', 4, True)
         if in_thunder_or_env:
+            before_hp = c.v.hp
             c.strike(c.v.maximum * 20 // 100)
+            gain = max(0, before_hp - c.v.hp)
+            if gain > 0 and c.u.hp > 0:
+                c.heal(gain)
 
     def on_cast_after(self, cast):
         if cast.l.pop('leizhu_empty_after', False):
             cast.u.change('魔攻', 1)
         if cast.l.pop('bo_shan_after', False) and cast.output > 0 and cast.v.hp > 0:
-            cast.strike(cast.output * 50 // 100)
+            cast.strike(min(120, cast.output * 50 // 100))
 
     def status_badges(self, game, side, slot, mem):
         badges = []

@@ -98,6 +98,11 @@ class IsisCalliopeLizunTests(unittest.TestCase):
         g.battle.teams[1].front.ticks.clear()
         from extensions214 import cast_ground
         cast_ground(g, 0, '乐园', 3, True)
+        # 3382 仅清除非冰雹天气或环境；乐园是环境，但 3379 刚召唤了冰雹天气，因此同时清掉冰雹才符合旧测试前提
+        from rules28 import Board, project
+        g.board = Board()
+        g.fields = project(g.board)
+        cast_ground(g, 0, '乐园', 3, True)
         g.pp[0][0][1] = 2
         g.step('m3', 'm2')
         self.assertEqual(g.pp[0][0][1], 4)

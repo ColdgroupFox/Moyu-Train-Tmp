@@ -151,8 +151,8 @@ class ShurongPlugin(PetPlugin):
             foe_prev = c.r.get('previous_cast')
             same = foe_sel is not None and foe_prev is not None and foe_sel == foe_prev
             c.delete(2 if same else 1)
-        c.restore(1, exclude=c.k)
         if not c.follow:
+            c.restore(1, exclude=c.k)
             if not c.g.fields.weather.active:
                 restart_follow(c.l, c.k, 2)
         else:
@@ -174,7 +174,7 @@ class ShurongPlugin(PetPlugin):
             c.heal(min(260, 50 + 80 * p_cnt))
 
     def on_cast_passive(self, c):
-        if c.follow:
+        if c.follow or not c.p.awake:
             return
         if c.s.category == '变化' and c.l.get('paper', 0) > 0:
             c.l['paper'] -= 1

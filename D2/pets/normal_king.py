@@ -18,7 +18,7 @@ class NormalKingPlugin(PetPlugin):
     )
     skill_tips = {
         '怀霜临云': '终止燕侠高志；净化回 50% 血，6 回合免控免负，每回合刷新护盾（上限 300），威伤+35% 且含光擘影/分蛟落雁先手+1。',
-        '燕侠高志': '终止怀霜临云；净化回 50% 已损+75*普通系宠数，5 回合免控；血脉删 PP+1 且受到威力伤害固定降低。',
+        '燕侠高志': '终止怀霜临云；净化回 50% 已损+75*普通系宠数，6 回合免控；血脉删 PP+1 且受到威力伤害固定降低。',
         '霄练飞雪': '连续 4 回合造成已损固伤与波及；首回合恐惧并使对手后手回复转伤害，5 回合受威力伤视作无属性且破茧杀戮固伤减半。必中。',
         '含光擘影': '无视正面物防清场（成功 1 回合必闪）；无空 PP+100 威否则多段固伤；PP 总数<15 回其他 1 PP；按怀霜/燕侠分支追加效果。必中。',
         '分蛟落雁': '按双方强化项数增威，伤后重置敌正面；无强化时 4 回合全队防踢（提前换下延续至战斗结束，有强化再用取消）；按怀霜/燕侠追加效果。miss 仍重置。',
@@ -81,8 +81,9 @@ class NormalKingPlugin(PetPlugin):
     def on_segment_pre(self, game, side, defender, mem, main, fixed, cap, near, shares):
         loc = mem['local']
         if loc.get('yanxia', -1) >= game.turn and main > 0:
-            norm_cnt = sum(1 for p in game.spec[side] if '普通' in p.types)
-            main = max(0, main - 20 * (1 + norm_cnt))
+            active = game.battle.teams[side].active
+            norm_allies = sum(1 for idx, p in enumerate(game.spec[side]) if idx != active and '普通' in p.types)
+            main = max(0, main - min(120, 60 + 20 * norm_allies))
         if loc.get('xiaolian_noattr', -1) >= game.turn and fixed > 0:
             ac = getattr(game, '_active_cast', None)
             if ac is not None and ac.s.name == '破茧杀戮':
@@ -120,22 +121,23 @@ class NormalKingPlugin(PetPlugin):
         cleanse(c.u)
         norm_cnt = sum(1 for p in c.g.spec[c.i] if '普通' in p.types)
         c.heal((c.u.maximum - c.u.hp) * 50 // 100 + 75 * norm_cnt)
-        c.extend_sustain('immune', 5)
-        c.sustain('yanxia', 5)
+        c.extend_sustain('immune', 6)
+        c.sustain('yanxia', 6)
 
     def skill_2231(self, c):
         if not c.follow:
             restart_follow(c.l, c.k, 3)
             if c.i != c.j:
-                c.status('恐惧')
-                if c.first:
+                res = c.g.apply_status(c.j, '恐惧', source=c.i)
+                c.log('恐惧', result=res)
+                if res not in ('已记录', '已刷新') and c.first:
                     c.r['reverse'] = max(c.r.get('reverse', -1), c.turn)
             c.sustain('xiaolian_noattr', 5)
         if c.i != c.j:
             c.strike((c.v.maximum - c.v.hp) * 20 // 100)
             base_atk = fx.stat(c.u, c.p, '攻击')
             pos_atk = max(0, c.u.stages.get('攻击', 0))
-            c.splash(base_atk * 15 // 100 + 15 * (1 + pos_atk))
+            c.splash(base_atk * 5 // 100 + 15 * (1 + pos_atk))
 
     def skill_2229(self, c):
         cleared = clear_board(c.g, '同类非锁定')
@@ -152,7 +154,7 @@ class NormalKingPlugin(PetPlugin):
         if total_pp < 15:
             c.restore(1, exclude=c.k)
         if c.l.get('huaishuang', -1) >= c.turn:
-            c.power += (c.u.maximum - c.u.hp) * 35 // 100
+            c.power += (c.u.maximum - c.u.hp) * 30 // 100
             reset_cnt = 0
             for k in ('攻击', '魔攻'):
                 if c.u.stages.get(k, 0) != 0:
@@ -203,8 +205,10 @@ class NormalKingPlugin(PetPlugin):
                 if cast.output > 0:
                     cast.heal(cast.output * 30 // 100)
                 if yx_flag:
-                    min_slot = min(range(len(cast.own)), key=lambda i: (cast.own[i], i))
-                    cast.restore(2, slots=[min_slot])
+                    other_slots = [i for i in range(len(cast.own)) if i != cast.k]
+                    if other_slots:
+                        min_slot = min(other_slots, key=lambda i: (cast.own[i], i))
+                        cast.restore(2, slots=[min_slot])
         elif cast.key == 2230 and cast.l.pop('_fenjiao_hit', False):
             in_hs = cast.l.get('huaishuang', -1) >= cast.turn
             in_yx = cast.l.get('yanxia', -1) >= cast.turn

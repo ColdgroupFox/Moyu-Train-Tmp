@@ -15,7 +15,7 @@ class LvtengXielingPlugin(PetPlugin):
         '鸣音瑞禾': '净化回血 200 并补盾至 400；免疫异常召阴雨 6 回合；护盾首次消失进入演奏（禁疗转鸣音，上限 400）；受伤降低 50%*鸣音（上限 150，至多降至 1）。',
         '号角怀丰': '消耗 50+25%*鸣音（不足全耗），追加消耗量固伤并使下个威力技增威 50%*消耗量；>=80 降敌 1 回合回复 80 点（留 1）；>=100 +2 魔攻；演奏删敌全技 2 PP 并追固伤。',
         '五谷协奏': '回复 80+20%*当前精力；鸣音 >=150 威/固伤 +30%，=400 耗半数清环境且必克；威力前追 30%*剩余鸣音固伤；演奏且血 <=200 退出演奏回 50% 血与他技 2 PP。',
-        '唤雨术': '连续 3 回合，每回合召阴雨 3 回合；首回合闪后手删全技 1 PP 并按水队友增威+1 魔攻，敌 <50% 血翻倍；后续取消威伤打 16%~20% 固伤并全队回 15% 血。',
+        '唤雨术': '连续 3 回合，每回合召阴雨 3 回合；首回合闪后手删全技 1 PP 并按双方场下水队友增威（上限 40）+1 魔攻，敌 <50% 血翻倍；后续取消威伤打 15%~20% 固伤并全队按各自最大精力回 15% 血。',
         '繁星之轮': '净化自身（miss 仍触发），虚弱敌 3 回合（换下延续）；有盾恐惧，无盾净化并回 80% 已损精力与他技 1 PP。',
         '光合作用': '回复自身 50% 最大精力。',
     }
@@ -143,28 +143,32 @@ class LvtengXielingPlugin(PetPlugin):
             if c.l.pop('huanyu_was_running', False):
                 for idx in range(len(c.a.members)):
                     if c.a.members[idx].hp > 0:
-                        c.a.members[idx].heal(c.u.maximum * 15 // 100)
+                        c.a.members[idx].heal(c.a.members[idx].maximum * 15 // 100)
             else:
                 c.sustain('later', 1)
             c.delete(1)
-            water_mates = sum(1 for q in c.g.spec[c.i] if '水' in q.types)
-            c.power += 8 * water_mates
+            water_mates = sum(
+                1 for s_side in (0, 1)
+                for idx, q in enumerate(c.g.spec[s_side])
+                if idx != c.b.teams[s_side].active and '水' in q.types
+            )
+            c.power += min(40, 8 * water_mates)
             if c.u.stages.get('魔攻', 0) < 3:
                 c.u.change('魔攻', 1)
             if c.v.hp * 2 < c.v.maximum:
                 c.scale = c.scale * 200 // 100
         else:
             c.power = 0
-            pct = c.g.rng.randint(16, 20)
+            pct = c.g.rng.randint(15, 20)
             c.strike(c.v.maximum * pct // 100)
             for idx in range(len(c.a.members)):
                 if c.a.members[idx].hp > 0:
-                    c.a.members[idx].heal(c.u.maximum * 15 // 100)
+                    c.a.members[idx].heal(c.a.members[idx].maximum * 15 // 100)
 
     def skill_1744(self, c):
         cleanse(c.u)
-        pos_atk = max(0, c.v.stages.get('攻击', 0)) + max(0, c.v.stages.get('魔攻', 0))
-        pct = min(60, 30 + 5 * pos_atk)
+        pos_lv = sum(v for v in c.v.stages.values() if v > 0)
+        pct = min(60, 30 + 5 * pos_lv)
         c.r['power_weak'] = {
             'pct': pct,
             'until': c.turn + 3,

@@ -45,7 +45,6 @@ class LuciferPlugin(PetPlugin):
         pet, mem = game.info(side)
         if mem.get('entries', 0) == 1:
             mem['jiaoxia'] = 3
-            game.heal(side, 3)
             if self._has_3669(pet):
                 mem['jiaoxia'] = 0
                 mem['chenxing_state'] = True
@@ -110,7 +109,7 @@ class LuciferPlugin(PetPlugin):
             rel = str(cast.out.get('relation', '')) if cast is not None else ''
             if rel.startswith('1/'):
                 self._gain_mark(game, side, defender, mem, 1)
-            if getattr(game, '_segment_effective', False) and mem.get('jiaoxia', 0) > 0:
+            if getattr(game, '_segment_effective', False) and n > 100 and mem.get('jiaoxia', 0) > 0:
                 mem['jiaoxia'] -= 1
                 cap = 100 if cap is None else min(cap, 100)
         return n, cap
@@ -240,7 +239,7 @@ class LuciferPlugin(PetPlugin):
                 cast.restore(1, slots=empty_slots)
         if cast.l.pop('lianyu_after', False) and cast.output > 0 and cast.v.hp > 0:
             cast.strike(min(150, cast.output * 50 // 100))
-        if cast.l.pop('pomo_duoluo_ko_check', False) and cast.v.hp <= 0:
+        if cast.l.pop('pomo_duoluo_ko_check', False) and cast.i != cast.j and cast.v.hp <= 0:
             cast.m['pomo_no_decay'] = True
         if cast.l.pop('juneng_after', False):
             cast.u.change('魔攻', 2)
