@@ -3,11 +3,46 @@
   "max_cost": 16,
   "team_size": 6,
   "meta_pool_pets": [
-    "巴哈姆特", "海芙约忒",
-    "塞勒姆", "美狄亚", "弥迹辛西娅", "翡翠皇后", "戮影龙皇", "诺格佩勒", "伊瑟拉", "圣湮伊莱娜", "破晓凯瑞尔",
-    "艾莉丝贝斯", "安麦伦", "厄影潘多拉", "琴澜鸣鹤", "碎镜冰龙王", "赛诺拉斯", "混沌石王", "乾镜双凤", "朝曦冰夕", "赑瑞玄龟",
-    "螣岚", "姝绒", "审判者霜刺", "辉月土王", "玄光锦瑶",
-    "雾影灵仙", "织魇帅帅", "阿努拉尼", "赤翼牦牛", "晨曦凯露儿", "耀阳土王"
+    "厄影潘多拉",
+    "朝曦冰夕",
+    "琴澜鸣鹤",
+    "赑瑞玄龟",
+    "艾莉丝贝斯",
+    "塞勒姆",
+    "美狄亚",
+    "螣岚",
+    "爱丽赛亚",
+    "翡翠皇后",
+    "雾影灵仙",
+    "艾克斯菲特",
+    "乾坤武圣",
+    "华魇萌少",
+    "迪斯佩尔",
+    "凝魂恶豹",
+    "云举瑶鹿",
+    "煌明火王",
+    "伊里斯",
+    "伊西希斯",
+    "巴哈姆特",
+    "破晓凯瑞尔",
+    "卡利俄珀",
+    "圣萌王者",
+    "希柯莉",
+    "寂夜魔王",
+    "伊瑟拉",
+    "姝绒",
+    "光之雪莉",
+    "协律迪莫",
+    "玄光锦瑶",
+    "砾尊狂狮",
+    "阿尔贝西",
+    "谟玛乌图",
+    "普之舜舜",
+    "拂影游侠",
+    "织魇帅帅",
+    "龙之飞儿",
+    "极丶先锋君主",
+    "赛施尔"
   ],
   "teams": [
     {
@@ -16,12 +51,66 @@
       "source": "preset",
       "weight": 1.0,
       "members": [
-        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
-        {"name": "美狄亚", "talent_id": null, "skills": [2649, 2648, 2647, 2646]},
-        {"name": "雾影灵仙", "talent_id": 6, "skills": [3634, 3631, 1743, 3633]},
-        {"name": "厄影潘多拉", "talent_id": 127, "skills": [3914, 3912, 3913, 3910]},
-        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3673, 3674, 3675, 3677]},
-        {"name": "赤翼牦牛", "talent_id": 94, "skills": [3441, 3439, 3440, 3438]}
+        {
+          "name": "塞勒姆",
+          "talent_id": 118,
+          "skills": [
+            3814,
+            3812,
+            3813,
+            3810
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "skills": [
+            2649,
+            2648,
+            2647,
+            2646
+          ]
+        },
+        {
+          "name": "雾影灵仙",
+          "talent_id": 6,
+          "skills": [
+            3634,
+            3631,
+            1743,
+            3633
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "skills": [
+            3914,
+            3912,
+            3913,
+            3910
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "skills": [
+            3673,
+            3674,
+            3675,
+            3677
+          ]
+        },
+        {
+          "name": "赤翼牦牛",
+          "talent_id": 94,
+          "skills": [
+            3441,
+            3439,
+            3440,
+            3438
+          ]
+        }
       ]
     },
     {
@@ -30,12 +119,66 @@
       "source": "replay:sv1/3F5D2ED941EE",
       "weight": 1.2,
       "members": [
-        {"name": "安麦伦", "talent_id": 88, "skills": [3405, 3410, 3404, 3402]},
-        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
-        {"name": "织魇帅帅", "talent_id": 68, "skills": [3665, 3666, 3667, 3668]},
-        {"name": "美狄亚", "talent_id": null, "skills": [2646, 2647, 2648, 2649]},
-        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3673, 3674, 3675, 3677]},
-        {"name": "阿努拉尼", "talent_id": null, "skills": [2796, 2797, 2798, 2799]}
+        {
+          "name": "安麦伦",
+          "talent_id": 88,
+          "skills": [
+            3405,
+            3410,
+            3404,
+            3402
+          ]
+        },
+        {
+          "name": "塞勒姆",
+          "talent_id": 118,
+          "skills": [
+            3814,
+            3812,
+            3813,
+            3810
+          ]
+        },
+        {
+          "name": "织魇帅帅",
+          "talent_id": 68,
+          "skills": [
+            3665,
+            3666,
+            3667,
+            3668
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "skills": [
+            2646,
+            2647,
+            2648,
+            2649
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "skills": [
+            3673,
+            3674,
+            3675,
+            3677
+          ]
+        },
+        {
+          "name": "阿努拉尼",
+          "talent_id": null,
+          "skills": [
+            2796,
+            2797,
+            2798,
+            2799
+          ]
+        }
       ]
     },
     {
@@ -44,12 +187,66 @@
       "source": "replay:sv1/5B2C72631173",
       "weight": 1.2,
       "members": [
-        {"name": "雾影灵仙", "talent_id": 6, "skills": [1743, 3633, 3631, 3634]},
-        {"name": "美狄亚", "talent_id": null, "skills": [2649, 2648, 2647, 2646]},
-        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
-        {"name": "姝绒", "talent_id": 131, "skills": [3968, 3969, 3970, 3971]},
-        {"name": "螣岚", "talent_id": 101, "skills": [3600, 3598, 3601, 3602]},
-        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3677, 3675, 3674, 3673]}
+        {
+          "name": "雾影灵仙",
+          "talent_id": 6,
+          "skills": [
+            1743,
+            3633,
+            3631,
+            3634
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "skills": [
+            2649,
+            2648,
+            2647,
+            2646
+          ]
+        },
+        {
+          "name": "塞勒姆",
+          "talent_id": 118,
+          "skills": [
+            3814,
+            3812,
+            3813,
+            3810
+          ]
+        },
+        {
+          "name": "姝绒",
+          "talent_id": 131,
+          "skills": [
+            3968,
+            3969,
+            3970,
+            3971
+          ]
+        },
+        {
+          "name": "螣岚",
+          "talent_id": 101,
+          "skills": [
+            3600,
+            3598,
+            3601,
+            3602
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "skills": [
+            3677,
+            3675,
+            3674,
+            3673
+          ]
+        }
       ]
     },
     {
@@ -58,12 +255,66 @@
       "source": "replay:sv2/35A18D268157",
       "weight": 1.0,
       "members": [
-        {"name": "碎镜冰龙王", "talent_id": 9901, "skills": [90050, 90052, 90053, 90054]},
-        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3810, 3811, 3813]},
-        {"name": "朝曦冰夕", "talent_id": null, "skills": [1604, 1605, 1608, 1606]},
-        {"name": "乾镜双凤", "talent_id": 27, "skills": [2567, 2566, 2565, 2564]},
-        {"name": "螣岚", "talent_id": 101, "skills": [3600, 3602, 3601, 3598]},
-        {"name": "雾影灵仙", "talent_id": 6, "skills": [3631, 3632, 3633, 1743]}
+        {
+          "name": "碎镜冰龙王",
+          "talent_id": 9901,
+          "skills": [
+            90050,
+            90052,
+            90053,
+            90054
+          ]
+        },
+        {
+          "name": "塞勒姆",
+          "talent_id": 118,
+          "skills": [
+            3814,
+            3810,
+            3811,
+            3813
+          ]
+        },
+        {
+          "name": "朝曦冰夕",
+          "talent_id": null,
+          "skills": [
+            1604,
+            1605,
+            1608,
+            1606
+          ]
+        },
+        {
+          "name": "乾镜双凤",
+          "talent_id": 27,
+          "skills": [
+            2567,
+            2566,
+            2565,
+            2564
+          ]
+        },
+        {
+          "name": "螣岚",
+          "talent_id": 101,
+          "skills": [
+            3600,
+            3602,
+            3601,
+            3598
+          ]
+        },
+        {
+          "name": "雾影灵仙",
+          "talent_id": 6,
+          "skills": [
+            3631,
+            3632,
+            3633,
+            1743
+          ]
+        }
       ]
     },
     {
@@ -72,12 +323,66 @@
       "source": "replay:sv3/9C53A3257B80",
       "weight": 1.0,
       "members": [
-        {"name": "安麦伦", "talent_id": 88, "skills": [3402, 3404, 3410, 3405]},
-        {"name": "美狄亚", "talent_id": null, "skills": [2646, 2647, 2648, 2649]},
-        {"name": "塞勒姆", "talent_id": 118, "skills": [3814, 3812, 3813, 3810]},
-        {"name": "阿努拉尼", "talent_id": null, "skills": [2796, 2797, 2798, 1284]},
-        {"name": "织魇帅帅", "talent_id": 68, "skills": [3667, 3665, 3666, 3668]},
-        {"name": "艾莉丝贝斯", "talent_id": 107, "skills": [3677, 3675, 3674, 3673]}
+        {
+          "name": "安麦伦",
+          "talent_id": 88,
+          "skills": [
+            3402,
+            3404,
+            3410,
+            3405
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "skills": [
+            2646,
+            2647,
+            2648,
+            2649
+          ]
+        },
+        {
+          "name": "塞勒姆",
+          "talent_id": 118,
+          "skills": [
+            3814,
+            3812,
+            3813,
+            3810
+          ]
+        },
+        {
+          "name": "阿努拉尼",
+          "talent_id": null,
+          "skills": [
+            2796,
+            2797,
+            2798,
+            1284
+          ]
+        },
+        {
+          "name": "织魇帅帅",
+          "talent_id": 68,
+          "skills": [
+            3667,
+            3665,
+            3666,
+            3668
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "skills": [
+            3677,
+            3675,
+            3674,
+            3673
+          ]
+        }
       ]
     },
     {
@@ -86,12 +391,27 @@
       "source": "meta_template",
       "weight": 1.0,
       "members": [
-        {"name": "巴哈姆特", "talent_id": 78},
-        {"name": "弥迹辛西娅", "talent_id": 99},
-        {"name": "琴澜鸣鹤", "talent_id": 98},
-        {"name": "螣岚"},
-        {"name": "雾影灵仙"},
-        {"name": "织魇帅帅"}
+        {
+          "name": "巴哈姆特",
+          "talent_id": 78
+        },
+        {
+          "name": "弥迹辛西娅",
+          "talent_id": 99
+        },
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 98
+        },
+        {
+          "name": "螣岚"
+        },
+        {
+          "name": "雾影灵仙"
+        },
+        {
+          "name": "织魇帅帅"
+        }
       ]
     },
     {
@@ -100,12 +420,26 @@
       "source": "meta_template",
       "weight": 1.0,
       "members": [
-        {"name": "海芙约忒", "talent_id": 46},
-        {"name": "圣湮伊莱娜"},
-        {"name": "厄影潘多拉", "talent_id": 127},
-        {"name": "审判者霜刺"},
-        {"name": "阿努拉尼"},
-        {"name": "赤翼牦牛"}
+        {
+          "name": "海芙约忒",
+          "talent_id": 46
+        },
+        {
+          "name": "圣湮伊莱娜"
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127
+        },
+        {
+          "name": "审判者霜刺"
+        },
+        {
+          "name": "阿努拉尼"
+        },
+        {
+          "name": "赤翼牦牛"
+        }
       ]
     },
     {
@@ -114,12 +448,6000 @@
       "source": "meta_template",
       "weight": 1.0,
       "members": [
-        {"name": "诺格佩勒"},
-        {"name": "翡翠皇后"},
-        {"name": "赛诺拉斯"},
-        {"name": "混沌石王"},
-        {"name": "晨曦凯露儿"},
-        {"name": "雾影灵仙"}
+        {
+          "name": "诺格佩勒"
+        },
+        {
+          "name": "翡翠皇后"
+        },
+        {
+          "name": "赛诺拉斯"
+        },
+        {
+          "name": "混沌石王"
+        },
+        {
+          "name": "晨曦凯露儿"
+        },
+        {
+          "name": "雾影灵仙"
+        }
+      ]
+    },
+    {
+      "id": "roco_team_01",
+      "name": "天梯攻略#01(破晓凯瑞尔/云举瑶鹿)",
+      "source": "roco_teams:1",
+      "weight": 1.15,
+      "cost": 16,
+      "members": [
+        {
+          "name": "破晓凯瑞尔",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2106,
+            2105,
+            2103,
+            2104
+          ],
+          "stats": {
+            "hp": 657,
+            "attack": 580,
+            "defense": 388,
+            "magic": 262,
+            "resist": 529,
+            "speed": 326
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            128,
+            64,
+            0,
+            252,
+            64
+          ]
+        },
+        {
+          "name": "云举瑶鹿",
+          "talent_id": 36,
+          "awake": true,
+          "skills": [
+            2857,
+            2858,
+            2855,
+            2856
+          ],
+          "stats": {
+            "hp": 677,
+            "attack": 226,
+            "defense": 398,
+            "magic": 577,
+            "resist": 505,
+            "speed": 292
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            128,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "协律迪莫",
+          "talent_id": 53,
+          "awake": true,
+          "skills": [
+            3689,
+            3690,
+            2050,
+            1754
+          ],
+          "stats": {
+            "hp": 631,
+            "attack": 486,
+            "defense": 534,
+            "magic": 172,
+            "resist": 425,
+            "speed": 296
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "龙之飞儿",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            90002,
+            1584,
+            90011,
+            90010
+          ],
+          "stats": {
+            "hp": 698,
+            "attack": 466,
+            "defense": 362,
+            "magic": 235,
+            "resist": 490,
+            "speed": 256
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "玄光锦瑶",
+          "talent_id": 96,
+          "awake": true,
+          "skills": [
+            3480,
+            3482,
+            1147,
+            3484
+          ],
+          "stats": {
+            "hp": 669,
+            "attack": 190,
+            "defense": 496,
+            "magic": 578,
+            "resist": 406,
+            "speed": 282
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            0,
+            128,
+            126,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3673,
+            3675,
+            3676
+          ],
+          "stats": {
+            "hp": 677,
+            "attack": 208,
+            "defense": 394,
+            "magic": 498,
+            "resist": 607,
+            "speed": 286
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            128,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_02",
+      "name": "天梯攻略#02(极丶先锋君主/砾尊狂狮)",
+      "source": "roco_teams:2",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "极丶先锋君主",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1410,
+            1639,
+            90021,
+            1640
+          ],
+          "stats": {
+            "hp": 626,
+            "attack": 267,
+            "defense": 430,
+            "magic": 587,
+            "resist": 356,
+            "speed": 337
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "砾尊狂狮",
+          "talent_id": 76,
+          "awake": true,
+          "skills": [
+            445,
+            3229,
+            3226,
+            3225
+          ],
+          "stats": {
+            "hp": 661,
+            "attack": 325,
+            "defense": 362,
+            "magic": 611,
+            "resist": 502,
+            "speed": 316
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            160,
+            96
+          ]
+        },
+        {
+          "name": "赛施尔",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1953,
+            1429,
+            1955,
+            1952
+          ],
+          "stats": {
+            "hp": 638,
+            "attack": 603,
+            "defense": 450,
+            "magic": 240,
+            "resist": 348,
+            "speed": 323
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            252,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "海芙约忒",
+          "talent_id": 48,
+          "awake": true,
+          "skills": [
+            3046,
+            3047,
+            3045,
+            3044
+          ],
+          "stats": {
+            "hp": 717,
+            "attack": 306,
+            "defense": 460,
+            "magic": 603,
+            "resist": 338,
+            "speed": 312
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            208,
+            0,
+            0,
+            252,
+            0,
+            48
+          ]
+        },
+        {
+          "name": "塞勒姆",
+          "talent_id": 119,
+          "awake": true,
+          "skills": [
+            3814,
+            614,
+            3813,
+            3810
+          ],
+          "stats": {
+            "hp": 672,
+            "attack": 262,
+            "defense": 456,
+            "magic": 611,
+            "resist": 376,
+            "speed": 387
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "蹦天御尊",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1755,
+            1758,
+            1757,
+            1756
+          ],
+          "stats": {
+            "hp": 686,
+            "attack": 266,
+            "defense": 462,
+            "magic": 573,
+            "resist": 386,
+            "speed": 353
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            116,
+            0,
+            0,
+            252,
+            0,
+            140
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_03",
+      "name": "天梯攻略#03(艾克斯菲特/乾坤武圣)",
+      "source": "roco_teams:3",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "艾克斯菲特",
+          "talent_id": 128,
+          "awake": true,
+          "skills": [
+            3916,
+            3917,
+            3919,
+            3915
+          ],
+          "stats": {
+            "hp": 688,
+            "attack": 528,
+            "defense": 441,
+            "magic": 326,
+            "resist": 362,
+            "speed": 361
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            120,
+            136,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "乾坤武圣",
+          "talent_id": 108,
+          "awake": true,
+          "skills": [
+            3694,
+            3696,
+            3697,
+            3698
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 618,
+            "defense": 533,
+            "magic": 229,
+            "resist": 365,
+            "speed": 241
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            252,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3675,
+            3674,
+            3673
+          ],
+          "stats": {
+            "hp": 669,
+            "attack": 211,
+            "defense": 523,
+            "magic": 463,
+            "resist": 465,
+            "speed": 275
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            4,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "朝曦冰夕",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1604,
+            1608,
+            1605,
+            1606
+          ],
+          "stats": {
+            "hp": 732,
+            "attack": 230,
+            "defense": 516,
+            "magic": 464,
+            "resist": 393,
+            "speed": 282
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            0,
+            125,
+            0,
+            125,
+            5
+          ]
+        },
+        {
+          "name": "华魇萌少",
+          "talent_id": 104,
+          "awake": true,
+          "skills": [
+            399,
+            3640,
+            3641,
+            3642
+          ],
+          "stats": {
+            "hp": 657,
+            "attack": 190,
+            "defense": 371,
+            "magic": 613,
+            "resist": 506,
+            "speed": 299
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "螣岚",
+          "talent_id": 101,
+          "awake": true,
+          "skills": [
+            3600,
+            3601,
+            3602,
+            3598
+          ],
+          "stats": {
+            "hp": 669,
+            "attack": 464,
+            "defense": 405,
+            "magic": 196,
+            "resist": 552,
+            "speed": 202
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            56,
+            0,
+            200,
+            0,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_04",
+      "name": "天梯攻略#04(混沌石王/云举瑶鹿)",
+      "source": "roco_teams:4",
+      "weight": 1.05,
+      "cost": 16,
+      "members": [
+        {
+          "name": "混沌石王",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1838,
+            1839,
+            1840,
+            1841
+          ],
+          "stats": {
+            "hp": 744,
+            "attack": 644,
+            "defense": 462,
+            "magic": 296,
+            "resist": 356,
+            "speed": 192
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            255,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "云举瑶鹿",
+          "talent_id": 36,
+          "awake": true,
+          "skills": [
+            2855,
+            2856,
+            2857,
+            2858
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 198,
+            "defense": 415,
+            "magic": 611,
+            "resist": 331,
+            "speed": 261
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            0,
+            0,
+            255,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "青钟翾狐",
+          "talent_id": 47,
+          "awake": true,
+          "skills": [
+            2996,
+            2997,
+            2999,
+            2998
+          ],
+          "stats": {
+            "hp": 736,
+            "attack": 205,
+            "defense": 421,
+            "magic": 614,
+            "resist": 327,
+            "speed": 267
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            0,
+            0,
+            255,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "革凡普王",
+          "talent_id": 16,
+          "awake": true,
+          "skills": [
+            2227,
+            2229,
+            2230,
+            2231
+          ],
+          "stats": {
+            "hp": 736,
+            "attack": 625,
+            "defense": 427,
+            "magic": 191,
+            "resist": 327,
+            "speed": 277
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            255,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "蓝漪水灵",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2096,
+            2097,
+            2098,
+            2099
+          ],
+          "stats": {
+            "hp": 728,
+            "attack": 191,
+            "defense": 409,
+            "magic": 603,
+            "resist": 333,
+            "speed": 249
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            0,
+            0,
+            255,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "圣裁战龙王",
+          "talent_id": 44,
+          "awake": true,
+          "skills": [
+            1586,
+            1540,
+            2965,
+            2942
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 611,
+            "defense": 417,
+            "magic": 255,
+            "resist": 343,
+            "speed": 238
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            255,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_09",
+      "name": "天梯攻略#09(霆霓/厄影潘多拉)",
+      "source": "roco_teams:9",
+      "weight": 1.15,
+      "cost": 16,
+      "members": [
+        {
+          "name": "霆霓",
+          "talent_id": 53,
+          "awake": true,
+          "skills": [
+            3195,
+            3204,
+            1342,
+            3196
+          ],
+          "stats": {
+            "hp": 693,
+            "attack": 190,
+            "defense": 394,
+            "magic": 496,
+            "resist": 574,
+            "speed": 276
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            0,
+            128,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3910,
+            1452,
+            3911
+          ],
+          "stats": {
+            "hp": 661,
+            "attack": 190,
+            "defense": 494,
+            "magic": 622,
+            "resist": 398,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            252,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "倒牛奶柴可",
+          "talent_id": 126,
+          "awake": true,
+          "skills": [
+            1426,
+            3902,
+            3901,
+            3903
+          ],
+          "stats": {
+            "hp": 714,
+            "attack": 549,
+            "defense": 496,
+            "magic": 172,
+            "resist": 358,
+            "speed": 244
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 21,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "破晓凯瑞尔",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2106,
+            2105,
+            2103,
+            2104
+          ],
+          "stats": {
+            "hp": 657,
+            "attack": 580,
+            "defense": 388,
+            "magic": 262,
+            "resist": 529,
+            "speed": 326
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            128,
+            64,
+            0,
+            252,
+            64
+          ]
+        },
+        {
+          "name": "赫苏",
+          "talent_id": 62,
+          "awake": true,
+          "skills": [
+            3177,
+            3178,
+            3179,
+            1855
+          ],
+          "stats": {
+            "hp": 724,
+            "attack": 224,
+            "defense": 358,
+            "magic": 542,
+            "resist": 527,
+            "speed": 308
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "阿尔贝西",
+          "talent_id": 70,
+          "awake": true,
+          "skills": [
+            3240,
+            2542,
+            1452,
+            3243
+          ],
+          "stats": {
+            "hp": 681,
+            "attack": 174,
+            "defense": 456,
+            "magic": 622,
+            "resist": 384,
+            "speed": 375
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_11",
+      "name": "天梯攻略#11(塞勒姆/美狄亚)",
+      "source": "roco_teams:11",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "塞勒姆",
+          "talent_id": 119,
+          "awake": true,
+          "skills": [
+            3814,
+            3813,
+            3810,
+            3811
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 234,
+            "defense": 466,
+            "magic": 611,
+            "resist": 386,
+            "speed": 387
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2649,
+            2648,
+            2647,
+            2646
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 212,
+            "defense": 366,
+            "magic": 488,
+            "resist": 553,
+            "speed": 327
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "赤翼牦牛",
+          "talent_id": 94,
+          "awake": true,
+          "skills": [
+            3441,
+            3440,
+            3439,
+            3438
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 611,
+            "defense": 426,
+            "magic": 210,
+            "resist": 326,
+            "speed": 296
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "雾影灵仙",
+          "talent_id": 71,
+          "awake": true,
+          "skills": [
+            3633,
+            3631,
+            1743,
+            3634
+          ],
+          "stats": {
+            "hp": 702,
+            "attack": 245,
+            "defense": 446,
+            "magic": 614,
+            "resist": 366,
+            "speed": 306
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3913,
+            3912,
+            3910
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 162,
+            "defense": 494,
+            "magic": 622,
+            "resist": 408,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            252,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "赑瑞玄龟",
+          "talent_id": 121,
+          "awake": true,
+          "skills": [
+            3809,
+            3806,
+            3805,
+            3807
+          ],
+          "stats": {
+            "hp": 802,
+            "attack": 463,
+            "defense": 536,
+            "magic": 173,
+            "resist": 426,
+            "speed": 138
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            128,
+            0,
+            128,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_12",
+      "name": "天梯攻略#12(艾克斯菲特/塞勒姆)",
+      "source": "roco_teams:12",
+      "weight": 1.05,
+      "cost": 16,
+      "members": [
+        {
+          "name": "艾克斯菲特",
+          "talent_id": 128,
+          "awake": true,
+          "skills": [
+            3917,
+            3915,
+            3916,
+            3918
+          ],
+          "stats": {
+            "hp": 662,
+            "attack": 600,
+            "defense": 452,
+            "magic": 334,
+            "resist": 356,
+            "speed": 329
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            252,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "塞勒姆",
+          "talent_id": 118,
+          "awake": true,
+          "skills": [
+            3814,
+            3812,
+            3813,
+            3810
+          ],
+          "stats": {
+            "hp": 672,
+            "attack": 262,
+            "defense": 519,
+            "magic": 611,
+            "resist": 376,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            252,
+            252,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2648,
+            2647,
+            2646,
+            1442
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 240,
+            "defense": 589,
+            "magic": 478,
+            "resist": 380,
+            "speed": 298
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            252,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "爱丽赛亚",
+          "talent_id": 109,
+          "awake": true,
+          "skills": [
+            3701,
+            3022,
+            3700,
+            3699
+          ],
+          "stats": {
+            "hp": 658,
+            "attack": 210,
+            "defense": 509,
+            "magic": 575,
+            "resist": 399,
+            "speed": 262
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            252,
+            252,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3911,
+            3912,
+            3910
+          ],
+          "stats": {
+            "hp": 671,
+            "attack": 190,
+            "defense": 362,
+            "magic": 622,
+            "resist": 519,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "迪斯佩尔",
+          "talent_id": 75,
+          "awake": true,
+          "skills": [
+            3908,
+            3907,
+            3909,
+            2399
+          ],
+          "stats": {
+            "hp": 754,
+            "attack": 594,
+            "defense": 440,
+            "magic": 342,
+            "resist": 326,
+            "speed": 232
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            252,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_13",
+      "name": "天梯攻略#13(塞勒姆/朝曦冰夕)",
+      "source": "roco_teams:13",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "塞勒姆",
+          "talent_id": 119,
+          "awake": true,
+          "skills": [
+            3814,
+            3813,
+            3812,
+            3810
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 234,
+            "defense": 466,
+            "magic": 611,
+            "resist": 386,
+            "speed": 387
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "朝曦冰夕",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1604,
+            1608,
+            1605,
+            1606
+          ],
+          "stats": {
+            "hp": 658,
+            "attack": 211,
+            "defense": 523,
+            "magic": 437,
+            "resist": 484,
+            "speed": 292
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "迪斯佩尔",
+          "talent_id": 75,
+          "awake": true,
+          "skills": [
+            2399,
+            3909,
+            3908,
+            3907
+          ],
+          "stats": {
+            "hp": 754,
+            "attack": 594,
+            "defense": 450,
+            "magic": 312,
+            "resist": 316,
+            "speed": 258
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3913,
+            3912,
+            3910
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 162,
+            "defense": 494,
+            "magic": 622,
+            "resist": 408,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            252,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3675,
+            3673,
+            3676
+          ],
+          "stats": {
+            "hp": 667,
+            "attack": 180,
+            "defense": 585,
+            "magic": 456,
+            "resist": 465,
+            "speed": 286
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "寂夜魔王",
+          "talent_id": 35,
+          "awake": true,
+          "skills": [
+            2713,
+            2712,
+            2711,
+            2710
+          ],
+          "stats": {
+            "hp": 671,
+            "attack": 506,
+            "defense": 523,
+            "magic": 234,
+            "resist": 471,
+            "speed": 302
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_14",
+      "name": "天梯攻略#14(玄光锦瑶/朝曦冰夕)",
+      "source": "roco_teams:14",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "玄光锦瑶",
+          "talent_id": 96,
+          "awake": true,
+          "skills": [
+            1147,
+            3480,
+            3482,
+            3484
+          ],
+          "stats": {
+            "hp": 700,
+            "attack": 332,
+            "defense": 417,
+            "magic": 388,
+            "resist": 490,
+            "speed": 282
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            152,
+            0,
+            0,
+            106,
+            0
+          ]
+        },
+        {
+          "name": "朝曦冰夕",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1604,
+            1605,
+            1606,
+            1608
+          ],
+          "stats": {
+            "hp": 719,
+            "attack": 239,
+            "defense": 360,
+            "magic": 468,
+            "resist": 560,
+            "speed": 319
+          },
+          "hit": 60,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 55,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            200,
+            0,
+            0,
+            0,
+            200,
+            110
+          ]
+        },
+        {
+          "name": "煌明火王",
+          "talent_id": 33,
+          "awake": true,
+          "skills": [
+            2673,
+            2674,
+            2675,
+            1102
+          ],
+          "stats": {
+            "hp": 718,
+            "attack": 251,
+            "defense": 366,
+            "magic": 627,
+            "resist": 469,
+            "speed": 298
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            6,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3913,
+            3910,
+            3912
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 190,
+            "defense": 372,
+            "magic": 622,
+            "resist": 480,
+            "speed": 374
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            58,
+            200
+          ]
+        },
+        {
+          "name": "赑瑞玄龟",
+          "talent_id": 121,
+          "awake": true,
+          "skills": [
+            3809,
+            3807,
+            3806,
+            3808
+          ],
+          "stats": {
+            "hp": 802,
+            "attack": 434,
+            "defense": 438,
+            "magic": 204,
+            "resist": 562,
+            "speed": 138
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            58,
+            0,
+            200,
+            0
+          ]
+        },
+        {
+          "name": "螣岚",
+          "talent_id": 101,
+          "awake": true,
+          "skills": [
+            3600,
+            3598,
+            3602,
+            3601
+          ],
+          "stats": {
+            "hp": 677,
+            "attack": 472,
+            "defense": 414,
+            "magic": 218,
+            "resist": 572,
+            "speed": 230
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            106,
+            0,
+            152,
+            0,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_15",
+      "name": "天梯攻略#15(赑瑞玄龟/御械女帝)",
+      "source": "roco_teams:15",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "赑瑞玄龟",
+          "talent_id": 121,
+          "awake": true,
+          "skills": [
+            3805,
+            3807,
+            3806,
+            3809
+          ],
+          "stats": {
+            "hp": 796,
+            "attack": 497,
+            "defense": 373,
+            "magic": 173,
+            "resist": 490,
+            "speed": 110
+          },
+          "hit": 125,
+          "dodge": 0,
+          "gear_crit": 21,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            128,
+            0,
+            0,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "御械女帝",
+          "talent_id": 59,
+          "awake": true,
+          "skills": [
+            3146,
+            3149,
+            3148,
+            3150
+          ],
+          "stats": {
+            "hp": 671,
+            "attack": 569,
+            "defense": 482,
+            "magic": 284,
+            "resist": 432,
+            "speed": 257
+          },
+          "hit": 65,
+          "dodge": 0,
+          "gear_crit": 42,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            128,
+            0,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2646,
+            2649,
+            2647,
+            2648
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 262,
+            "defense": 366,
+            "magic": 488,
+            "resist": 553,
+            "speed": 298
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "戴安娜",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2379,
+            2380,
+            2381,
+            614
+          ],
+          "stats": {
+            "hp": 722,
+            "attack": 266,
+            "defense": 438,
+            "magic": 506,
+            "resist": 394,
+            "speed": 319
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            128,
+            0,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3912,
+            3910,
+            3913
+          ],
+          "stats": {
+            "hp": 663,
+            "attack": 171,
+            "defense": 476,
+            "magic": 573,
+            "resist": 413,
+            "speed": 293
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            252,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "螣岚",
+          "talent_id": 101,
+          "awake": true,
+          "skills": [
+            3600,
+            3601,
+            3598,
+            3602
+          ],
+          "stats": {
+            "hp": 724,
+            "attack": 502,
+            "defense": 478,
+            "magic": 201,
+            "resist": 426,
+            "speed": 256
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            128,
+            0,
+            128,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_17",
+      "name": "天梯攻略#17(伊西希斯/梅花德尔勒)",
+      "source": "roco_teams:17",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "伊西希斯",
+          "talent_id": 91,
+          "awake": true,
+          "skills": [
+            3380,
+            3382,
+            3379,
+            3378
+          ],
+          "stats": {
+            "hp": 647,
+            "attack": 189,
+            "defense": 433,
+            "magic": 538,
+            "resist": 321,
+            "speed": 416
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "梅花德尔勒",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2714,
+            1735,
+            2715,
+            90040
+          ],
+          "stats": {
+            "hp": 710,
+            "attack": 603,
+            "defense": 379,
+            "magic": 221,
+            "resist": 307,
+            "speed": 240
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "伊瑟拉",
+          "talent_id": 29,
+          "awake": true,
+          "skills": [
+            2598,
+            2599,
+            2600,
+            1735
+          ],
+          "stats": {
+            "hp": 730,
+            "attack": 198,
+            "defense": 364,
+            "magic": 437,
+            "resist": 542,
+            "speed": 241
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            4,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3675,
+            3676,
+            3673
+          ],
+          "stats": {
+            "hp": 709,
+            "attack": 180,
+            "defense": 421,
+            "magic": 549,
+            "resist": 361,
+            "speed": 349
+          },
+          "hit": 65,
+          "dodge": 0,
+          "gear_crit": 42,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            0,
+            0,
+            252,
+            0,
+            128
+          ]
+        },
+        {
+          "name": "谟玛乌图",
+          "talent_id": 51,
+          "awake": true,
+          "skills": [
+            1768,
+            3118,
+            3119,
+            2209
+          ],
+          "stats": {
+            "hp": 666,
+            "attack": 569,
+            "defense": 452,
+            "magic": 221,
+            "resist": 360,
+            "speed": 366
+          },
+          "hit": 65,
+          "dodge": 0,
+          "gear_crit": 42,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            252,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "凝魂恶豹",
+          "talent_id": 75,
+          "awake": true,
+          "skills": [
+            3276,
+            3277,
+            3278,
+            3279
+          ],
+          "stats": {
+            "hp": 683,
+            "attack": 629,
+            "defense": 455,
+            "magic": 180,
+            "resist": 319,
+            "speed": 370
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            92,
+            252,
+            0,
+            0,
+            0,
+            164
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_18",
+      "name": "天梯攻略#18(希柯莉/巴哈姆特)",
+      "source": "roco_teams:18",
+      "weight": 1.05,
+      "cost": 16,
+      "members": [
+        {
+          "name": "希柯莉",
+          "talent_id": 102,
+          "awake": true,
+          "skills": [
+            3618,
+            3619,
+            3616,
+            3615
+          ],
+          "stats": {
+            "hp": 673,
+            "attack": 208,
+            "defense": 428,
+            "magic": 476,
+            "resist": 552,
+            "speed": 318
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            168,
+            0,
+            252,
+            88
+          ]
+        },
+        {
+          "name": "巴哈姆特",
+          "talent_id": 79,
+          "awake": true,
+          "skills": [
+            3270,
+            3271,
+            3268,
+            3267
+          ],
+          "stats": {
+            "hp": 663,
+            "attack": 511,
+            "defense": 388,
+            "magic": 262,
+            "resist": 551,
+            "speed": 388
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            100,
+            0,
+            0,
+            252,
+            156
+          ]
+        },
+        {
+          "name": "云举瑶鹿",
+          "talent_id": 36,
+          "awake": true,
+          "skills": [
+            2857,
+            2856,
+            2858,
+            2855
+          ],
+          "stats": {
+            "hp": 667,
+            "attack": 246,
+            "defense": 567,
+            "magic": 477,
+            "resist": 445,
+            "speed": 262
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            4,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "晨曦凯露儿",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2333,
+            2332,
+            2330,
+            2331
+          ],
+          "stats": {
+            "hp": 728,
+            "attack": 598,
+            "defense": 450,
+            "magic": 264,
+            "resist": 366,
+            "speed": 295
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            0,
+            4
+          ]
+        },
+        {
+          "name": "协律迪莫",
+          "talent_id": 53,
+          "awake": true,
+          "skills": [
+            2050,
+            1754,
+            1522,
+            3690
+          ],
+          "stats": {
+            "hp": 631,
+            "attack": 466,
+            "defense": 509,
+            "magic": 172,
+            "resist": 473,
+            "speed": 296
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "朝曦冰夕",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1604,
+            1605,
+            1608,
+            1606
+          ],
+          "stats": {
+            "hp": 732,
+            "attack": 260,
+            "defense": 360,
+            "magic": 435,
+            "resist": 535,
+            "speed": 322
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            0,
+            252,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_19",
+      "name": "天梯攻略#19(伊西希斯/艾莉丝贝斯)",
+      "source": "roco_teams:19",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "伊西希斯",
+          "talent_id": 91,
+          "awake": true,
+          "skills": [
+            3381,
+            3380,
+            3379,
+            3382
+          ],
+          "stats": {
+            "hp": 646,
+            "attack": 189,
+            "defense": 433,
+            "magic": 538,
+            "resist": 321,
+            "speed": 416
+          },
+          "hit": 125,
+          "dodge": 0,
+          "gear_crit": 21,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3676,
+            3675,
+            3674
+          ],
+          "stats": {
+            "hp": 646,
+            "attack": 195,
+            "defense": 331,
+            "magic": 583,
+            "resist": 514,
+            "speed": 229
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "巴哈姆特",
+          "talent_id": 78,
+          "awake": true,
+          "skills": [
+            3268,
+            3270,
+            3269,
+            3267
+          ],
+          "stats": {
+            "hp": 642,
+            "attack": 588,
+            "defense": 477,
+            "magic": 234,
+            "resist": 347,
+            "speed": 327
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            200,
+            0,
+            0,
+            52
+          ]
+        },
+        {
+          "name": "雾影灵仙",
+          "talent_id": 71,
+          "awake": true,
+          "skills": [
+            3631,
+            3633,
+            1743,
+            3634
+          ],
+          "stats": {
+            "hp": 691,
+            "attack": 273,
+            "defense": 509,
+            "magic": 478,
+            "resist": 408,
+            "speed": 336
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            0,
+            252,
+            0,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3912,
+            3911,
+            3910
+          ],
+          "stats": {
+            "hp": 671,
+            "attack": 190,
+            "defense": 462,
+            "magic": 622,
+            "resist": 356,
+            "speed": 387
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "圣域白狐",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1438,
+            1826,
+            1828,
+            1827
+          ],
+          "stats": {
+            "hp": 694,
+            "attack": 296,
+            "defense": 556,
+            "magic": 428,
+            "resist": 386,
+            "speed": 257
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            252,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_23",
+      "name": "天梯攻略#23(琴澜鸣鹤/塞勒姆)",
+      "source": "roco_teams:23",
+      "weight": 1.1,
+      "cost": 16,
+      "members": [
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 57,
+          "awake": true,
+          "skills": [
+            3494,
+            3496,
+            3495,
+            3497
+          ],
+          "stats": {
+            "hp": 652,
+            "attack": 557,
+            "defense": 454,
+            "magic": 209,
+            "resist": 364,
+            "speed": 423
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            36,
+            220,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "塞勒姆",
+          "talent_id": 119,
+          "awake": true,
+          "skills": [
+            3814,
+            3812,
+            3813,
+            3810
+          ],
+          "stats": {
+            "hp": 652,
+            "attack": 255,
+            "defense": 539,
+            "magic": 496,
+            "resist": 488,
+            "speed": 263
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "拂影游侠",
+          "talent_id": 122,
+          "awake": true,
+          "skills": [
+            3837,
+            3836,
+            3839,
+            3838
+          ],
+          "stats": {
+            "hp": 667,
+            "attack": 611,
+            "defense": 525,
+            "magic": 162,
+            "resist": 350,
+            "speed": 302
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            252,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2649,
+            2648,
+            2647,
+            2646
+          ],
+          "stats": {
+            "hp": 740,
+            "attack": 240,
+            "defense": 366,
+            "magic": 488,
+            "resist": 553,
+            "speed": 328
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            0,
+            252,
+            4
+          ]
+        },
+        {
+          "name": "烁戟锡拉",
+          "talent_id": 134,
+          "awake": true,
+          "skills": [
+            3323,
+            3932,
+            3934,
+            3931
+          ],
+          "stats": {
+            "hp": 662,
+            "attack": 198,
+            "defense": 450,
+            "magic": 571,
+            "resist": 350,
+            "speed": 390
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            0,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "姝绒",
+          "talent_id": 131,
+          "awake": true,
+          "skills": [
+            3971,
+            3970,
+            3969,
+            3968
+          ],
+          "stats": {
+            "hp": 714,
+            "attack": 144,
+            "defense": 440,
+            "magic": 611,
+            "resist": 356,
+            "speed": 293
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_24",
+      "name": "天梯攻略#24(煌明火王/琴澜鸣鹤)",
+      "source": "roco_teams:24",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "煌明火王",
+          "talent_id": 33,
+          "awake": true,
+          "skills": [
+            2690,
+            2675,
+            2674,
+            1102
+          ],
+          "stats": {
+            "hp": 635,
+            "attack": 274,
+            "defense": 508,
+            "magic": 605,
+            "resist": 430,
+            "speed": 268
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            252,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 57,
+          "awake": true,
+          "skills": [
+            3498,
+            3496,
+            3495,
+            3497
+          ],
+          "stats": {
+            "hp": 633,
+            "attack": 607,
+            "defense": 364,
+            "magic": 258,
+            "resist": 432,
+            "speed": 385
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            0,
+            0,
+            4,
+            252
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3675,
+            3674,
+            3673
+          ],
+          "stats": {
+            "hp": 667,
+            "attack": 208,
+            "defense": 535,
+            "magic": 457,
+            "resist": 517,
+            "speed": 286
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            4,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "伊莉斯",
+          "talent_id": 132,
+          "awake": true,
+          "skills": [
+            3941,
+            3939,
+            3938,
+            3940
+          ],
+          "stats": {
+            "hp": 675,
+            "attack": 190,
+            "defense": 356,
+            "magic": 579,
+            "resist": 556,
+            "speed": 292
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "螣岚",
+          "talent_id": 101,
+          "awake": true,
+          "skills": [
+            3600,
+            3602,
+            3601,
+            3598
+          ],
+          "stats": {
+            "hp": 641,
+            "attack": 562,
+            "defense": 398,
+            "magic": 218,
+            "resist": 533,
+            "speed": 230
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            128,
+            128,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "独角金颀",
+          "talent_id": 113,
+          "awake": true,
+          "skills": [
+            3738,
+            3737,
+            3736,
+            3735
+          ],
+          "stats": {
+            "hp": 744,
+            "attack": 172,
+            "defense": 459,
+            "magic": 600,
+            "resist": 376,
+            "speed": 276
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            4,
+            252,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_26",
+      "name": "天梯攻略#26(凝魂恶豹/翡翠皇后)",
+      "source": "roco_teams:26",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "凝魂恶豹",
+          "talent_id": 74,
+          "awake": true,
+          "skills": [
+            3279,
+            3277,
+            3278,
+            3276
+          ],
+          "stats": {
+            "hp": 681,
+            "attack": 677,
+            "defense": 386,
+            "magic": 208,
+            "resist": 494,
+            "speed": 326
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            0,
+            0,
+            136,
+            120
+          ]
+        },
+        {
+          "name": "翡翠皇后",
+          "talent_id": 81,
+          "awake": true,
+          "skills": [
+            3298,
+            3310,
+            3309,
+            1768
+          ],
+          "stats": {
+            "hp": 734,
+            "attack": 456,
+            "defense": 455,
+            "magic": 208,
+            "resist": 587,
+            "speed": 325
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            4,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "乾坤武圣",
+          "talent_id": 108,
+          "awake": true,
+          "skills": [
+            3698,
+            3696,
+            3697,
+            3694
+          ],
+          "stats": {
+            "hp": 652,
+            "attack": 611,
+            "defense": 382,
+            "magic": 240,
+            "resist": 539,
+            "speed": 257
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            252,
+            0,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "巴哈姆特",
+          "talent_id": 78,
+          "awake": true,
+          "skills": [
+            3268,
+            3270,
+            3269,
+            3267
+          ],
+          "stats": {
+            "hp": 663,
+            "attack": 579,
+            "defense": 479,
+            "magic": 262,
+            "resist": 368,
+            "speed": 414
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            4,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "雾影灵仙",
+          "talent_id": 71,
+          "awake": true,
+          "skills": [
+            3634,
+            3633,
+            3631,
+            1743
+          ],
+          "stats": {
+            "hp": 722,
+            "attack": 273,
+            "defense": 387,
+            "magic": 478,
+            "resist": 529,
+            "speed": 306
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            4,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "爱丽赛亚",
+          "talent_id": 109,
+          "awake": true,
+          "skills": [
+            3701,
+            3700,
+            3699,
+            3022
+          ],
+          "stats": {
+            "hp": 689,
+            "attack": 210,
+            "defense": 346,
+            "magic": 573,
+            "resist": 541,
+            "speed": 262
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            0,
+            0,
+            128,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_27",
+      "name": "天梯攻略#27(琴澜鸣鹤/朝曦冰夕)",
+      "source": "roco_teams:27",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 57,
+          "awake": true,
+          "skills": [
+            3498,
+            3496,
+            3495,
+            3497
+          ],
+          "stats": {
+            "hp": 675,
+            "attack": 607,
+            "defense": 464,
+            "magic": 237,
+            "resist": 354,
+            "speed": 354
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            252,
+            0,
+            0,
+            0,
+            128
+          ]
+        },
+        {
+          "name": "朝曦冰夕",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1604,
+            1605,
+            1608,
+            1606
+          ],
+          "stats": {
+            "hp": 701,
+            "attack": 239,
+            "defense": 360,
+            "magic": 468,
+            "resist": 535,
+            "speed": 356
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            0,
+            0,
+            0,
+            252,
+            128
+          ]
+        },
+        {
+          "name": "乾坤武圣",
+          "talent_id": 108,
+          "awake": true,
+          "skills": [
+            3694,
+            3697,
+            3696,
+            3698
+          ],
+          "stats": {
+            "hp": 686,
+            "attack": 542,
+            "defense": 421,
+            "magic": 240,
+            "resist": 529,
+            "speed": 257
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            100,
+            0,
+            156,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "雾影灵仙",
+          "talent_id": 71,
+          "awake": true,
+          "skills": [
+            1743,
+            3631,
+            3633,
+            3634
+          ],
+          "stats": {
+            "hp": 691,
+            "attack": 273,
+            "defense": 534,
+            "magic": 478,
+            "resist": 418,
+            "speed": 306
+          },
+          "hit": 120,
+          "dodge": 65,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            128,
+            0,
+            252,
+            0,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3911,
+            3912,
+            3910
+          ],
+          "stats": {
+            "hp": 661,
+            "attack": 190,
+            "defense": 473,
+            "magic": 622,
+            "resist": 356,
+            "speed": 387
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            4,
+            252,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "赑瑞玄龟",
+          "talent_id": 121,
+          "awake": true,
+          "skills": [
+            3807,
+            3806,
+            3808,
+            3809
+          ],
+          "stats": {
+            "hp": 802,
+            "attack": 434,
+            "defense": 536,
+            "magic": 204,
+            "resist": 463,
+            "speed": 138
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            128,
+            0,
+            128,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_30",
+      "name": "天梯攻略#30(凝魂恶豹/琴澜鸣鹤)",
+      "source": "roco_teams:30",
+      "weight": 1.05,
+      "cost": 15,
+      "members": [
+        {
+          "name": "凝魂恶豹",
+          "talent_id": 74,
+          "awake": true,
+          "skills": [
+            3276,
+            3277,
+            3278,
+            3279
+          ],
+          "stats": {
+            "hp": 670,
+            "attack": 676,
+            "defense": 395,
+            "magic": 180,
+            "resist": 522,
+            "speed": 295
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            255,
+            0,
+            0,
+            255,
+            0
+          ]
+        },
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 98,
+          "awake": true,
+          "skills": [
+            3494,
+            3495,
+            3497,
+            3496
+          ],
+          "stats": {
+            "hp": 623,
+            "attack": 565,
+            "defense": 464,
+            "magic": 237,
+            "resist": 374,
+            "speed": 423
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            255,
+            0,
+            0,
+            0,
+            255
+          ]
+        },
+        {
+          "name": "赑瑞玄龟",
+          "talent_id": 121,
+          "awake": true,
+          "skills": [
+            3807,
+            3806,
+            3809,
+            3805
+          ],
+          "stats": {
+            "hp": 729,
+            "attack": 463,
+            "defense": 577,
+            "magic": 204,
+            "resist": 457,
+            "speed": 138
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            255,
+            0,
+            255,
+            0
+          ]
+        },
+        {
+          "name": "迪斯佩尔",
+          "talent_id": 75,
+          "awake": true,
+          "skills": [
+            2399,
+            3907,
+            3908,
+            3909
+          ],
+          "stats": {
+            "hp": 754,
+            "attack": 594,
+            "defense": 450,
+            "magic": 312,
+            "resist": 316,
+            "speed": 258
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            255,
+            255,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3910,
+            3912,
+            3913
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 190,
+            "defense": 403,
+            "magic": 622,
+            "resist": 498,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            127,
+            255,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "朝曦冰夕",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1604,
+            1608,
+            1605,
+            1606
+          ],
+          "stats": {
+            "hp": 660,
+            "attack": 239,
+            "defense": 491,
+            "magic": 468,
+            "resist": 413,
+            "speed": 390
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            5,
+            0,
+            125,
+            0,
+            125,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_31",
+      "name": "天梯攻略#31(华魇萌少/厄影潘多拉)",
+      "source": "roco_teams:31",
+      "weight": 1.05,
+      "cost": 16,
+      "members": [
+        {
+          "name": "华魇萌少",
+          "talent_id": 104,
+          "awake": true,
+          "skills": [
+            3641,
+            1451,
+            3640,
+            3642
+          ],
+          "stats": {
+            "hp": 610,
+            "attack": 195,
+            "defense": 493,
+            "magic": 613,
+            "resist": 405,
+            "speed": 242
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            252,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3912,
+            3913,
+            3910
+          ],
+          "stats": {
+            "hp": 630,
+            "attack": 162,
+            "defense": 331,
+            "magic": 621,
+            "resist": 528,
+            "speed": 293
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "赑瑞玄龟",
+          "talent_id": 121,
+          "awake": true,
+          "skills": [
+            3805,
+            3806,
+            3809,
+            3807
+          ],
+          "stats": {
+            "hp": 728,
+            "attack": 433,
+            "defense": 630,
+            "magic": 173,
+            "resist": 446,
+            "speed": 110
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 98,
+          "awake": true,
+          "skills": [
+            3494,
+            3496,
+            3495,
+            3497
+          ],
+          "stats": {
+            "hp": 642,
+            "attack": 606,
+            "defense": 423,
+            "magic": 209,
+            "resist": 333,
+            "speed": 384
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "破晓凯瑞尔",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2106,
+            2105,
+            2104,
+            2103
+          ],
+          "stats": {
+            "hp": 636,
+            "attack": 602,
+            "defense": 513,
+            "magic": 234,
+            "resist": 417,
+            "speed": 279
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            128,
+            0,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "阿努拉尼",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1284,
+            2798,
+            2797,
+            2796
+          ],
+          "stats": {
+            "hp": 620,
+            "attack": 416,
+            "defense": 526,
+            "magic": 231,
+            "resist": 492,
+            "speed": 287
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_34",
+      "name": "天梯攻略#34(弥迹辛西娅/迪斯佩尔)",
+      "source": "roco_teams:34",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "弥迹辛西娅",
+          "talent_id": 100,
+          "awake": true,
+          "skills": [
+            3490,
+            3492,
+            3493,
+            3489
+          ],
+          "stats": {
+            "hp": 661,
+            "attack": 289,
+            "defense": 368,
+            "magic": 611,
+            "resist": 539,
+            "speed": 306
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "迪斯佩尔",
+          "talent_id": 75,
+          "awake": true,
+          "skills": [
+            3908,
+            2399,
+            3909,
+            3907
+          ],
+          "stats": {
+            "hp": 754,
+            "attack": 594,
+            "defense": 440,
+            "magic": 342,
+            "resist": 326,
+            "speed": 232
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            252,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3911,
+            3912,
+            3910
+          ],
+          "stats": {
+            "hp": 661,
+            "attack": 190,
+            "defense": 484,
+            "magic": 622,
+            "resist": 408,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            128,
+            252,
+            128,
+            0
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3675,
+            3674,
+            3673
+          ],
+          "stats": {
+            "hp": 668,
+            "attack": 226,
+            "defense": 585,
+            "magic": 456,
+            "resist": 465,
+            "speed": 257
+          },
+          "hit": 0,
+          "dodge": 65,
+          "gear_crit": 0,
+          "gear_anti_crit": 50,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "寂夜魔王",
+          "talent_id": 35,
+          "awake": true,
+          "skills": [
+            2711,
+            2712,
+            2713,
+            2710
+          ],
+          "stats": {
+            "hp": 671,
+            "attack": 577,
+            "defense": 412,
+            "magic": 262,
+            "resist": 513,
+            "speed": 302
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            128,
+            128,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "墨菲斯",
+          "talent_id": 114,
+          "awake": true,
+          "skills": [
+            3747,
+            3748,
+            3746,
+            3744
+          ],
+          "stats": {
+            "hp": 667,
+            "attack": 208,
+            "defense": 589,
+            "magic": 460,
+            "resist": 437,
+            "speed": 288
+          },
+          "hit": 0,
+          "dodge": 65,
+          "gear_crit": 0,
+          "gear_anti_crit": 50,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_35",
+      "name": "天梯攻略#35(钧霆奥德诺/厄影潘多拉)",
+      "source": "roco_teams:35",
+      "weight": 1.05,
+      "cost": 16,
+      "members": [
+        {
+          "name": "钧霆奥德诺",
+          "talent_id": 92,
+          "awake": true,
+          "skills": [
+            3384,
+            3385,
+            3387,
+            3383
+          ],
+          "stats": {
+            "hp": 620,
+            "attack": 622,
+            "defense": 423,
+            "magic": 180,
+            "resist": 341,
+            "speed": 369
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "厄影潘多拉",
+          "talent_id": 127,
+          "awake": true,
+          "skills": [
+            3914,
+            3912,
+            3913,
+            3910
+          ],
+          "stats": {
+            "hp": 630,
+            "attack": 162,
+            "defense": 331,
+            "magic": 622,
+            "resist": 498,
+            "speed": 324
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "寂夜魔王",
+          "talent_id": 35,
+          "awake": true,
+          "skills": [
+            2712,
+            2713,
+            2711,
+            2710
+          ],
+          "stats": {
+            "hp": 630,
+            "attack": 556,
+            "defense": 329,
+            "magic": 234,
+            "resist": 572,
+            "speed": 326
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            162,
+            0,
+            0,
+            252,
+            96
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3675,
+            3676,
+            3673
+          ],
+          "stats": {
+            "hp": 626,
+            "attack": 180,
+            "defense": 341,
+            "magic": 539,
+            "resist": 607,
+            "speed": 255
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "凝魂恶豹",
+          "talent_id": 74,
+          "awake": true,
+          "skills": [
+            3279,
+            3278,
+            3277,
+            3276
+          ],
+          "stats": {
+            "hp": 650,
+            "attack": 643,
+            "defense": 355,
+            "magic": 180,
+            "resist": 460,
+            "speed": 328
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            0,
+            0,
+            124,
+            132
+          ]
+        },
+        {
+          "name": "光之雪莉",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1748,
+            1749,
+            1750,
+            1097
+          ],
+          "stats": {
+            "hp": 646,
+            "attack": 238,
+            "defense": 518,
+            "magic": 421,
+            "resist": 355,
+            "speed": 328
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            144,
+            0,
+            252,
+            0,
+            0,
+            112
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_36",
+      "name": "天梯攻略#36(云举瑶鹿/姝绒)",
+      "source": "roco_teams:36",
+      "weight": 1.0,
+      "cost": 16,
+      "members": [
+        {
+          "name": "云举瑶鹿",
+          "talent_id": 36,
+          "awake": true,
+          "skills": [
+            2855,
+            2856,
+            2857,
+            2858
+          ],
+          "stats": {
+            "hp": 667,
+            "attack": 226,
+            "defense": 529,
+            "magic": 476,
+            "resist": 484,
+            "speed": 292
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "姝绒",
+          "talent_id": 131,
+          "awake": true,
+          "skills": [
+            3968,
+            3970,
+            3971,
+            3969
+          ],
+          "stats": {
+            "hp": 714,
+            "attack": 144,
+            "defense": 419,
+            "magic": 611,
+            "resist": 315,
+            "speed": 261
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            0,
+            252,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "华魇萌少",
+          "talent_id": 104,
+          "awake": true,
+          "skills": [
+            3641,
+            3642,
+            3639,
+            3640
+          ],
+          "stats": {
+            "hp": 610,
+            "attack": 195,
+            "defense": 574,
+            "magic": 467,
+            "resist": 437,
+            "speed": 242
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "煌明火王",
+          "talent_id": 33,
+          "awake": true,
+          "skills": [
+            2690,
+            2673,
+            2675,
+            2674
+          ],
+          "stats": {
+            "hp": 614,
+            "attack": 243,
+            "defense": 508,
+            "magic": 500,
+            "resist": 457,
+            "speed": 240
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "艾莉丝贝斯",
+          "talent_id": 107,
+          "awake": true,
+          "skills": [
+            3677,
+            3673,
+            3676,
+            3675
+          ],
+          "stats": {
+            "hp": 636,
+            "attack": 180,
+            "defense": 331,
+            "magic": 589,
+            "resist": 555,
+            "speed": 255
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "伊里斯",
+          "talent_id": 132,
+          "awake": true,
+          "skills": [
+            3941,
+            3938,
+            3939,
+            3940
+          ],
+          "stats": {
+            "hp": 634,
+            "attack": 162,
+            "defense": 325,
+            "magic": 622,
+            "resist": 529,
+            "speed": 261
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            0,
+            252,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_38",
+      "name": "天梯攻略#38(幻鸩毒王/砾尊狂狮)",
+      "source": "roco_teams:38",
+      "weight": 1.05,
+      "cost": 16,
+      "members": [
+        {
+          "name": "幻鸩毒王",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            1762,
+            1761,
+            1763,
+            1760
+          ],
+          "stats": {
+            "hp": 657,
+            "attack": 239,
+            "defense": 444,
+            "magic": 461,
+            "resist": 500,
+            "speed": 307
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            232,
+            0,
+            252,
+            24
+          ]
+        },
+        {
+          "name": "砾尊狂狮",
+          "talent_id": 76,
+          "awake": true,
+          "skills": [
+            3225,
+            3230,
+            3229,
+            445
+          ],
+          "stats": {
+            "hp": 650,
+            "attack": 297,
+            "defense": 442,
+            "magic": 445,
+            "resist": 514,
+            "speed": 295
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            224,
+            0,
+            252,
+            32
+          ]
+        },
+        {
+          "name": "织魇帅帅",
+          "talent_id": 68,
+          "awake": true,
+          "skills": [
+            3665,
+            3667,
+            3666,
+            3668
+          ],
+          "stats": {
+            "hp": 661,
+            "attack": 148,
+            "defense": 538,
+            "magic": 445,
+            "resist": 402,
+            "speed": 205
+          },
+          "hit": 185,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 98,
+          "awake": true,
+          "skills": [
+            3494,
+            3496,
+            3495,
+            3497
+          ],
+          "stats": {
+            "hp": 651,
+            "attack": 534,
+            "defense": 433,
+            "magic": 227,
+            "resist": 323,
+            "speed": 375
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            32,
+            252,
+            0,
+            0,
+            0,
+            220
+          ]
+        },
+        {
+          "name": "美狄亚",
+          "talent_id": null,
+          "awake": true,
+          "skills": [
+            2649,
+            2648,
+            2647,
+            2646
+          ],
+          "stats": {
+            "hp": 736,
+            "attack": 212,
+            "defense": 544,
+            "magic": 447,
+            "resist": 359,
+            "speed": 295
+          },
+          "hit": 0,
+          "dodge": 185,
+          "gear_crit": 0,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            252,
+            0,
+            252,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "螣岚",
+          "talent_id": 101,
+          "awake": true,
+          "skills": [
+            3600,
+            3602,
+            3601,
+            3598
+          ],
+          "stats": {
+            "hp": 640,
+            "attack": 441,
+            "defense": 544,
+            "magic": 187,
+            "resist": 402,
+            "speed": 202
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "roco_team_39",
+      "name": "天梯攻略#39(希柯莉/织魇帅帅)",
+      "source": "roco_teams:39",
+      "weight": 1.05,
+      "cost": 16,
+      "members": [
+        {
+          "name": "希柯莉",
+          "talent_id": 102,
+          "awake": true,
+          "skills": [
+            3618,
+            3619,
+            3617,
+            3615
+          ],
+          "stats": {
+            "hp": 662,
+            "attack": 180,
+            "defense": 566,
+            "magic": 445,
+            "resist": 444,
+            "speed": 265
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "织魇帅帅",
+          "talent_id": 68,
+          "awake": true,
+          "skills": [
+            3665,
+            3667,
+            3666,
+            3668
+          ],
+          "stats": {
+            "hp": 671,
+            "attack": 159,
+            "defense": 571,
+            "magic": 475,
+            "resist": 432,
+            "speed": 184
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            4,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "琴澜鸣鹤",
+          "talent_id": 98,
+          "awake": true,
+          "skills": [
+            3494,
+            3496,
+            3495,
+            3497
+          ],
+          "stats": {
+            "hp": 642,
+            "attack": 606,
+            "defense": 423,
+            "magic": 209,
+            "resist": 333,
+            "speed": 384
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "赑瑞玄龟",
+          "talent_id": 121,
+          "awake": true,
+          "skills": [
+            3805,
+            3806,
+            3809,
+            3807
+          ],
+          "stats": {
+            "hp": 728,
+            "attack": 433,
+            "defense": 630,
+            "magic": 173,
+            "resist": 446,
+            "speed": 110
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        },
+        {
+          "name": "艾克斯菲特",
+          "talent_id": 128,
+          "awake": true,
+          "skills": [
+            3919,
+            3916,
+            3917,
+            3915
+          ],
+          "stats": {
+            "hp": 630,
+            "attack": 599,
+            "defense": 441,
+            "magic": 306,
+            "resist": 335,
+            "speed": 298
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 67,
+          "gear_anti_crit": 0,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            252,
+            0,
+            0,
+            0,
+            252
+          ]
+        },
+        {
+          "name": "乾镜双凤",
+          "talent_id": 27,
+          "awake": true,
+          "skills": [
+            2564,
+            2565,
+            2566,
+            2567
+          ],
+          "stats": {
+            "hp": 632,
+            "attack": 219,
+            "defense": 534,
+            "magic": 447,
+            "resist": 472,
+            "speed": 222
+          },
+          "hit": 0,
+          "dodge": 0,
+          "gear_crit": 0,
+          "gear_anti_crit": 80,
+          "intimacy": 100,
+          "guardian": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            0
+          ],
+          "ev": [
+            0,
+            0,
+            252,
+            0,
+            252,
+            0
+          ]
+        }
       ]
     }
   ]

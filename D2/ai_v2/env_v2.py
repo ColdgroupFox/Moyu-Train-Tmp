@@ -334,9 +334,13 @@ def _worker_loop(conn, worker_idx: int, env_kwargs: dict):
     d2_dir = str(Path(__file__).resolve().parent.parent)
     if d2_dir not in sys.path:
         sys.path.insert(0, d2_dir)
+    from ai_v2.bots_v2 import HeuristicBotV2, RandomBotV2
     from ai_v2.env_v2 import LadderBattleEnv
 
     env = LadderBattleEnv(**env_kwargs)
+    base_seed = int(env_kwargs.get('seed', 0))
+    coach_bot = HeuristicBotV2(seed=base_seed + 7919)
+    rand_bot = RandomBotV2(seed=base_seed + 104729)
     errors: list[dict] = []
 
     def _record_err(stage: str, exc: Exception) -> dict:
@@ -360,13 +364,20 @@ def _worker_loop(conn, worker_idx: int, env_kwargs: dict):
         cmd, data = conn.recv()
         if cmd == 'reset':
             try:
-                conn.send(env.reset(data))
+                if isinstance(data, dict):
+                    conn.send(env.reset(data.get('seed'), mode=data.get('mode'), mirror=data.get('mirror')))
+                else:
+                    conn.send(env.reset(data))
             except Exception as exc:
                 _record_err('reset', exc)
                 conn.send(env.reset(env.rng.randint(0, 2**31 - 1)))
         elif cmd == 'step':
             a0, a1 = data
             try:
+                if a1 == -1:
+                    a1 = coach_bot.select_action(env.game, 1, env.legal_commands(1))
+                elif a1 == -2:
+                    a1 = rand_bot.select_action(env.game, 1, env.legal_commands(1))
                 pub, priv, masks, rews, done, info = env.step(a0, a1)
                 ep_info = dict(info) if done else None
                 if done:

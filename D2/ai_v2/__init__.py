@@ -1,12 +1,6 @@
-"""通用多宠 16 费天梯 AI 环境骨架（与旧版 D2/ai/ 完全隔离）。"""
-from ai_v2.team_pool import (
-    DEFAULT_META_PATH,
-    PetCatalog,
-    PetEntry,
-    TeamPool,
-    get_catalog,
-    validate_team_spec,
-)
+"""通用多宠 16 费天梯 AI 环境与 Stage 1 训练全链路（与旧版 D2/ai/ 完全隔离）。"""
+from ai_v2.bots_v2 import HeuristicBotV2, RandomBotV2
+from ai_v2.env_v2 import LadderBattleEnv, SubprocLadderVecEnv
 from ai_v2.obs_v2 import (
     ACTION_DIM,
     ACTIONS,
@@ -35,7 +29,14 @@ from ai_v2.obs_v2 import (
     summarize_turn_events_v2,
     zero_delta,
 )
-from ai_v2.env_v2 import LadderBattleEnv, SubprocLadderVecEnv
+from ai_v2.team_pool import (
+    DEFAULT_META_PATH,
+    PetCatalog,
+    PetEntry,
+    TeamPool,
+    get_catalog,
+    validate_team_spec,
+)
 
 __all__ = [
     'ACTION_DIM',
@@ -45,6 +46,7 @@ __all__ = [
     'ENV_VOCAB',
     'ENV_VOCAB_SIZE',
     'GLOBAL_FEAT_DIM',
+    'HeuristicBotV2',
     'LadderBattleEnv',
     'PET_VOCAB',
     'PET_VOCAB_SIZE',
@@ -52,6 +54,7 @@ __all__ = [
     'PetCatalog',
     'PetEntry',
     'PublicBattleTracker',
+    'RandomBotV2',
     'SKILL_VOCAB',
     'SKILL_VOCAB_SIZE',
     'SLOT_FEAT_DIM',
@@ -73,3 +76,22 @@ __all__ = [
     'validate_team_spec',
     'zero_delta',
 ]
+
+try:
+    from ai_v2.model_v2 import (
+        UniversalBattleAC,
+        collate_public_obs,
+        load_actor_bundle,
+        slice_public_obs,
+        stack_public_obs_seq,
+    )
+    __all__.extend([
+        'UniversalBattleAC',
+        'collate_public_obs',
+        'load_actor_bundle',
+        'slice_public_obs',
+        'stack_public_obs_seq',
+    ])
+except Exception:
+    # 无 PyTorch 环境仍可正常导入纯规则/环境模块
+    pass

@@ -260,7 +260,7 @@ class TeamPool:
                 catalog=self.catalog,
                 max_cost=self.max_cost,
                 team_size=self.team_size,
-                exact_cost=True,
+                exact_cost=False,
             )
             self._template_by_id[tid] = tmpl
 
@@ -315,6 +315,12 @@ class TeamPool:
                 overrides['awake'] = bool(m['awake'])
             if isinstance(m.get('stats'), dict):
                 overrides.update(m['stats'])
+            for int_field in ('hit', 'dodge', 'gear_crit', 'gear_anti_crit', 'intimacy'):
+                if int_field in m and m[int_field] is not None:
+                    overrides[int_field] = int(m[int_field])
+            for tup_field in ('guardian', 'ev'):
+                if tup_field in m and m[tup_field] is not None:
+                    overrides[tup_field] = tuple(int(x) for x in m[tup_field])
             if jitter_pct > 0.0:
                 for k in ('hp', 'attack', 'defense', 'magic', 'resist', 'speed'):
                     v = overrides.get(k, getattr(base, k))
