@@ -25,12 +25,14 @@ python D2/ai_v2/import_roco_teams.py --dry-run
 # 正式更新 meta_teams.json（幂等）
 python D2/ai_v2/import_roco_teams.py
 
-# 启动 Stage 1 通用多宠 PPO 训练（推荐在 Colab L4/T4 GPU 上运行）
+# 启动 Stage 1.5 通用多宠 PPO 训练（推荐在 Colab L4/T4 GPU 上运行）
 python -u D2/ai_v2/train_ppo_v2.py \
   --pool-mode curriculum --meta-pool-ratio 0.2 \
-  --coach-prob 0.30 --pfsp-prob 0.35 \
-  --num-envs 8 --rollout-steps 64 --total-updates 1000 \
-  --save-dir D2/ai_v2/checkpoints --resume --device cuda
+  --coach-prob 0.45 --pfsp-prob 0.30 \
+  --num-envs 8 --rollout-steps 128 --total-updates 2000 \
+  --gamma 0.995 --gae-lambda 0.95 \
+  --ent-start 0.02 --ent-end 0.01 --shaping-coef 0.03 \
+  --eval-games 32 --save-dir D2/ai_v2/checkpoints --resume --device cuda
 ```
 
 ## 观测零泄露与修复清单

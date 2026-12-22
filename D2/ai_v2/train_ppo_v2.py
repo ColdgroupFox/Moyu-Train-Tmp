@@ -164,7 +164,9 @@ def train(args):
             t_start = time.perf_counter()
             frac = 1.0 - (update - 1) / max(1, args.total_updates)
             ent_coef = args.ent_end + (args.ent_start - args.ent_end) * max(0.0, frac)
-            shaping = args.shaping_coef * max(0.0, frac)
+            shaping_horizon = max(1, int(args.total_updates * 0.6))
+            shaping_frac = max(0.0, 1.0 - (update - 1) / shaping_horizon)
+            shaping = args.shaping_coef * shaping_frac
             vec.set_shaping(shaping)
 
             # 课程宠池切换（curriculum 模式下混合 meta_teams 与 meta_pool 变阵）
@@ -253,7 +255,7 @@ def train(args):
                 p0_last = torch.from_numpy(priv0).to(device)
                 m0_last = torch.from_numpy(mask0).to(device)
                 _, _, last_val, _, _ = model.act(o0_last, p0_last, m0_last, h0)
-                adv, ret = _compute_gae(rew_buf, val_buf, done_buf, last_val)
+                adv, ret = _compute_gae(rew_buf, val_buf, done_buf, last_val, gamma=args.gamma, lam=args.gae_lambda)
                 adv = (adv - adv.mean()) / (adv.std() + 1e-8)
 
             obs_seq = stack_public_obs_seq(obs_seq_steps)
@@ -306,6 +308,13 @@ def train(args):
                 'avg_turn': round(ep_turns / max(1, ep_cnt), 1),
             }
 
+            if ep_errs > 0:
+                err_reports = vec.get_error_reports()
+                if err_reports:
+                    with (save_dir / 'ep_errs.log').open('a', encoding='utf-8') as efh:
+                        for rep in err_reports:
+                            efh.write(json.dumps({'update': update, **rep}, ensure_ascii=False) + '\n')
+
             if update % args.pool_interval == 0:
                 snap_p = pool_dir / f'snap_{update:06d}.pt'
                 torch.save(model.state_dict(), snap_p)
@@ -349,26 +358,28 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description='Stage 1 通用多宠 16 费 Recurrent Masked PPO 训练器')
     p.add_argument('--pool-mode', choices=('meta_teams', 'meta_pool', 'full_pool', 'curriculum'), default='curriculum')
     p.add_argument('--meta-pool-ratio', type=float, default=0.20)
-    p.add_argument('--coach-prob', type=float, default=0.30)
-    p.add_argument('--pfsp-prob', type=float, default=0.35)
+    p.add_argument('--coach-prob', type=float, default=0.45)
+    p.add_argument('--pfsp-prob', type=float, default=0.30)
     p.add_argument('--num-envs', type=int, default=8)
-    p.add_argument('--rollout-steps', type=int, default=64)
+    p.add_argument('--rollout-steps', type=int, default=128)
     p.add_argument('--total-updates', type=int, default=500)
     p.add_argument('--num-minibatches', type=int, default=4)
     p.add_argument('--ppo-epochs', type=int, default=4)
+    p.add_argument('--gamma', type=float, default=0.995)
+    p.add_argument('--gae-lambda', type=float, default=0.95)
     p.add_argument('--hidden-dim', type=int, default=256)
     p.add_argument('--lr', type=float, default=3e-4)
     p.add_argument('--clip-coef', type=float, default=0.2)
     p.add_argument('--vf-coef', type=float, default=0.5)
-    p.add_argument('--ent-start', type=float, default=0.015)
-    p.add_argument('--ent-end', type=float, default=0.005)
-    p.add_argument('--shaping-coef', type=float, default=0.05)
+    p.add_argument('--ent-start', type=float, default=0.02)
+    p.add_argument('--ent-end', type=float, default=0.01)
+    p.add_argument('--shaping-coef', type=float, default=0.03)
     p.add_argument('--jitter-pct', type=float, default=0.02)
     p.add_argument('--shuffle-lead', action='store_true')
     p.add_argument('--max-turns', type=int, default=100)
     p.add_argument('--pool-interval', type=int, default=10)
     p.add_argument('--eval-interval', type=int, default=20)
-    p.add_argument('--eval-games', type=int, default=16)
+    p.add_argument('--eval-games', type=int, default=32)
     p.add_argument('--export-loss-reports', type=int, default=2)
     p.add_argument('--save-dir', type=str, default='D2/ai_v2/checkpoints')
     p.add_argument('--resume', action='store_true')

@@ -227,6 +227,54 @@ class AiV2TrainTests(unittest.TestCase):
         u_after = g.battle.teams[0].front
         self.assertEqual(u_after.hp, min(u_after.maximum, 100 + expected_heal))
 
+    def test_batch84_reward_shaping_and_defaults(self):
+        # 1) 验证 Stage 1.5 默认超参
+        defaults = train_ppo_v2.parse_args([])
+        self.assertEqual(defaults.rollout_steps, 128)
+        self.assertAlmostEqual(defaults.gamma, 0.995)
+        self.assertAlmostEqual(defaults.gae_lambda, 0.95)
+        self.assertAlmostEqual(defaults.ent_start, 0.02)
+        self.assertAlmostEqual(defaults.ent_end, 0.01)
+        self.assertAlmostEqual(defaults.shaping_coef, 0.03)
+        self.assertAlmostEqual(defaults.coach_prob, 0.45)
+        self.assertAlmostEqual(defaults.pfsp_prob, 0.30)
+        self.assertEqual(defaults.eval_games, 32)
+
+        # 2) 连续 3 回合复读同一变化技且对手未掉血/未吃控 -> 触发 -stall_penalty
+        env = LadderBattleEnv(
+            mode='meta_teams',
+            team_pool=self.pool,
+            max_turns=40,
+            shaping_coef=0.03,
+            stall_penalty=0.015,
+            boost_risk_coef=0.008,
+            seed=42,
+        )
+        t_pair = [
+            {'name': '爱丽赛亚', 'skills': [3699, 3700, 3701, 218]},
+            {'name': '雾影灵仙'},
+            {'name': '赤翼牦牛'},
+            {'name': '织魇帅帅'},
+            {'name': '阿努拉尼'},
+            {'name': '晨曦凯露儿'},
+        ]
+        env.reset(seed=42, team0=t_pair, team1=t_pair)
+        # 双方满血连续复读 218 回天（m3）：第 3 回合必须扣 stall_penalty，且无单纯回血正分
+        env.game.battle.teams[0].front.hp = 200
+        env.game.battle.teams[1].front.hp = env.game.battle.teams[1].front.maximum
+        _, _, _, (r1, _), _, _ = env.step('m3', 'm3')
+        self.assertAlmostEqual(r1, 0.0, places=6)
+        _, _, _, (r2, _), _, _ = env.step('m3', 'm3')
+        self.assertAlmostEqual(r2, 0.0, places=6)
+        _, _, _, (r3, _), _, _ = env.step('m3', 'm3')
+        self.assertLessEqual(r3, -0.015 + 1e-6)
+
+        # 3) 敌方正强化 >= +3 -> 产生负风险 shaping 信号
+        env.reset(seed=43, team0=t_pair, team1=t_pair)
+        env.game.battle.teams[1].front.stages['魔攻'] = 4
+        _, _, _, (r_boost, _), _, _ = env.step('m3', 'm3')
+        self.assertLessEqual(r_boost, -0.008 * 2 + 1e-6)
+
     def test_colab_notebook_v2_valid(self):
         ai_v2_dir = Path(__file__).resolve().parent / 'ai_v2'
         for py_file in sorted(ai_v2_dir.glob('*.py')):

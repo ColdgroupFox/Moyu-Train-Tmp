@@ -40,7 +40,9 @@ class LadderBattleEnv:
         team_pool: TeamPool | None = None,
         mirror: bool = False,
         max_turns: int = 100,
-        shaping_coef: float = 0.05,
+        shaping_coef: float = 0.03,
+        stall_penalty: float = 0.015,
+        boost_risk_coef: float = 0.008,
         jitter_pct: float = 0.0,
         shuffle_lead: bool = False,
         mutate_prob: float = 0.5,
@@ -54,6 +56,8 @@ class LadderBattleEnv:
         self.mirror = mirror
         self.max_turns = max_turns
         self.shaping_coef = shaping_coef
+        self.stall_penalty = stall_penalty
+        self.boost_risk_coef = boost_risk_coef
         self.jitter_pct = jitter_pct
         self.shuffle_lead = shuffle_lead
         self.mutate_prob = mutate_prob
@@ -70,6 +74,8 @@ class LadderBattleEnv:
         self.current_seed: int = seed
         self.recent_cmds: list[tuple[str, str]] = []
         self._battle_log: list[dict] = []
+        self._repeat_status_cmd: list[tuple[int, str] | None] = [None, None]
+        self._repeat_status_streak: list[int] = [0, 0]
 
     def pending_sides(self) -> list[int]:
         if self.game is None or self.game.outcome is not None:
@@ -147,6 +153,8 @@ class LadderBattleEnv:
         self.winner = None
         self.recent_cmds = []
         self._battle_log = []
+        self._repeat_status_cmd = [None, None]
+        self._repeat_status_streak = [0, 0]
         return self._obs_bundle()
 
     def _cmd_from_action(self, side: int, act) -> str:
@@ -186,6 +194,14 @@ class LadderBattleEnv:
         front_hp_before = (g.battle.teams[0].front.hp, g.battle.teams[1].front.hp)
         front_max_hp = (g.battle.teams[0].front.maximum, g.battle.teams[1].front.maximum)
         sh_before = (g.battle.teams[0].front.shield, g.battle.teams[1].front.shield)
+        ticks_before = (
+            set(g.battle.teams[0].front.ticks.keys()),
+            set(g.battle.teams[1].front.ticks.keys()),
+        )
+        off_stage_before = (
+            max(g.battle.teams[0].front.stages.get('攻击', 0), g.battle.teams[0].front.stages.get('魔攻', 0)),
+            max(g.battle.teams[1].front.stages.get('攻击', 0), g.battle.teams[1].front.stages.get('魔攻', 0)),
+        )
         w_before = g.fields.weather.active
         e_before = g.fields.environment.active
         cmd_desc = (self._describe_cmd(0, cmd0), self._describe_cmd(1, cmd1)) if self.record_log else (cmd0, cmd1)
@@ -193,6 +209,24 @@ class LadderBattleEnv:
 
         pending = self.pending_sides()
         phase = '补位' if pending else '行动'
+        if not pending:
+            for s, cmd in ((0, cmd0), (1, cmd1)):
+                is_status_move = False
+                if cmd.startswith('m') and len(cmd) == 2 and cmd[1].isdigit():
+                    sk_idx = int(cmd[1])
+                    pet = g.spec[s][active_before[s]]
+                    if sk_idx < len(pet.skills) and pet.skills[sk_idx].power <= 0:
+                        is_status_move = True
+                if is_status_move:
+                    key = (active_before[s], cmd)
+                    if self._repeat_status_cmd[s] == key:
+                        self._repeat_status_streak[s] += 1
+                    else:
+                        self._repeat_status_cmd[s] = key
+                        self._repeat_status_streak[s] = 1
+                else:
+                    self._repeat_status_cmd[s] = None
+                    self._repeat_status_streak[s] = 0
         if pending:
             events = []
             cmds = (cmd0, cmd1)
@@ -274,12 +308,50 @@ class LadderBattleEnv:
             else:
                 rew0, rew1 = 0.0, 0.0
         else:
-            alive_after = (_team_alive(g.battle.teams[0]), _team_alive(g.battle.teams[1]))
-            hp_ratio_after = (_team_hp_ratio(g.battle.teams[0]), _team_hp_ratio(g.battle.teams[1]))
-            d_kill0 = (alive_before[1] - alive_after[1]) - (alive_before[0] - alive_after[0])
-            d_hp0 = (hp_ratio_after[0] - hp_ratio_after[1]) - (hp_ratio_before[0] - hp_ratio_before[1])
-            rew0 = self.shaping_coef * (d_kill0 + 0.2 * d_hp0)
-            rew1 = -rew0
+            if self.shaping_coef <= 0.0:
+                rew0, rew1 = 0.0, 0.0
+            else:
+                alive_after = (_team_alive(g.battle.teams[0]), _team_alive(g.battle.teams[1]))
+                hp_ratio_after = (_team_hp_ratio(g.battle.teams[0]), _team_hp_ratio(g.battle.teams[1]))
+                ticks_after = (
+                    set(g.battle.teams[0].front.ticks.keys()),
+                    set(g.battle.teams[1].front.ticks.keys()),
+                )
+                off_stage_after = (
+                    max(g.battle.teams[0].front.stages.get('攻击', 0), g.battle.teams[0].front.stages.get('魔攻', 0)),
+                    max(g.battle.teams[1].front.stages.get('攻击', 0), g.battle.teams[1].front.stages.get('魔攻', 0)),
+                )
+                rews = [0.0, 0.0]
+                for s in (0, 1):
+                    opp = 1 - s
+                    d_kill = (alive_before[opp] - alive_after[opp]) - (alive_before[s] - alive_after[s])
+                    # 仅对真实压低对手血线给正激励，己方单纯回血/叠盾得 0 分
+                    opp_dmg = max(0.0, hp_ratio_before[opp] - hp_ratio_after[opp])
+                    own_dmg = max(0.0, hp_ratio_before[s] - hp_ratio_after[s])
+                    d_pressure = opp_dmg - 0.5 * own_dmg
+
+                    stall_pen = 0.0
+                    boost_pen = 0.0
+                    disrupt_bonus = 0.0
+                    if not pending:
+                        if (
+                            self._repeat_status_streak[s] >= 3
+                            and hp_ratio_after[opp] >= hp_ratio_before[opp] - 1e-6
+                            and front_hp_after[opp] >= front_hp_before[opp]
+                            and not (ticks_after[opp] - ticks_before[opp])
+                        ):
+                            stall_pen = self.stall_penalty
+                        if off_stage_after[opp] >= 3:
+                            boost_pen = self.boost_risk_coef * (off_stage_after[opp] - 2)
+                        if (
+                            off_stage_before[opp] >= 3
+                            and off_stage_after[opp] < 3
+                            and active_after[opp] == active_before[opp]
+                        ):
+                            disrupt_bonus = 0.015
+
+                    rews[s] = self.shaping_coef * (d_kill + 0.35 * d_pressure) - stall_pen - boost_pen + disrupt_bonus
+                rew0, rew1 = rews[0], rews[1]
 
         info = {
             'turn': g.turn,
