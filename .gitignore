@@ -25,4 +25,7 @@ __pycache__/
 mini_collect/**/__pycache__/
 *.pyd
 /ladder.db
+*.pt
+/D2/ai_v3/checkpoints/
+/D2/ai_v3/search_reports/
 

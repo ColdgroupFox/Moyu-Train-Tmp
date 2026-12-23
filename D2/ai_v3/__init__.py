@@ -66,6 +66,22 @@ __all__ = [
 ]
 
 try:
+    from ai_v3.search_v3 import (
+        SearchAgentV3,
+        build_belief_state,
+        evaluate_state_v3,
+        solve_simultaneous_game,
+    )
+    __all__.extend([
+        'SearchAgentV3',
+        'build_belief_state',
+        'evaluate_state_v3',
+        'solve_simultaneous_game',
+    ])
+except Exception:
+    pass
+
+try:
     from ai_v3.model_v3 import (
         UniversalBattleACV3,
         UniversalBattleACV32,

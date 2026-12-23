@@ -27,18 +27,22 @@ from ai_v3 import (
     EventTrackerV3,
     LadderBattleEnvV3,
     PanelInferV3,
+    SearchAgentV3,
     SwitchPressBot,
     UniversalBattleACV3,
     UniversalBattleACV32,
+    build_belief_state,
     build_model_v3,
     collate_public_obs_v3,
     compute_potential,
+    evaluate_state_v3,
     extract_public_obs_v3,
     get_skill_semantic,
     load_actor_bundle_v3,
     read_realtime_mechanisms,
+    solve_simultaneous_game,
 )
-from ai_v3 import train_ppo_v3
+from ai_v3 import play_cli_v3, train_ppo_v3
 from ai_v3.obs_v3 import SLOT_SKILLS_START_V3
 
 
@@ -445,6 +449,150 @@ class AiV3Tests(unittest.TestCase):
             self.assertIn('opp_pred_loss', rows[1])
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_v33_search_zero_leakage(self):
+        """篡改真实引擎中敌方隐藏五维/EV 及 game.seed/game.rng，SearchAgentV3 输出与收益矩阵必须 100% 一致。"""
+        from dataclasses import replace
+        import random
+        torch.manual_seed(3)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.has_trained_value = False
+        model.eval()
+
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
+        env.reset(seed=42)
+        legal0 = env.legal_commands(0)
+
+        a1 = SearchAgentV3(model, depth=1, num_worlds=3, seed=777)
+        a1.reset()
+        act1 = a1.select_action(env.game, 0, env.tracker, legal0, deterministic=True)
+        info1 = copy.deepcopy(a1.last_search_info)
+
+        # 篡改敌方全部隐藏五维、ev、以及真实 seed/rng
+        g = env.game
+        g.seed = 987654321
+        g.rng = random.Random(987654321)
+        g.spec = (
+            g.spec[0],
+            tuple(
+                replace(sp, attack=999, defense=999, magic=999, resist=999, speed=999, ev=(255, 255, 255, 255, 255, 255))
+                for sp in g.spec[1]
+            ),
+        )
+        a2 = SearchAgentV3(model, depth=1, num_worlds=3, seed=777)
+        a2.reset()
+        act2 = a2.select_action(env.game, 0, env.tracker, legal0, deterministic=True)
+        info2 = a2.last_search_info
+
+        self.assertEqual(act1, act2)
+        self.assertEqual(info1['cmd'], info2['cmd'])
+        self.assertEqual(info1['payoff_matrix'], info2['payoff_matrix'])
+
+    def test_v33_search_no_state_pollution(self):
+        """depth 1 与 depth 2 搜索前后真实引擎状态与 RNG 状态必须完全不变。"""
+        torch.manual_seed(5)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.has_trained_value = False
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=19)
+        env.reset(seed=19)
+
+        obs_before = json.dumps(env.game.observe(), sort_keys=True)
+        rng_before = env.game.rng.getstate()
+
+        for depth in (1, 2):
+            ag = SearchAgentV3(model, depth=depth, num_worlds=2, time_budget_ms=2000.0, seed=101)
+            ag.reset()
+            ag.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+            self.assertEqual(obs_before, json.dumps(env.game.observe(), sort_keys=True))
+            self.assertEqual(rng_before, env.game.rng.getstate())
+
+    def test_v33_forced_switch_and_ko_replacement(self):
+        """常规回合强制保留主动换宠候选；阵亡补位阶段评估全部合法替补。"""
+        torch.manual_seed(7)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.has_trained_value = False
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=11)
+        env.reset(seed=11)
+
+        ag = SearchAgentV3(model, depth=1, num_worlds=2, top_k_me=5, forced_switches=2, seed=202)
+        ag.reset()
+        ag.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+        sw_cands = [c['cmd'] for c in ag.last_search_info['candidates'] if c['cmd'].startswith('s')]
+        self.assertGreaterEqual(len(sw_cands), 2)
+
+        # 构造阵亡补位阶段
+        env.game.battle.teams[0].front.hp = 0
+        rep_legal = env.legal_commands(0)
+        self.assertTrue(rep_legal and all(c.startswith('s') for c in rep_legal))
+        ag.select_action(env.game, 0, env.tracker, rep_legal, deterministic=True)
+        cand_cmds = {c['cmd'] for c in ag.last_search_info['candidates']}
+        self.assertEqual(cand_cmds, set(rep_legal))
+
+    def test_v33_low_hp_kill_intuition(self):
+        """对手前排仅剩 30 HP 时，搜索器应显著偏好能完成斩杀的威力技能。"""
+        torch.manual_seed(11)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.has_trained_value = False
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=10000)
+        env.reset(seed=10000)
+        g = env.game
+        g.battle.teams[1].front.hp = 30
+        g.battle.teams[1].front.shield = 0
+        # 若己方前排有威力输出技，确认搜索给出的首选动作是威力技（或直接产生更高 EV）
+        own_pet = g.spec[0][g.battle.teams[0].active]
+        has_power = any(int(getattr(sk, 'power', 0) or 0) > 0 for sk in own_pet.skills)
+        if not has_power:
+            self.skipTest('首发宠无威力技')
+        ag = SearchAgentV3(model, depth=1, num_worlds=1, forced_switches=2, solver='expected', seed=303)
+        ag.reset()
+        a = ag.select_action(g, 0, env.tracker, env.legal_commands(0), deterministic=True)
+        chosen = ag.last_search_info['cmd']
+        self.assertTrue(chosen.startswith('m'), f'对手仅 30 HP 时应优先斩杀而非 {chosen}: {ag.last_search_info["candidates"]}')
+        self.assertGreater(int(getattr(own_pet.skills[int(chosen[1:])], 'power', 0) or 0), 0)
+
+    def test_v33_batched_value_depth2_and_cli_dry_run(self):
+        """覆盖 has_trained_value=True/False、depth=2、超时兜底、regret/expected 及 play_cli_v3 --dry-run-turns 3。"""
+        torch.manual_seed(13)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
+        env.reset(seed=42)
+
+        # has_trained_value=True -> nn+tac
+        model.has_trained_value = True
+        ag_nn = SearchAgentV3(model, depth=1, num_worlds=2, time_budget_ms=2000.0, seed=1)
+        ag_nn.reset()
+        ag_nn.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+        self.assertEqual(ag_nn.last_search_info['value_source'], 'nn+tac')
+
+        # has_trained_value=False + depth=2
+        model.has_trained_value = False
+        ag_d2 = SearchAgentV3(model, depth=2, num_worlds=2, time_budget_ms=2000.0, seed=2)
+        ag_d2.reset()
+        ag_d2.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+        self.assertEqual(ag_d2.last_search_info['value_source'], 'tac')
+        self.assertTrue(ag_d2.last_search_info['did_depth2'])
+
+        # 超时兜底（budget=0ms 仍应至少完成 1 个世界并正常返回）
+        ag_to = SearchAgentV3(model, depth=2, num_worlds=3, time_budget_ms=0.0, seed=3)
+        ag_to.reset()
+        ag_to.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+        self.assertEqual(ag_to.last_search_info['worlds_done'], 1)
+        self.assertTrue(ag_to.last_search_info['timed_out'])
+
+        # solver 单元测试
+        mat = np.array([[0.8, -0.2], [0.1, 0.3]])
+        x, y, ev = solve_simultaneous_game(mat, np.array([0.5, 0.5]), np.array([0.5, 0.5]), solver='regret', iters=25)
+        self.assertAlmostEqual(float(x.sum()), 1.0, places=5)
+        self.assertAlmostEqual(float(y.sum()), 1.0, places=5)
+        self.assertEqual(ev.shape, (2,))
+
+        # play_cli_v3 非交互 dry-run 冒烟（若无权重则自动走临时模型）
+        rc = play_cli_v3.main(['--mode', 'advisor', '--dry-run-turns', '3', '--depth', '1', '--worlds', '2', '--checkpoint', '__nonexistent__.pt'])
+        self.assertEqual(rc, 0)
 
 
 if __name__ == '__main__':

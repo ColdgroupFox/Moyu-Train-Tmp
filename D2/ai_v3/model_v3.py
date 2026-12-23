@@ -135,6 +135,7 @@ class UniversalBattleACV3(nn.Module):
         self.act_dim = act_dim
         self.priv_dim = priv_dim
         self.slot_out_dim = slot_out_dim
+        self.has_trained_value = True
 
         self.pet_emb = nn.Embedding(pet_vocab_size, 24, padding_idx=0)
         self.talent_emb = nn.Embedding(talent_vocab_size, 8, padding_idx=0)
@@ -422,6 +423,27 @@ class UniversalBattleACV3(nn.Module):
         values = self.value_head(torch.cat([feat_seq, priv_seq], dim=-1)).squeeze(-1)
         return log_probs, entropy, values
 
+    @torch.no_grad()
+    def evaluate_leaves_batch(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        priv: torch.Tensor | None,
+        h: torch.Tensor | None = None,
+    ):
+        """批量前向推理（供 V3.3 搜索叶子估值与 2-ply 选择性展开复用）。"""
+        B = obs_dict['global_ids'].shape[0]
+        if h is None:
+            h = self.init_hidden(B, device=obs_dict['global_ids'].device)
+        emb, own_slots = self.encode_public_with_slots(obs_dict)
+        gru_out, next_h = self.gru(emb.unsqueeze(0), h)
+        feat = gru_out.squeeze(0)
+        values = (
+            self.value_head(torch.cat([feat, priv], dim=-1)).squeeze(-1)
+            if priv is not None and getattr(self, 'has_trained_value', True)
+            else None
+        )
+        return values, next_h, feat, own_slots
+
     def export_actor_bundle(self, path: str | Path) -> None:
         state = {
             k: v.detach().cpu()
@@ -492,6 +514,7 @@ class UniversalBattleACV32(nn.Module):
         self.act_dim = act_dim
         self.priv_dim = priv_dim
         self.matchup_feat_dim = matchup_feat_dim
+        self.has_trained_value = True
 
         self.pet_emb = nn.Embedding(pet_vocab_size, 24, padding_idx=0)
         self.talent_emb = nn.Embedding(talent_vocab_size, 8, padding_idx=0)
@@ -744,6 +767,49 @@ class UniversalBattleACV32(nn.Module):
         return log_probs, next_h
 
     @torch.no_grad()
+    @torch.no_grad()
+    def act_with_opp_preds(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        mask: torch.Tensor,
+        h: torch.Tensor,
+        *,
+        deterministic: bool = True,
+    ):
+        """单次前向同时输出己方动作分布与对手动作/换宠预测分布（供 V3.3 搜索根节点复用）。"""
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        gru_out, next_h = self.gru(emb.unsqueeze(0), h)
+        feat = gru_out.squeeze(0)
+        log_probs_all = self._hierarchical_log_probs(
+            feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+        )
+        dist = Categorical(logits=log_probs_all)
+        action = log_probs_all.argmax(dim=-1) if deterministic else dist.sample()
+        sw_probs = F.softmax(self.opp_switch_head(feat), dim=-1)
+        act_probs = F.softmax(self.opp_action_head(feat), dim=-1)
+        return action, dist.probs, sw_probs, act_probs, next_h
+
+    @torch.no_grad()
+    def evaluate_leaves_batch(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        priv: torch.Tensor | None,
+        h: torch.Tensor | None = None,
+    ):
+        """批量前向推理（供 V3.3 搜索叶子估值与 2-ply 选择性展开复用）。"""
+        B = obs_dict['global_ids'].shape[0]
+        if h is None:
+            h = self.init_hidden(B, device=obs_dict['global_ids'].device)
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        gru_out, next_h = self.gru(emb.unsqueeze(0), h)
+        feat = gru_out.squeeze(0)
+        values = (
+            self.value_head(torch.cat([feat, priv], dim=-1)).squeeze(-1)
+            if priv is not None and getattr(self, 'has_trained_value', True)
+            else None
+        )
+        return values, next_h, feat, own_tok
+
     def predict_opponent_probs(
         self,
         obs_dict: dict[str, torch.Tensor],
@@ -896,8 +962,12 @@ def build_model_v3(arch: str = 'v3_2', **kwargs) -> nn.Module:
 def load_actor_bundle_v3(path: str | Path, device: str | torch.device = 'cpu'):
     ckpt = torch.load(str(path), map_location=device, weights_only=False)
     cfg = dict(ckpt.get('config', {}))
-    arch = ckpt.get('arch') or ('v3_2' if 'd_model' in cfg else 'v3_1')
+    sd = ckpt.get('actor_state_dict')
+    if sd is None:
+        sd = ckpt.get('model', ckpt)
+    arch = ckpt.get('arch') or ('v3_2' if ('d_model' in cfg or any('team_transformer' in k for k in sd)) else 'v3_1')
     model = build_model_v3(arch, **cfg).to(device)
-    model.load_state_dict(ckpt['actor_state_dict'], strict=False)
+    model.load_state_dict(sd, strict=False)
+    model.has_trained_value = any(k.startswith('value_head.') for k in sd)
     model.eval()
     return model
