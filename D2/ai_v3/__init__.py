@@ -112,8 +112,30 @@ except Exception:
     pass
 
 try:
-    from ai_v3.eval_search_v3 import compute_paired_seed_comparison
-    __all__.append('compute_paired_seed_comparison')
+    from ai_v3.eval_search_v3 import compute_paired_seed_comparison, compute_single_tier_vs_half_ci
+    __all__.extend(['compute_paired_seed_comparison', 'compute_single_tier_vs_half_ci'])
+except Exception:
+    pass
+
+try:
+    from ai_v3.public_value_v3 import (
+        PUBLIC_OBS_VERSION,
+        PUBLIC_VALUE_LEAF_SCALE,
+        PublicValueHeadV3,
+        compute_actor_state_sha256,
+        compute_file_sha256,
+        load_public_value_head,
+        save_public_value_head,
+    )
+    __all__.extend([
+        'PUBLIC_OBS_VERSION',
+        'PUBLIC_VALUE_LEAF_SCALE',
+        'PublicValueHeadV3',
+        'compute_actor_state_sha256',
+        'compute_file_sha256',
+        'load_public_value_head',
+        'save_public_value_head',
+    ])
 except Exception:
     pass
 

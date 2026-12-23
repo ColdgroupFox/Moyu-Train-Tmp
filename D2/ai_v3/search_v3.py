@@ -842,6 +842,9 @@ class SearchAgentV3:
         time_budget_ms: float = 250.0,
         seed: int = 12345,
         value_nn_weight: float = 0.0,
+        public_value_weight: float = 0.0,
+        public_value_head: torch.nn.Module | None = None,
+        store_leaf_components: bool = False,
     ):
         self.model = model
         self.device = torch.device(device)
@@ -861,7 +864,25 @@ class SearchAgentV3:
         self.regret_iters = int(regret_iters)
         self.time_budget_ms = float(time_budget_ms)
         self.seed = int(seed)
-        self.value_nn_weight = max(0.0, min(1.0, float(value_nn_weight)))
+        if not math.isfinite(float(value_nn_weight)) or not (0.0 <= float(value_nn_weight) <= 1.0):
+            raise ValueError(f'非法 value_nn_weight: {value_nn_weight}')
+        if not math.isfinite(float(public_value_weight)) or not (0.0 <= float(public_value_weight) <= 1.0):
+            raise ValueError(f'非法 public_value_weight: {public_value_weight}')
+        self.value_nn_weight = float(value_nn_weight)
+        self.public_value_weight = float(public_value_weight)
+        if self.value_nn_weight > 0.0 and self.public_value_weight > 0.0:
+            raise ValueError('严禁同时启用旧特权 value_nn_weight 与新公开 public_value_weight')
+        self.public_value_head = None
+        if self.public_value_weight > 0.0:
+            pv_head = public_value_head if public_value_head is not None else getattr(model, 'public_value_head', None)
+            if pv_head is None:
+                raise ValueError('public_value_weight > 0 但未提供有效的 public_value_head，禁止静默退回战术分')
+            in_dim = int(getattr(pv_head, 'in_dim', getattr(model, 'hidden_dim', 0)))
+            if hasattr(model, 'hidden_dim') and in_dim != int(model.hidden_dim):
+                raise ValueError(f'public_value_head 输入维度 {in_dim} 与 model.hidden_dim {model.hidden_dim} 不匹配')
+            pv_head.eval()
+            self.public_value_head = pv_head
+        self.store_leaf_components = bool(store_leaf_components)
         self.has_opp_head = hasattr(model, 'act_with_opp_preds')
         self.h: torch.Tensor | None = None
         self.last_search_info: dict = {}
@@ -901,6 +922,15 @@ class SearchAgentV3:
         self.h = next_h
         return own_probs, opp_sw, opp_act
 
+    @staticmethod
+    def _is_terminal_leaf(sim_g) -> bool:
+        if sim_g.outcome is not None:
+            return True
+        t0, t1 = sim_g.battle.teams
+        a0 = sum(1 for m in t0.members if m.hp > 0)
+        a1 = sum(1 for m in t1.members if m.hp > 0)
+        return (a0 == 0) or (a1 == 0)
+
     @torch.no_grad()
     def _score_leaves_batch(
         self,
@@ -910,30 +940,82 @@ class SearchAgentV3:
         root_h: torch.Tensor,
         *,
         use_nn_value: bool,
-    ) -> tuple[np.ndarray, bool]:
-        """批量评估叶子节点：异常格子记 NaN（绝不悄悄填 0.0）；非终局仅在 value_nn_weight > 0 时融合 NN 价值。"""
+        use_public_value: bool = False,
+    ) -> tuple[np.ndarray, str, dict]:
+        """批量评估叶子节点：异常格子记 NaN（绝不悄悄填 0.0）。
+        - use_public_value=True: 纯公开路径，绝不调用 extract_privileged_obs_v2 或旧 value_head；
+        - use_nn_value=True: 旧特权 Critic 路径（仅向后兼容）；
+        - 两者皆 False: 纯战术 evaluate_state_v3（H=0% 零额外开销）。
+        """
         out = np.full(len(leaves), np.nan, dtype=np.float64)
+        tac_arr = np.full(len(leaves), np.nan, dtype=np.float64)
+        v_leaf_arr = np.full(len(leaves), np.nan, dtype=np.float64)
         non_term_indices: list[int] = []
         tac_scores: list[float] = []
         obs_list: list[dict] = []
         priv_list: list[list[float]] = []
+        term_cnt = 0
+        pending_cnt = 0
 
         for idx, sim_g in enumerate(leaves):
             if sim_g is None:
                 continue
             tac = evaluate_state_v3(sim_g, side)
-            if sim_g.outcome is not None:
+            tac_arr[idx] = tac
+            if self._is_terminal_leaf(sim_g):
                 out[idx] = tac
+                term_cnt += 1
             else:
+                if _pending_sides(sim_g):
+                    pending_cnt += 1
                 non_term_indices.append(idx)
                 tac_scores.append(tac)
-                if use_nn_value:
+                if use_public_value:
+                    tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
+                    obs_list.append(extract_public_obs_v3(sim_g, side, tr_i))
+                elif use_nn_value:
                     tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
                     obs_list.append(extract_public_obs_v3(sim_g, side, tr_i))
                     priv_list.append(extract_privileged_obs_v2(sim_g, side))
 
+        meta = {
+            'fused_calls': 0,
+            'nonterm_leaves': len(non_term_indices),
+            'terminal_leaves': term_cnt,
+            'pending_leaves': pending_cnt,
+            'unfused_reason': None,
+            'tac_arr': tac_arr,
+            'v_leaf_arr': v_leaf_arr,
+        }
+
         if not non_term_indices:
-            return out, False
+            if use_public_value:
+                meta['unfused_reason'] = 'all_invalid' if all(g is None for g in leaves) else 'all_terminal'
+                return out, 'pub_v_no_nonterm', meta
+            meta['unfused_reason'] = 'all_invalid' if all(g is None for g in leaves) else 'all_terminal'
+            return out, 'tac', meta
+
+        if use_public_value:
+            if self.public_value_head is None:
+                raise RuntimeError('public_value_weight > 0 但 public_value_head 为空')
+            obs_b = collate_public_obs_v3(obs_list, device=self.device)
+            h_b = root_h.expand(1, len(obs_list), -1).contiguous()
+            _, _, feat_b, _ = self.model.evaluate_leaves_batch(obs_b, None, h_b)
+            logits_t = self.public_value_head(feat_b)
+            if not bool(torch.isfinite(logits_t).all().item()):
+                raise RuntimeError('public_value_head 推理输出包含 NaN/Inf，禁止静默回退')
+            probs_t = torch.sigmoid(logits_t)
+            v_leaf_t = 0.92 * (2.0 * probs_t - 1.0)
+            v_leaf_np = v_leaf_t.cpu().numpy().astype(np.float64)
+            if not np.isfinite(v_leaf_np).all():
+                raise RuntimeError('V_leaf 包含非有限值，禁止静默回退')
+            w = self.public_value_weight
+            for local_i, g_idx in enumerate(non_term_indices):
+                vl = float(v_leaf_np[local_i])
+                v_leaf_arr[g_idx] = vl
+                out[g_idx] = (1.0 - w) * tac_scores[local_i] + w * vl
+            meta['fused_calls'] = 1
+            return out, 'pub_v+tac', meta
 
         if use_nn_value and self.value_nn_weight > 0.0 and obs_list:
             obs_b = collate_public_obs_v3(obs_list, device=self.device)
@@ -945,11 +1027,13 @@ class SearchAgentV3:
                 w = self.value_nn_weight
                 for local_i, g_idx in enumerate(non_term_indices):
                     out[g_idx] = w * nn_vals[local_i] + (1.0 - w) * tac_scores[local_i]
-                return out, True
+                meta['fused_calls'] = 1
+                return out, 'nn+tac', meta
 
+        meta['unfused_reason'] = 'weight_zero'
         for local_i, g_idx in enumerate(non_term_indices):
             out[g_idx] = tac_scores[local_i]
-        return out, False
+        return out, 'tac', meta
 
     @torch.no_grad()
     def _expand_depth2_branch(
@@ -1023,7 +1107,7 @@ class SearchAgentV3:
                     leaves.append(None)
                     leaf_trackers.append(None)
 
-        scores, _ = self._score_leaves_batch(leaves, leaf_trackers, side, h_ply1, use_nn_value=use_nn_value)
+        scores, _, _ = self._score_leaves_batch(leaves, leaf_trackers, side, h_ply1, use_nn_value=use_nn_value)
         if np.isnan(scores).all():
             return None, sim_errs
         fallback_val = float(np.nanmin(scores)) - 0.05
@@ -1116,7 +1200,8 @@ class SearchAgentV3:
 
         # 构造零泄露信念世界并执行 1-ply 推演
         profiles = self._world_profiles()
-        use_nn_value = bool(self.value_nn_weight > 0.0 and getattr(self.model, 'has_trained_value', False))
+        use_public_value = bool(self.public_value_weight > 0.0)
+        use_nn_value = bool((not use_public_value) and self.value_nn_weight > 0.0 and getattr(self.model, 'has_trained_value', False))
         root_h = self.h if self.h is not None else self.model.init_hidden(1, device=self.device)
         m, n = len(a_me), len(a_opp)
         world_mats: list[np.ndarray] = []
@@ -1124,7 +1209,7 @@ class SearchAgentV3:
         world_trackers: list[list[EventTrackerV3 | None]] = []
         timed_out = False
         sim_errs = 0
-        need_trackers = (self.depth >= 2) or use_nn_value
+        need_trackers = (self.depth >= 2) or use_nn_value or use_public_value
 
         for w_idx, prof in enumerate(profiles):
             if w_idx > 0 and (time.perf_counter() - t0) * 1000.0 >= self.time_budget_ms:
@@ -1154,13 +1239,22 @@ class SearchAgentV3:
         # 跨全部已采样世界拼成单次批量估值推理（异常格子为 NaN，绝不悄悄填 0.0）
         flat_leaves = [g for lw in world_leaves for g in lw]
         flat_trackers = [tr for tw in world_trackers for tr in tw]
-        flat_scores, used_nn_val = self._score_leaves_batch(
-            flat_leaves, flat_trackers, side, root_h, use_nn_value=use_nn_value,
+        flat_scores, value_source_str, leaf_meta = self._score_leaves_batch(
+            flat_leaves, flat_trackers, side, root_h,
+            use_nn_value=use_nn_value,
+            use_public_value=use_public_value,
         )
         n_worlds_done = len(world_leaves)
+        t_world_mats: list[list[list[float | None]]] | None = [] if self.store_leaf_components else None
+        v_world_mats: list[list[list[float | None]]] | None = [] if self.store_leaf_components else None
         for w_idx in range(n_worlds_done):
             seg = flat_scores[w_idx * m * n : (w_idx + 1) * m * n]
             world_mats.append(seg.reshape(m, n))
+            if self.store_leaf_components and t_world_mats is not None and v_world_mats is not None:
+                t_seg = leaf_meta['tac_arr'][w_idx * m * n : (w_idx + 1) * m * n].reshape(m, n)
+                v_seg = leaf_meta['v_leaf_arr'][w_idx * m * n : (w_idx + 1) * m * n].reshape(m, n)
+                t_world_mats.append([[None if np.isnan(x) else float(x) for x in row] for row in t_seg])
+                v_world_mats.append([[None if np.isnan(x) else float(x) for x in row] for row in v_seg])
 
         stacked = np.stack(world_mats, axis=0)  # (W, M, N)
         with np.errstate(all='ignore'):
@@ -1300,6 +1394,7 @@ class SearchAgentV3:
         ]
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        wall_over_budget = bool(elapsed_ms > self.time_budget_ms)
         self.last_search_info = {
             'cmd': chosen_cmd,
             'action_id': action_to_idx(chosen_cmd),
@@ -1310,10 +1405,18 @@ class SearchAgentV3:
             'did_depth2': did_depth2,
             'depth2_fallback_to_ply1': depth2_fallback,
             'timed_out': timed_out,
+            'budget_aborted': bool(timed_out),
+            'wall_over_budget': wall_over_budget,
             'sim_errs': sim_errs,
             'invalid_cells': invalid_cells,
             'solver': self.solver,
-            'value_source': 'nn+tac' if used_nn_val else 'tac',
+            'value_source': value_source_str,
+            'public_value_weight': self.public_value_weight,
+            'public_value_fused_calls': int(leaf_meta['fused_calls']) if use_public_value else 0,
+            'public_value_nonterm_leaves': int(leaf_meta['nonterm_leaves']),
+            'public_value_terminal_leaves': int(leaf_meta['terminal_leaves']),
+            'public_value_pending_leaves': int(leaf_meta['pending_leaves']),
+            'public_value_unfused_reason': leaf_meta['unfused_reason'],
             'elapsed_ms': round(elapsed_ms, 2),
             # 严格固定原始行列顺序的对齐数据
             'me_action_ids': me_action_ids,
@@ -1331,6 +1434,8 @@ class SearchAgentV3:
             'me_evs': [float(v) for v in ev_me],
             'payoff_matrix': payoff_list,
             'world_payoff_matrices': world_payoff_list,
+            't_world_matrices': t_world_mats,
+            'v_leaf_world_matrices': v_world_mats,
             # 仅用于人类展示的排序视图（不得用于拼回矩阵）
             'ranked_candidates': ranked_candidates,
             'candidates': ranked_candidates,

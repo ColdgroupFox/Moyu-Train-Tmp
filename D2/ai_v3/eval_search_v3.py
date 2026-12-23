@@ -1,5 +1,6 @@
 """V3.4 本地 128 局独立换边考场对比与典型败局定点复盘脚本。"""
 import argparse
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 from pathlib import Path
@@ -17,6 +18,7 @@ from ai_v2.bots_v2 import HeuristicBotV2
 from ai_v3.env_v3 import LadderBattleEnvV3
 from ai_v3.model_v3 import collate_public_obs_v3, load_actor_bundle_v3
 from ai_v3.obs_v3 import read_realtime_mechanisms
+from ai_v3.public_value_v3 import compute_file_sha256, load_public_value_head
 from ai_v3.search_v3 import SearchAgentV3
 from ai_v3.skill_meta_v3 import is_guard_skill
 from ai_v3.train_ppo_v3 import fixed_eval_seeds
@@ -30,15 +32,61 @@ def _init_worker(cfg: dict):
     if d2_dir not in sys.path:
         sys.path.insert(0, d2_dir)
     _WORKER_STATE['cfg'] = cfg
-    _WORKER_STATE['model'] = load_actor_bundle_v3(cfg['checkpoint'], device='cpu')
+    ckpt_sha = compute_file_sha256(cfg['checkpoint'])
+    if cfg.get('expected_sha256') and ckpt_sha != cfg['expected_sha256'].lower():
+        raise ValueError(f"被测模型 SHA-256 不匹配: actual={ckpt_sha} expected={cfg['expected_sha256']}")
+    _WORKER_STATE['ckpt_sha'] = ckpt_sha
+    model = load_actor_bundle_v3(cfg['checkpoint'], device='cpu')
+    _WORKER_STATE['model'] = model
+
+    pv_w = float(cfg.get('public_value_weight', 0.0) or 0.0)
+    opp_pv_w = float(cfg.get('opp_public_value_weight', 0.0) or 0.0)
+    val_nn_w = float(cfg.get('value_nn_weight', 0.0) or 0.0)
+    if val_nn_w > 0.0 and (pv_w > 0.0 or opp_pv_w > 0.0):
+        raise ValueError('严禁同时启用旧特权 value_nn_weight 与新公开 public_value_weight')
+
+    _WORKER_STATE['pv_head'] = None
+    _WORKER_STATE['pv_sha'] = ''
+    if pv_w > 0.0:
+        pv_path = cfg.get('public_value_checkpoint') or ''
+        if not pv_path:
+            raise ValueError('public_value_weight > 0 但未提供 --public-value-checkpoint')
+        pv_head, _ = load_public_value_head(
+            pv_path, expected_actor=model, expected_actor_path=cfg['checkpoint'], device='cpu',
+        )
+        _WORKER_STATE['pv_head'] = pv_head
+        _WORKER_STATE['pv_sha'] = compute_file_sha256(pv_path)
+
     if cfg.get('v3_1_checkpoint') and Path(cfg['v3_1_checkpoint']).is_file():
         _WORKER_STATE['v3_1'] = load_actor_bundle_v3(cfg['v3_1_checkpoint'], device='cpu')
     else:
         _WORKER_STATE['v3_1'] = None
-    if cfg.get('opp_checkpoint') and Path(cfg['opp_checkpoint']).is_file():
-        _WORKER_STATE['opp_model'] = load_actor_bundle_v3(cfg['opp_checkpoint'], device='cpu')
-    else:
-        _WORKER_STATE['opp_model'] = None
+
+    _WORKER_STATE['opp_model'] = None
+    _WORKER_STATE['opp_ckpt_sha'] = ''
+    _WORKER_STATE['opp_pv_head'] = None
+    _WORKER_STATE['opp_pv_sha'] = ''
+    if cfg.get('opp_checkpoint'):
+        opp_p = Path(cfg['opp_checkpoint'])
+        if not opp_p.is_file():
+            raise FileNotFoundError(f'对手模型文件不存在: {opp_p}')
+        opp_sha = compute_file_sha256(opp_p)
+        if cfg.get('expected_opp_sha256') and opp_sha != cfg['expected_opp_sha256'].lower():
+            raise ValueError(f"对手模型 SHA-256 不匹配: actual={opp_sha} expected={cfg['expected_opp_sha256']}")
+        opp_model = load_actor_bundle_v3(opp_p, device='cpu')
+        _WORKER_STATE['opp_model'] = opp_model
+        _WORKER_STATE['opp_ckpt_sha'] = opp_sha
+        if opp_pv_w > 0.0:
+            opp_pv_path = cfg.get('opp_public_value_checkpoint') or ''
+            if not opp_pv_path:
+                raise ValueError('opp_public_value_weight > 0 但未提供 --opp-public-value-checkpoint')
+            opp_pv_head, _ = load_public_value_head(
+                opp_pv_path, expected_actor=opp_model, expected_actor_path=opp_p, device='cpu',
+            )
+            _WORKER_STATE['opp_pv_head'] = opp_pv_head
+            _WORKER_STATE['opp_pv_sha'] = compute_file_sha256(opp_pv_path)
+    elif opp_pv_w > 0.0:
+        raise ValueError('opp_public_value_weight > 0 但未提供 --opp-checkpoint')
 
 
 def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
@@ -73,6 +121,8 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             solver=cfg['solver'],
             time_budget_ms=cfg['time_budget_ms'],
             value_nn_weight=cfg['value_nn_weight'],
+            public_value_weight=float(cfg.get('public_value_weight', 0.0) or 0.0),
+            public_value_head=_WORKER_STATE.get('pv_head'),
             seed=g_seed + 777 + subject_side * 101,
         )
         search_agent.reset()
@@ -82,7 +132,9 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
     bot = HeuristicBotV2(seed=g_seed + 1 + opp_side * 17) if opp_kind == 'heuristic' else None
     opp_search_agent = None
     if opp_kind == 'opp_search':
-        opp_base = _WORKER_STATE.get('opp_model') or model
+        opp_base = _WORKER_STATE.get('opp_model')
+        if opp_base is None:
+            raise ValueError('opp_search 必须显式提供 --opp-checkpoint，严禁回退为被测模型自身')
         opp_search_agent = SearchAgentV3(
             opp_base,
             device='cpu',
@@ -94,13 +146,17 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             solver=cfg['solver'],
             time_budget_ms=cfg['time_budget_ms'],
             value_nn_weight=cfg['value_nn_weight'],
+            public_value_weight=float(cfg.get('opp_public_value_weight', 0.0) or 0.0),
+            public_value_head=_WORKER_STATE.get('opp_pv_head'),
             seed=g_seed + 1555 + opp_side * 103,
         )
         opp_search_agent.reset()
         opp_model = None
         h_opp = None
     elif opp_kind == 'opp_raw':
-        opp_model = _WORKER_STATE.get('opp_model') or model
+        opp_model = _WORKER_STATE.get('opp_model')
+        if opp_model is None:
+            raise ValueError('opp_raw 必须显式提供 --opp-checkpoint，严禁回退为被测模型自身')
         h_opp = opp_model.init_hidden(1, device='cpu')
     else:
         opp_model = model if opp_kind == 'raw' else (v3_1_model if opp_kind == 'v3_1' else None)
@@ -111,9 +167,18 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
     free_sw = active_sw = noop_guard = action_steps = 0
     overtook_cnt = changed_cnt = 0
     subj_sim_errs = opp_sim_errs = 0
-    subj_timeouts = opp_timeouts = 0
+    subj_invalid_cells = opp_invalid_cells = 0
+    subj_budget_aborts = opp_budget_aborts = 0
+    subj_wall_over_budget = opp_wall_over_budget = 0
     subj_worlds_done_sum = subj_search_calls = 0
     opp_worlds_done_sum = opp_search_calls = 0
+    subj_fused_calls = opp_fused_calls = 0
+    subj_nonterm_leaves = subj_terminal_leaves = 0
+    subj_val_sources: Counter = Counter()
+    opp_val_sources: Counter = Counter()
+    subj_unfused_reasons: Counter = Counter()
+    subj_worlds_hist: Counter = Counter()
+    opp_worlds_hist: Counter = Counter()
     search_ms_list: list[float] = []
     trace_highlights: list[str] = []
 
@@ -137,11 +202,23 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             a_subj = search_agent.select_action(g, subject_side, env.tracker, legal_subj, deterministic=True)
             s_info = search_agent.last_search_info
             subj_sim_errs += int(s_info.get('sim_errs', 0))
+            subj_invalid_cells += int(s_info.get('invalid_cells', 0))
             if s_info.get('reason') not in ('opp_pending', 'single_legal', 'no_legal'):
                 subj_search_calls += 1
-                subj_worlds_done_sum += int(s_info.get('worlds_done', 0))
-                if s_info.get('timed_out'):
-                    subj_timeouts += 1
+                wd = int(s_info.get('worlds_done', 0))
+                subj_worlds_done_sum += wd
+                subj_worlds_hist[str(wd)] += 1
+                if s_info.get('budget_aborted', s_info.get('timed_out')):
+                    subj_budget_aborts += 1
+                if s_info.get('wall_over_budget'):
+                    subj_wall_over_budget += 1
+                subj_fused_calls += int(s_info.get('public_value_fused_calls', 0))
+                subj_nonterm_leaves += int(s_info.get('public_value_nonterm_leaves', 0))
+                subj_terminal_leaves += int(s_info.get('public_value_terminal_leaves', 0))
+                if s_info.get('value_source'):
+                    subj_val_sources[str(s_info['value_source'])] += 1
+                if s_info.get('public_value_unfused_reason'):
+                    subj_unfused_reasons[str(s_info['public_value_unfused_reason'])] += 1
                 search_ms_list.append(float(s_info.get('elapsed_ms', 0.0)))
                 if s_info.get('active_switch_overtook_stay'):
                     overtook_cnt += 1
@@ -168,11 +245,19 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             a_opp = opp_search_agent.select_action(g, opp_side, env.tracker, legal_opp, deterministic=True)
             o_info = opp_search_agent.last_search_info
             opp_sim_errs += int(o_info.get('sim_errs', 0))
+            opp_invalid_cells += int(o_info.get('invalid_cells', 0))
             if o_info.get('reason') not in ('opp_pending', 'single_legal', 'no_legal'):
                 opp_search_calls += 1
-                opp_worlds_done_sum += int(o_info.get('worlds_done', 0))
-                if o_info.get('timed_out'):
-                    opp_timeouts += 1
+                owd = int(o_info.get('worlds_done', 0))
+                opp_worlds_done_sum += owd
+                opp_worlds_hist[str(owd)] += 1
+                if o_info.get('budget_aborted', o_info.get('timed_out')):
+                    opp_budget_aborts += 1
+                if o_info.get('wall_over_budget'):
+                    opp_wall_over_budget += 1
+                opp_fused_calls += int(o_info.get('public_value_fused_calls', 0))
+                if o_info.get('value_source'):
+                    opp_val_sources[str(o_info['value_source'])] += 1
         else:
             o_o = collate_public_obs_v3([pubs[opp_side]], device='cpu')
             mk_o = torch.tensor([masks[opp_side]], dtype=torch.bool, device='cpu')
@@ -212,6 +297,15 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
     else:
         subj_result = 0
 
+    if env.game.outcome in (0, 1):
+        term_reason = 'natural_ko'
+    elif env.game.outcome == 'draw':
+        term_reason = 'natural_draw'
+    elif raw_winner in (0, 1):
+        term_reason = 'max_turns_adjudication'
+    else:
+        term_reason = 'max_turns_draw'
+
     alive_pair = info['alive']
     subj_alive = (alive_pair[subject_side], alive_pair[opp_side])
     sim_errs = subj_sim_errs + opp_sim_errs
@@ -221,9 +315,17 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         'subject_side': subject_side,
         'team0_names': team0_names,
         'team1_names': team1_names,
+        'team0_sig': '|'.join(team0_names),
+        'team1_sig': '|'.join(team1_names),
+        'checkpoint_sha256': _WORKER_STATE.get('ckpt_sha', ''),
+        'opp_checkpoint_sha256': _WORKER_STATE.get('opp_ckpt_sha', ''),
+        'public_value_sha256': _WORKER_STATE.get('pv_sha', ''),
+        'public_value_weight': float(cfg.get('public_value_weight', 0.0) or 0.0),
+        'opp_public_value_weight': float(cfg.get('opp_public_value_weight', 0.0) or 0.0),
         'use_search': use_search,
         'result': subj_result,
         'winner': 0 if subj_result == 1 else (1 if subj_result == -1 else -1),
+        'term_reason': term_reason,
         'turns': int(info['turn']),
         'alive': subj_alive,
         'free_sw': free_sw,
@@ -236,12 +338,29 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         'subj_sim_errs': subj_sim_errs,
         'opp_sim_errs': opp_sim_errs,
         'sim_errs': sim_errs,
-        'subj_timeouts': subj_timeouts,
-        'opp_timeouts': opp_timeouts,
+        'subj_invalid_cells': subj_invalid_cells,
+        'opp_invalid_cells': opp_invalid_cells,
+        'subj_budget_aborts': subj_budget_aborts,
+        'opp_budget_aborts': opp_budget_aborts,
+        'subj_timeouts': subj_budget_aborts,
+        'opp_timeouts': opp_budget_aborts,
+        'subj_wall_over_budget': subj_wall_over_budget,
+        'opp_wall_over_budget': opp_wall_over_budget,
+        'subj_worlds_done_sum': subj_worlds_done_sum,
+        'opp_worlds_done_sum': opp_worlds_done_sum,
         'subj_worlds_done_avg': round(subj_worlds_done_sum / max(1, subj_search_calls), 3) if subj_search_calls else 0.0,
         'opp_worlds_done_avg': round(opp_worlds_done_sum / max(1, opp_search_calls), 3) if opp_search_calls else 0.0,
+        'subj_worlds_hist': dict(subj_worlds_hist),
+        'opp_worlds_hist': dict(opp_worlds_hist),
         'subj_search_calls': subj_search_calls,
         'opp_search_calls': opp_search_calls,
+        'subj_fused_calls': subj_fused_calls,
+        'opp_fused_calls': opp_fused_calls,
+        'subj_nonterm_leaves': subj_nonterm_leaves,
+        'subj_terminal_leaves': subj_terminal_leaves,
+        'subj_value_sources': dict(subj_val_sources),
+        'opp_value_sources': dict(opp_val_sources),
+        'subj_unfused_reasons': dict(subj_unfused_reasons),
     }
     if cfg.get('record_log'):
         res['report_md'] = env.format_battle_report_md()
@@ -253,22 +372,47 @@ def compute_paired_seed_comparison(
     rows_a: list[dict],
     rows_b: list[dict],
     *,
+    strict_alignment: bool = False,
     n_boot: int = 10000,
     seed: int = 42,
 ) -> dict:
     """按种子合并两席位得分，计算 B - A 配对得分差及按种子成组 bootstrap 95% 置信区间。"""
-    def _group_scores(rows: list[dict]) -> dict[int, float]:
+    def _validate_and_group(rows: list[dict], label: str) -> tuple[dict[int, float], dict[tuple[int, int], dict]]:
         by_s: dict[int, list[float]] = {}
+        by_key: dict[tuple[int, int], dict] = {}
         for r in rows:
+            sd = int(r['seed'])
+            side = int(r.get('subject_side', -1))
+            if strict_alignment:
+                key = (sd, side)
+                if side not in (0, 1):
+                    raise ValueError(f'{label} 存在非法席位: seed={sd}, subject_side={side}')
+                if key in by_key:
+                    raise ValueError(f'{label} 存在重复席位: seed={sd}, subject_side={side}')
+                by_key[key] = r
             res = int(r['result'])
             sc = 1.0 if res == 1 else (0.5 if res == 0 else 0.0)
-            by_s.setdefault(int(r['seed']), []).append(sc)
-        return {sd: float(np.mean(vs)) for sd, vs in by_s.items()}
+            by_s.setdefault(sd, []).append(sc)
+        if strict_alignment:
+            for sd, vs in by_s.items():
+                if len(vs) != 2 or (sd, 0) not in by_key or (sd, 1) not in by_key:
+                    raise ValueError(f'{label} 种子 {sd} 席位不完整 (count={len(vs)})')
+        return {sd: float(np.mean(vs)) for sd, vs in by_s.items()}, by_key
 
-    ga = _group_scores(rows_a)
-    gb = _group_scores(rows_b)
+    ga, ka = _validate_and_group(rows_a, 'A')
+    gb, kb = _validate_and_group(rows_b, 'B')
     if set(ga.keys()) != set(gb.keys()):
         raise ValueError(f'配对种子集合不一致: len(A)={len(ga)} len(B)={len(gb)}')
+    if strict_alignment:
+        for key in ka:
+            ra, rb = ka[key], kb[key]
+            if ra.get('team0_names') != rb.get('team0_names') or ra.get('team1_names') != rb.get('team1_names'):
+                raise ValueError(f'阵容不对齐: seed={key[0]}, side={key[1]}')
+            if ra.get('checkpoint_sha256') and rb.get('checkpoint_sha256') and ra['checkpoint_sha256'] != rb['checkpoint_sha256']:
+                raise ValueError(f'被测模型哈希不对齐: seed={key[0]}, side={key[1]}')
+            if ra.get('opp_checkpoint_sha256') and rb.get('opp_checkpoint_sha256') and ra['opp_checkpoint_sha256'] != rb['opp_checkpoint_sha256']:
+                raise ValueError(f'对手模型哈希不对齐: seed={key[0]}, side={key[1]}')
+
     seeds = sorted(ga.keys())
     diffs = np.array([gb[s] - ga[s] for s in seeds], dtype=np.float64)
     n = len(seeds)
@@ -290,6 +434,35 @@ def compute_paired_seed_comparison(
     }
 
 
+def compute_single_tier_vs_half_ci(
+    rows: list[dict],
+    *,
+    n_boot: int = 10000,
+    seed: int = 42,
+) -> dict:
+    """按种子合并两席位得分，计算单档相对 0.50 的 bootstrap 95% 置信区间。"""
+    by_s: dict[int, list[float]] = {}
+    for r in rows:
+        res = int(r['result'])
+        sc = 1.0 if res == 1 else (0.5 if res == 0 else 0.0)
+        by_s.setdefault(int(r['seed']), []).append(sc)
+    seeds = sorted(by_s.keys())
+    vals = np.array([float(np.mean(by_s[s])) - 0.5 for s in seeds], dtype=np.float64)
+    n = len(seeds)
+    rng = np.random.default_rng(seed)
+    boot_idx = rng.integers(0, n, size=(int(n_boot), n))
+    boot_means = vals[boot_idx].mean(axis=1)
+    ci_lo, ci_hi = np.percentile(boot_means, [2.5, 97.5])
+    return {
+        'num_seeds': n,
+        'score_rate': round(float(vals.mean() + 0.5), 5),
+        'diff_vs_half': round(float(vals.mean()), 5),
+        'ci95_low_score': round(float(ci_lo + 0.5), 5),
+        'ci95_high_score': round(float(ci_hi + 0.5), 5),
+        'above_half_significant': bool(ci_lo > 0.0),
+    }
+
+
 def _summarize(rows: list[dict]) -> dict:
     n = max(1, len(rows))
     wins = sum(1 for r in rows if r['result'] == 1)
@@ -308,6 +481,22 @@ def _summarize(rows: list[dict]) -> dict:
     s_cnt = len(all_ms)
     subj_calls = sum(r.get('subj_search_calls', 0) for r in rows)
     opp_calls = sum(r.get('opp_search_calls', 0) for r in rows)
+    subj_wd_sum = sum(r.get('subj_worlds_done_sum', 0) for r in rows)
+    opp_wd_sum = sum(r.get('opp_worlds_done_sum', 0) for r in rows)
+    subj_val_src: Counter = Counter()
+    opp_val_src: Counter = Counter()
+    subj_unfused: Counter = Counter()
+    subj_wh: Counter = Counter()
+    opp_wh: Counter = Counter()
+    term_cnt: Counter = Counter()
+    for r in rows:
+        subj_val_src.update(r.get('subj_value_sources', {}))
+        opp_val_src.update(r.get('opp_value_sources', {}))
+        subj_unfused.update(r.get('subj_unfused_reasons', {}))
+        subj_wh.update(r.get('subj_worlds_hist', {}))
+        opp_wh.update(r.get('opp_worlds_hist', {}))
+        if r.get('term_reason'):
+            term_cnt[str(r['term_reason'])] += 1
     return {
         'games': len(rows),
         'wins': wins,
@@ -319,6 +508,7 @@ def _summarize(rows: list[dict]) -> dict:
         'seat0_wr': s0_wr,
         'seat1_wr': s1_wr,
         'avg_turns': round(turns, 2),
+        'term_reasons': dict(term_cnt),
         'active_switch_num': act_sw,
         'active_switch_den': free_sw,
         'active_switch_rate': round(act_sw / max(1, free_sw), 4),
@@ -328,12 +518,27 @@ def _summarize(rows: list[dict]) -> dict:
         'subj_sim_errs': sum(r.get('subj_sim_errs', 0) for r in rows),
         'opp_sim_errs': sum(r.get('opp_sim_errs', 0) for r in rows),
         'sim_errs': sum(r['sim_errs'] for r in rows),
-        'subj_timeouts': sum(r.get('subj_timeouts', 0) for r in rows),
-        'opp_timeouts': sum(r.get('opp_timeouts', 0) for r in rows),
+        'subj_invalid_cells': sum(r.get('subj_invalid_cells', 0) for r in rows),
+        'opp_invalid_cells': sum(r.get('opp_invalid_cells', 0) for r in rows),
+        'subj_budget_aborts': sum(r.get('subj_budget_aborts', r.get('subj_timeouts', 0)) for r in rows),
+        'opp_budget_aborts': sum(r.get('opp_budget_aborts', r.get('opp_timeouts', 0)) for r in rows),
+        'subj_timeouts': sum(r.get('subj_budget_aborts', r.get('subj_timeouts', 0)) for r in rows),
+        'opp_timeouts': sum(r.get('opp_budget_aborts', r.get('opp_timeouts', 0)) for r in rows),
+        'subj_wall_over_budget': sum(r.get('subj_wall_over_budget', 0) for r in rows),
+        'opp_wall_over_budget': sum(r.get('opp_wall_over_budget', 0) for r in rows),
         'subj_search_calls': subj_calls,
         'opp_search_calls': opp_calls,
-        'subj_worlds_done_avg': round(float(np.mean([r['subj_worlds_done_avg'] for r in rows if r.get('subj_search_calls', 0) > 0])), 3) if subj_calls else 0.0,
-        'opp_worlds_done_avg': round(float(np.mean([r['opp_worlds_done_avg'] for r in rows if r.get('opp_search_calls', 0) > 0])), 3) if opp_calls else 0.0,
+        'subj_worlds_done_avg': round(subj_wd_sum / max(1, subj_calls), 4) if subj_calls else 0.0,
+        'opp_worlds_done_avg': round(opp_wd_sum / max(1, opp_calls), 4) if opp_calls else 0.0,
+        'subj_worlds_hist': dict(sorted(subj_wh.items())),
+        'opp_worlds_hist': dict(sorted(opp_wh.items())),
+        'subj_fused_calls': sum(r.get('subj_fused_calls', 0) for r in rows),
+        'opp_fused_calls': sum(r.get('opp_fused_calls', 0) for r in rows),
+        'subj_nonterm_leaves': sum(r.get('subj_nonterm_leaves', 0) for r in rows),
+        'subj_terminal_leaves': sum(r.get('subj_terminal_leaves', 0) for r in rows),
+        'subj_value_sources': dict(subj_val_src),
+        'opp_value_sources': dict(opp_val_src),
+        'subj_unfused_reasons': dict(subj_unfused),
         'switch_overtake_total': sum(r['overtook_cnt'] for r in rows),
         'changed_from_raw_rate': round(sum(r['changed_cnt'] for r in rows) / max(1, s_cnt), 4) if s_cnt else 0.0,
     }
@@ -356,6 +561,12 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
     return {
         'checkpoint': args.checkpoint,
         'opp_checkpoint': args.opp_checkpoint,
+        'expected_sha256': args.expected_sha256,
+        'expected_opp_sha256': args.expected_opp_sha256,
+        'public_value_checkpoint': args.public_value_checkpoint,
+        'public_value_weight': args.public_value_weight,
+        'opp_public_value_checkpoint': args.opp_public_value_checkpoint,
+        'opp_public_value_weight': args.opp_public_value_weight,
         'v3_1_checkpoint': args.v3_1_checkpoint,
         'mode': args.mode,
         'max_turns': args.max_turns,
@@ -493,6 +704,12 @@ def parse_args(argv=None):
     p.add_argument('--top-k-opp-moves', type=int, default=3)
     p.add_argument('--top-k-opp-switches', type=int, default=2)
     p.add_argument('--value-nn-weight', type=float, default=0.0)
+    p.add_argument('--public-value-checkpoint', type=str, default='')
+    p.add_argument('--public-value-weight', type=float, default=0.0)
+    p.add_argument('--opp-public-value-checkpoint', type=str, default='')
+    p.add_argument('--opp-public-value-weight', type=float, default=0.0)
+    p.add_argument('--expected-sha256', type=str, default='')
+    p.add_argument('--expected-opp-sha256', type=str, default='')
     p.add_argument('--solver', choices=('regret', 'expected'), default='regret')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)

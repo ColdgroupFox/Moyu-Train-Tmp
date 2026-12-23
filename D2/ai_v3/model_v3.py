@@ -209,6 +209,26 @@ class UniversalBattleACV3(nn.Module):
             nn.SiLU(),
             nn.Linear(128, 1),
         )
+        self.public_value_head = None
+        self.has_public_value = False
+
+    def attach_public_value_head(self, head: nn.Module) -> None:
+        in_dim = int(getattr(head, 'in_dim', self.hidden_dim))
+        if in_dim != self.hidden_dim:
+            raise ValueError(f'公开价值头维度不匹配: head={in_dim} actor={self.hidden_dim}')
+        head.eval()
+        for p in head.parameters():
+            p.requires_grad_(False)
+        self.public_value_head = head
+        self.has_public_value = True
+
+    def predict_public_value_from_feat(self, feat: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        if not self.has_public_value or self.public_value_head is None:
+            raise RuntimeError('未挂载有效的 public_value_head')
+        logits = self.public_value_head(feat)
+        probs = torch.sigmoid(logits)
+        v_leaf = 0.92 * (2.0 * probs - 1.0)
+        return logits, probs, v_leaf
 
     def init_hidden(self, batch_size: int, device=None) -> torch.Tensor:
         return torch.zeros(1, batch_size, self.hidden_dim, device=device)
@@ -736,6 +756,26 @@ class UniversalBattleACV32(nn.Module):
             nn.SiLU(),
             nn.Linear(128, 1),
         )
+        self.public_value_head = None
+        self.has_public_value = False
+
+    def attach_public_value_head(self, head: nn.Module) -> None:
+        in_dim = int(getattr(head, 'in_dim', self.hidden_dim))
+        if in_dim != self.hidden_dim:
+            raise ValueError(f'公开价值头维度不匹配: head={in_dim} actor={self.hidden_dim}')
+        head.eval()
+        for p in head.parameters():
+            p.requires_grad_(False)
+        self.public_value_head = head
+        self.has_public_value = True
+
+    def predict_public_value_from_feat(self, feat: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        if not self.has_public_value or self.public_value_head is None:
+            raise RuntimeError('未挂载有效的 public_value_head')
+        logits = self.public_value_head(feat)
+        probs = torch.sigmoid(logits)
+        v_leaf = 0.92 * (2.0 * probs - 1.0)
+        return logits, probs, v_leaf
 
     def init_hidden(self, batch_size: int, device=None) -> torch.Tensor:
         return torch.zeros(1, batch_size, self.hidden_dim, device=device)
@@ -1152,7 +1192,7 @@ class UniversalBattleACV32(nn.Module):
         state = {
             k: v.detach().cpu()
             for k, v in self.state_dict().items()
-            if not k.startswith('value_head.')
+            if not k.startswith('value_head.') and not k.startswith('public_value_head.')
         }
         torch.save({'arch': self.arch, 'actor_state_dict': state, 'config': dict(self.config)}, str(path))
 
@@ -1175,5 +1215,7 @@ def load_actor_bundle_v3(path: str | Path, device: str | torch.device = 'cpu'):
     model = build_model_v3(arch, **cfg).to(device)
     model.load_state_dict(sd, strict=False)
     model.has_trained_value = any(k.startswith('value_head.') for k in sd)
+    model.public_value_head = None
+    model.has_public_value = False
     model.eval()
     return model
