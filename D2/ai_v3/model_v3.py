@@ -359,6 +359,50 @@ class UniversalBattleACV3(nn.Module):
         )
         return logits, next_h
 
+    def forward_distill_seq(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        mask: torch.Tensor,
+        episode_ids: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """带梯度的按局连续 GRU 前向（供 V3.5 掩码分层蒸馏直接取各头原始 logits）。"""
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        feat = self._run_gru_by_episodes(emb, episode_ids)
+
+        gate_logits = self.gate_head(feat)
+        sk_emb = self.skill_emb(obs_dict['active_skill_ids'])
+        feat_sk = feat.unsqueeze(-2).expand(*feat.shape[:-1], 4, self.hidden_dim)
+        sk_logits = self.skill_scorer(torch.cat([feat_sk, sk_emb, obs_dict['active_skill_feats']], dim=-1)).squeeze(-1)
+
+        feat_sw = feat.unsqueeze(-2).expand(*feat.shape[:-1], 6, self.hidden_dim)
+        sw_logits = self.switch_scorer(torch.cat([feat_sw, own_tok], dim=-1)).squeeze(-1)
+
+        sk_mask = mask[..., :4]
+        sw_mask = mask[..., 4:10]
+        wt_mask = mask[..., 10:11]
+        cat_mask = torch.cat([
+            sk_mask.any(dim=-1, keepdim=True),
+            sw_mask.any(dim=-1, keepdim=True),
+            wt_mask,
+        ], dim=-1)
+        gate_lp = self._safe_masked_log_softmax(gate_logits, cat_mask)
+        sk_lp = self._safe_masked_log_softmax(sk_logits, sk_mask)
+        sw_lp = self._safe_masked_log_softmax(sw_logits, sw_mask)
+        joint_sk = torch.where(sk_mask, gate_lp[..., 0:1] + sk_lp, torch.full_like(sk_lp, -1e9))
+        joint_sw = torch.where(sw_mask, gate_lp[..., 1:2] + sw_lp, torch.full_like(sw_lp, -1e9))
+        joint_wt = torch.where(wt_mask, gate_lp[..., 2:3], torch.full_like(wt_mask, -1e9, dtype=gate_lp.dtype))
+        log_probs_legal = torch.cat([joint_sk, joint_sw, joint_wt], dim=-1)
+
+        return {
+            'gate_logits': gate_logits,
+            'sk_logits': sk_logits,
+            'sw_logits': sw_logits,
+            'log_probs_legal': log_probs_legal,
+            'opp_sw_logits': self.opp_switch_head(feat),
+            'opp_act_logits': self.opp_action_head(feat),
+            'feat': feat,
+        }
+
     @torch.no_grad()
     def forward_policy_and_opp_seq(
         self,
@@ -832,7 +876,6 @@ class UniversalBattleACV32(nn.Module):
         return log_probs, next_h
 
     @torch.no_grad()
-    @torch.no_grad()
     def act_with_opp_preds(
         self,
         obs_dict: dict[str, torch.Tensor],
@@ -935,6 +978,50 @@ class UniversalBattleACV32(nn.Module):
         for j, (s, e) in enumerate(spans):
             out[s:e] = out_pad[: e - s, j]
         return out
+
+    def forward_distill_seq(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        mask: torch.Tensor,
+        episode_ids: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """带梯度的按局连续 GRU 前向（供 V3.5 掩码分层蒸馏直接取各头原始 logits）。"""
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        feat = self._run_gru_by_episodes(emb, episode_ids)
+
+        gate_logits = self.gate_head(feat)
+        sk_emb = self.skill_emb(obs_dict['active_skill_ids'])
+        feat_sk = feat.unsqueeze(-2).expand(*feat.shape[:-1], 4, self.hidden_dim)
+        sk_logits = self.skill_scorer(torch.cat([feat_sk, sk_emb, obs_dict['active_skill_feats']], dim=-1)).squeeze(-1)
+
+        feat_sw = feat.unsqueeze(-2).expand(*feat.shape[:-1], 6, self.hidden_dim)
+        sw_logits = self.switch_scorer(torch.cat([feat_sw, own_tok], dim=-1)).squeeze(-1)
+
+        sk_mask = mask[..., :4]
+        sw_mask = mask[..., 4:10]
+        wt_mask = mask[..., 10:11]
+        cat_mask = torch.cat([
+            sk_mask.any(dim=-1, keepdim=True),
+            sw_mask.any(dim=-1, keepdim=True),
+            wt_mask,
+        ], dim=-1)
+        gate_lp = self._safe_masked_log_softmax(gate_logits, cat_mask)
+        sk_lp = self._safe_masked_log_softmax(sk_logits, sk_mask)
+        sw_lp = self._safe_masked_log_softmax(sw_logits, sw_mask)
+        joint_sk = torch.where(sk_mask, gate_lp[..., 0:1] + sk_lp, torch.full_like(sk_lp, -1e9))
+        joint_sw = torch.where(sw_mask, gate_lp[..., 1:2] + sw_lp, torch.full_like(sw_lp, -1e9))
+        joint_wt = torch.where(wt_mask, gate_lp[..., 2:3], torch.full_like(wt_mask, -1e9, dtype=gate_lp.dtype))
+        log_probs_legal = torch.cat([joint_sk, joint_sw, joint_wt], dim=-1)
+
+        return {
+            'gate_logits': gate_logits,
+            'sk_logits': sk_logits,
+            'sw_logits': sw_logits,
+            'log_probs_legal': log_probs_legal,
+            'opp_sw_logits': self.opp_switch_head(feat),
+            'opp_act_logits': self.opp_action_head(feat),
+            'feat': feat,
+        }
 
     @torch.no_grad()
     def forward_policy_and_opp_seq(

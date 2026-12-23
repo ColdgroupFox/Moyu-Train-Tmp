@@ -66,6 +66,22 @@ __all__ = [
 ]
 
 try:
+    from ai_v3.distill_train_v3 import (
+        build_calibrated_distill_targets,
+        compute_distill_sample_weight,
+        compute_masked_hierarchical_distill_loss,
+        compute_scene_weight,
+    )
+    __all__.extend([
+        'build_calibrated_distill_targets',
+        'compute_distill_sample_weight',
+        'compute_masked_hierarchical_distill_loss',
+        'compute_scene_weight',
+    ])
+except Exception:
+    pass
+
+try:
     from ai_v3.distill_schema_v3 import (
         SCHEMA_VERSION,
         build_distill_record,

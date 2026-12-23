@@ -32,10 +32,14 @@ from ai_v3 import (
     UniversalBattleACV3,
     UniversalBattleACV32,
     build_belief_state,
+    build_calibrated_distill_targets,
     build_distill_record,
     build_model_v3,
     collate_public_obs_v3,
+    compute_distill_sample_weight,
+    compute_masked_hierarchical_distill_loss,
     compute_potential,
+    compute_scene_weight,
     detect_scene_tags,
     evaluate_state_v3,
     extract_public_obs_v3,
@@ -733,6 +737,137 @@ class AiV3Tests(unittest.TestCase):
         self.assertEqual(ag2.last_search_info['sim_errs'], 0)
         self.assertEqual(len(ag2.last_search_info['world_payoff_matrices']), 2)
         self.assertEqual(len(pm1), len(ag2.last_search_info['payoff_matrix']))
+
+    def test_v35_masked_hierarchical_distill_loss_no_unsearched_penalty(self):
+        """验证掩码分层蒸馏损失对未搜索合法动作梯度严格为 0.0，且 gate/skill/switch 三头均有正常梯度。"""
+        gate_logits = torch.tensor([[0.1, -0.2, -1.0]], requires_grad=True)
+        sk_logits = torch.tensor([[0.4, 0.2, -0.1, 0.5]], requires_grad=True)
+        sw_logits = torch.tensor([[0.0, 0.3, -0.2, 0.1, 0.4, -0.5]], requires_grad=True)
+        log_probs_legal = torch.log_softmax(torch.zeros((1, ACTION_DIM)), dim=-1)
+
+        # 仅搜索技能 {0, 1} 与换宠 {1, 4}（即动作 5, 8）；未搜索技能 {2, 3} 与未搜索换宠 {0, 2, 3, 5}
+        searched = torch.zeros((1, ACTION_DIM), dtype=torch.bool)
+        searched[0, [0, 1, 5, 8]] = True
+        teacher_p = torch.zeros((1, ACTION_DIM))
+        teacher_p[0, 0] = 0.25
+        teacher_p[0, 1] = 0.15
+        teacher_p[0, 5] = 0.45
+        teacher_p[0, 8] = 0.15
+        raw_p = torch.full((1, ACTION_DIM), 1.0 / ACTION_DIM)
+        sup = torch.tensor([True])
+        w = torch.tensor([2.5])
+        pure_nat = torch.tensor([False])
+
+        losses = compute_masked_hierarchical_distill_loss(
+            gate_logits, sk_logits, sw_logits, log_probs_legal,
+            searched, teacher_p, raw_p, sup, w, pure_nat,
+            anchor_kl_coef=0.0,
+            switch_gate_pos_weight=4.0,
+            anchor_all_supervised=False,
+        )
+        g_gate, g_sk, g_sw = torch.autograd.grad(losses['total'], [gate_logits, sk_logits, sw_logits])
+        # 未搜索技能 2, 3 梯度严格为 0
+        self.assertEqual(float(g_sk[0, 2].item()), 0.0)
+        self.assertEqual(float(g_sk[0, 3].item()), 0.0)
+        # 已搜索技能 0, 1 梯度非零
+        self.assertGreater(float(g_sk[0, [0, 1]].abs().sum().item()), 1e-4)
+        # 未搜索换宠 0, 2, 3, 5 梯度严格为 0
+        for idx in (0, 2, 3, 5):
+            self.assertEqual(float(g_sw[0, idx].item()), 0.0)
+        # 已搜索换宠 1, 4 与门控梯度非零
+        self.assertGreater(float(g_sw[0, [1, 4]].abs().sum().item()), 1e-4)
+        self.assertGreater(float(g_gate[0, :2].abs().sum().item()), 1e-4)
+        self.assertEqual(compute_scene_weight(['natural']), 1.0)
+        self.assertEqual(compute_scene_weight(['natural', 'low_hp_kill']), 3.0)
+        self.assertEqual(compute_distill_sample_weight(['natural', 'stay_switch_divergence'], q_sw=0.02, ev_gap=0.005), 1.0)
+        self.assertEqual(compute_distill_sample_weight(['natural', 'stay_switch_divergence'], q_sw=0.50, ev_gap=0.005), 1.8)
+
+        # 验证 build_calibrated_distill_targets 未搜索位严格为 0，低差距保持 raw 偏好，高差距翻盘
+        rp_c = np.zeros((ACTION_DIM,), dtype=np.float32)
+        rp_c[0], rp_c[1], rp_c[2], rp_c[5] = 0.70, 0.20, 0.05, 0.05
+        sp_c = np.zeros((ACTION_DIM,), dtype=np.float32)
+        sp_c[1], sp_c[0], sp_c[5] = 0.90, 0.08, 0.02
+        op_c = np.zeros((ACTION_DIM,), dtype=np.float32)
+        op_c[0] = 1.0
+        tgt_lo, gap_lo = build_calibrated_distill_targets(
+            [0, 1, 5], [0], [[0.10], [0.105], [-0.20]], sp_c, rp_c, op_c, True,
+        )
+        self.assertEqual(float(tgt_lo[2]), 0.0)
+        self.assertGreater(float(tgt_lo[0]), float(tgt_lo[1]))
+        self.assertAlmostEqual(gap_lo, 0.005, places=5)
+        tgt_hi, gap_hi = build_calibrated_distill_targets(
+            [0, 1, 5], [0], [[0.10], [0.30], [-0.20]], sp_c, rp_c, op_c, True,
+        )
+        self.assertEqual(float(tgt_hi[2]), 0.0)
+        self.assertGreater(float(tgt_hi[1]), float(tgt_hi[0]))
+        self.assertAlmostEqual(gap_hi, 0.20, places=5)
+
+        # 验证 UniversalBattleACV32.forward_distill_seq 全链路可微
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
+        (pub0, _), _, (m0, _) = env.reset(seed=42)
+        out = model.forward_distill_seq(
+            collate_public_obs_v3([pub0]),
+            torch.tensor([m0], dtype=torch.bool),
+            episode_ids=torch.tensor([0], dtype=torch.long),
+        )
+        self.assertEqual(tuple(out['gate_logits'].shape), (1, 3))
+        self.assertEqual(tuple(out['sk_logits'].shape), (1, 4))
+        self.assertEqual(tuple(out['sw_logits'].shape), (1, 6))
+
+    def test_v35_distill_generate_train_reload_smoke(self):
+        """端到端冒烟：2 局迷你采集 (seed>=50000, sim_errs=0) -> 1 epoch 迷你蒸馏 -> 保存/重载推理。"""
+        from ai_v3 import generate_distill_v3, distill_train_v3
+        tmp_dir = Path(tempfile.mkdtemp(prefix='roco_v35_smoke_'))
+        try:
+            init_m = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+            init_pt = tmp_dir / 'init.pt'
+            init_m.export_actor_bundle(init_pt)
+
+            data_dir = tmp_dir / 'data'
+            manifest = generate_distill_v3.generate_dataset(
+                checkpoint=str(init_pt),
+                out_dir=data_dir,
+                target_steps=0,
+                max_games=2,
+                start_seed=50000,
+                max_turns=12,
+                worlds=1,
+                workers=1,
+                shard_games=2,
+                time_budget_ms=1000.0,
+            )
+            self.assertEqual(manifest['sim_errs'], 0)
+            self.assertGreaterEqual(manifest['total_steps'], 2)
+
+            out_pt = tmp_dir / 'v3_5_student.pt'
+            args = distill_train_v3.parse_args([
+                '--data-dir', str(data_dir),
+                '--init-checkpoint', str(init_pt),
+                '--human-demos', '__none__.npz',
+                '--out', str(out_pt),
+                '--epochs', '1',
+                '--batch-size', '32',
+                '--device', 'cpu',
+            ])
+            distill_train_v3.train_distill(args)
+            self.assertTrue(out_pt.is_file())
+
+            reloaded = load_actor_bundle_v3(out_pt, device='cpu')
+            self.assertEqual(reloaded.arch, 'v3_2')
+            env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=50001)
+            (pub0, _), _, (m0, _) = env.reset(seed=50001)
+            a, _, _, _, probs = reloaded.act(
+                collate_public_obs_v3([pub0]), None, torch.tensor([m0], dtype=torch.bool),
+                reloaded.init_hidden(1), deterministic=True,
+            )
+            self.assertTrue(torch.isfinite(probs).all())
+            ag = SearchAgentV3(reloaded, depth=1, num_worlds=1, seed=50001)
+            ag.reset()
+            a_s = ag.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+            self.assertTrue(0 <= a_s < ACTION_DIM)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 if __name__ == '__main__':

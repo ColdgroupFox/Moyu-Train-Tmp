@@ -31,10 +31,14 @@ def _init_worker(cfg: dict):
         sys.path.insert(0, d2_dir)
     _WORKER_STATE['cfg'] = cfg
     _WORKER_STATE['model'] = load_actor_bundle_v3(cfg['checkpoint'], device='cpu')
-    if cfg.get('v3_1_checkpoint'):
+    if cfg.get('v3_1_checkpoint') and Path(cfg['v3_1_checkpoint']).is_file():
         _WORKER_STATE['v3_1'] = load_actor_bundle_v3(cfg['v3_1_checkpoint'], device='cpu')
     else:
         _WORKER_STATE['v3_1'] = None
+    if cfg.get('opp_checkpoint') and Path(cfg['opp_checkpoint']).is_file():
+        _WORKER_STATE['opp_model'] = load_actor_bundle_v3(cfg['opp_checkpoint'], device='cpu')
+    else:
+        _WORKER_STATE['opp_model'] = None
 
 
 def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
@@ -74,8 +78,31 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         h_subj = model.init_hidden(1, device='cpu')
 
     bot = HeuristicBotV2(seed=g_seed + 1 + opp_side * 17) if opp_kind == 'heuristic' else None
-    opp_model = model if opp_kind == 'raw' else (v3_1_model if opp_kind == 'v3_1' else None)
-    h_opp = opp_model.init_hidden(1, device='cpu') if opp_model is not None else None
+    opp_search_agent = None
+    if opp_kind == 'opp_search':
+        opp_base = _WORKER_STATE.get('opp_model') or model
+        opp_search_agent = SearchAgentV3(
+            opp_base,
+            device='cpu',
+            depth=cfg['depth'],
+            num_worlds=cfg['worlds'],
+            top_k_me=cfg['top_k_me'],
+            top_k_opp_moves=cfg['top_k_opp_moves'],
+            top_k_opp_switches=cfg['top_k_opp_switches'],
+            solver=cfg['solver'],
+            time_budget_ms=cfg['time_budget_ms'],
+            value_nn_weight=cfg['value_nn_weight'],
+            seed=g_seed + 1555 + opp_side * 103,
+        )
+        opp_search_agent.reset()
+        opp_model = None
+        h_opp = None
+    elif opp_kind == 'opp_raw':
+        opp_model = _WORKER_STATE.get('opp_model') or model
+        h_opp = opp_model.init_hidden(1, device='cpu')
+    else:
+        opp_model = model if opp_kind == 'raw' else (v3_1_model if opp_kind == 'v3_1' else None)
+        h_opp = opp_model.init_hidden(1, device='cpu') if opp_model is not None else None
 
     done = False
     info = {'turn': 0, 'winner': -1, 'alive': (0, 0)}
@@ -127,6 +154,9 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
 
         if bot is not None:
             a_opp = bot.select_action(g, opp_side, legal_opp)
+        elif opp_search_agent is not None:
+            a_opp = opp_search_agent.select_action(g, opp_side, env.tracker, legal_opp, deterministic=True)
+            sim_errs += int(opp_search_agent.last_search_info.get('sim_errs', 0))
         else:
             o_o = collate_public_obs_v3([pubs[opp_side]], device='cpu')
             mk_o = torch.tensor([masks[opp_side]], dtype=torch.bool, device='cpu')
@@ -245,6 +275,7 @@ def _run_batch(cfg: dict, tasks: list[tuple[str, int, bool, int]], workers: int)
 def _base_cfg(args, *, record_log: bool = False) -> dict:
     return {
         'checkpoint': args.checkpoint,
+        'opp_checkpoint': args.opp_checkpoint,
         'v3_1_checkpoint': args.v3_1_checkpoint,
         'mode': args.mode,
         'max_turns': args.max_turns,
@@ -348,6 +379,7 @@ def run_benchmark(args):
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description='Roco AI V3.4 128 局独立换边考场对比与定点复盘')
     p.add_argument('--checkpoint', type=str, default=str(Path(__file__).parent / 'checkpoints' / 'v3_2_u480.pt'))
+    p.add_argument('--opp-checkpoint', type=str, default='')
     p.add_argument('--v3-1-checkpoint', type=str, default=str(Path(__file__).parent / 'checkpoints' / 'v3_1_u380.pt'))
     p.add_argument('--opponents', type=str, default='heuristic,raw,v3_1')
     p.add_argument('--mode', type=str, default='meta_teams')

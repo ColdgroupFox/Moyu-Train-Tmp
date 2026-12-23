@@ -62,16 +62,30 @@ def build_distill_record(
     *,
     final_outcome: float | None = None,
     scene_tags: list[str] | None = None,
+    opp_actual_act: int = -1,
+    supervise_search: bool = True,
 ) -> dict[str, Any]:
-    """构建单条严格对齐的 V3.5 搜索蒸馏样本记录。"""
-    me_ids = [int(x) for x in search_info['me_action_ids']]
-    opp_ids = [int(x) for x in search_info['opp_action_ids']]
-    lm = [bool(x) for x in search_info['legal_mask']]
-    sm = [bool(x) for x in search_info['searched_mask']]
-    sp = [float(x) for x in search_info['search_policy_probs']]
-    rp = [float(x) for x in search_info['raw_policy_probs']]
-    op = [float(x) for x in search_info['opp_prior_probs']]
-    pm = [[float(v) for v in row] for row in search_info['payoff_matrix']]
+    """构建单条严格对齐的 V3.5 搜索蒸馏样本记录（兼容非监督占位步以保持 GRU 时序连续）。"""
+    if supervise_search:
+        me_ids = [int(x) for x in search_info['me_action_ids']]
+        opp_ids = [int(x) for x in search_info['opp_action_ids']]
+        lm = [bool(x) for x in search_info['legal_mask']]
+        sm = [bool(x) for x in search_info['searched_mask']]
+        sp = [float(x) for x in search_info['search_policy_probs']]
+        rp = [float(x) for x in search_info['raw_policy_probs']]
+        op = [float(x) for x in search_info['opp_prior_probs']]
+        pm = [[float(v) for v in row] for row in search_info['payoff_matrix']]
+        chosen = int(search_info.get('action_id', me_ids[0] if me_ids else 10))
+    else:
+        lm = [bool(x) for x in search_info.get('legal_mask', [False] * 10 + [True])]
+        sm = [bool(x) for x in search_info.get('searched_mask', [False] * ACTION_DIM)]
+        me_ids = [int(x) for x in search_info.get('me_action_ids', [])]
+        opp_ids = [int(x) for x in search_info.get('opp_action_ids', [])]
+        sp = [float(x) for x in search_info.get('search_policy_probs', [0.0] * ACTION_DIM)]
+        rp = [float(x) for x in search_info.get('raw_policy_probs', [0.0] * ACTION_DIM)]
+        op = [float(x) for x in search_info.get('opp_prior_probs', [0.0] * ACTION_DIM)]
+        pm = [[float(v) for v in row] for row in search_info.get('payoff_matrix', [])]
+        chosen = int(search_info.get('action_id', 10))
 
     rec = {
         'obs': obs,
@@ -86,7 +100,9 @@ def build_distill_record(
         'search_switch_total_prob': float(sum(sp[4:10])),
         'raw_probs': rp,
         'opp_probs': op,
-        'chosen_action': int(search_info.get('action_id', me_ids[0] if me_ids else 10)),
+        'chosen_action': chosen,
+        'opp_actual_act': int(opp_actual_act),
+        'supervise_search': bool(supervise_search),
         'scene_tags': list(scene_tags) if scene_tags is not None else ['natural'],
         'final_outcome': None if final_outcome is None else float(final_outcome),
         'sim_errs': int(search_info.get('sim_errs', 0)),
@@ -98,7 +114,7 @@ def build_distill_record(
 
 
 def validate_distill_record(rec: dict[str, Any], *, tol: float = 1e-4) -> None:
-    """严格校验行列对齐、掩码一致性与概率分布合法性。"""
+    """严格校验行列对齐、掩码一致性与概率分布合法性（非监督占位步放宽矩阵要求）。"""
     me_ids = rec['me_action_ids']
     opp_ids = rec['opp_action_ids']
     pm = rec['payoff_matrix']
@@ -107,11 +123,15 @@ def validate_distill_record(rec: dict[str, Any], *, tol: float = 1e-4) -> None:
     sp = rec['search_probs']
     rp = rec['raw_probs']
     op = rec['opp_probs']
+    sup = bool(rec.get('supervise_search', True))
 
     if len(lm) != ACTION_DIM or len(sm) != ACTION_DIM:
         raise ValueError(f'mask 长度必须为 {ACTION_DIM}')
     if len(sp) != ACTION_DIM or len(rp) != ACTION_DIM or len(op) != ACTION_DIM:
         raise ValueError(f'probs 长度必须为 {ACTION_DIM}')
+
+    if not sup:
+        return
 
     # searched_mask 与 me_action_ids 严格一致，且必然是 legal_mask 子集
     expected_sm = [False] * ACTION_DIM
@@ -172,6 +192,8 @@ def save_distill_shard(path: str | Path, records: list[dict[str, Any]], meta: di
     payload['opp_probs'] = np.array([r['opp_probs'] for r in records], dtype=np.float32)
     payload['search_switch_total_prob'] = np.array([r['search_switch_total_prob'] for r in records], dtype=np.float32)
     payload['chosen_action'] = np.array([r['chosen_action'] for r in records], dtype=np.int64)
+    payload['opp_actual_act'] = np.array([r.get('opp_actual_act', -1) for r in records], dtype=np.int64)
+    payload['supervise_search'] = np.array([r.get('supervise_search', True) for r in records], dtype=bool)
     payload['sim_errs'] = np.array([r['sim_errs'] for r in records], dtype=np.int64)
     payload['timed_out'] = np.array([r['timed_out'] for r in records], dtype=bool)
     payload['did_depth2'] = np.array([r['did_depth2'] for r in records], dtype=bool)
@@ -200,6 +222,8 @@ def load_distill_shard(path: str | Path) -> tuple[list[dict[str, Any]], dict]:
     var_rows = json.loads(str(data['var_rows_json']))
     obs_keys = [k[4:] for k in data.files if k.startswith('obs_')]
     n = int(data['episode_id'].shape[0])
+    opp_act_arr = data['opp_actual_act'] if 'opp_actual_act' in data else np.full((n,), -1, dtype=np.int64)
+    sup_arr = data['supervise_search'] if 'supervise_search' in data else np.ones((n,), dtype=bool)
     records: list[dict[str, Any]] = []
     for i in range(n):
         obs = {k: data[f'obs_{k}'][i].tolist() for k in obs_keys}
@@ -218,6 +242,8 @@ def load_distill_shard(path: str | Path) -> tuple[list[dict[str, Any]], dict]:
             'raw_probs': [float(x) for x in data['raw_probs'][i].tolist()],
             'opp_probs': [float(x) for x in data['opp_probs'][i].tolist()],
             'chosen_action': int(data['chosen_action'][i]),
+            'opp_actual_act': int(opp_act_arr[i]),
+            'supervise_search': bool(sup_arr[i]),
             'scene_tags': vr['scene_tags'],
             'final_outcome': vr['final_outcome'],
             'sim_errs': int(data['sim_errs'][i]),
