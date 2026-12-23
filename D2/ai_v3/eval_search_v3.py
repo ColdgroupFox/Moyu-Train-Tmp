@@ -17,10 +17,8 @@ import torch
 from ai_v2.bots_v2 import HeuristicBotV2
 from ai_v3.env_v3 import LadderBattleEnvV3
 from ai_v3.model_v3 import collate_public_obs_v3, load_actor_bundle_v3
-from ai_v3.obs_v3 import read_realtime_mechanisms
 from ai_v3.public_value_v3 import compute_file_sha256, load_public_value_head
 from ai_v3.search_v3 import SearchAgentV3
-from ai_v3.skill_meta_v3 import is_guard_skill
 from ai_v3.train_ppo_v3 import fixed_eval_seeds
 
 _WORKER_STATE: dict = {}
@@ -123,6 +121,9 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             value_nn_weight=cfg['value_nn_weight'],
             public_value_weight=float(cfg.get('public_value_weight', 0.0) or 0.0),
             public_value_head=_WORKER_STATE.get('pv_head'),
+            cover_moves=cfg.get('cover_moves', False),
+            development=cfg.get('development', 'off'),
+            obs_version=cfg.get('obs_version', 'legacy'),
             seed=g_seed + 777 + subject_side * 101,
         )
         search_agent.reset()
@@ -180,6 +181,8 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
     subj_worlds_hist: Counter = Counter()
     opp_worlds_hist: Counter = Counter()
     search_ms_list: list[float] = []
+    guard_counts = Counter()
+    probes = forecast_aborts = 0
     trace_highlights: list[str] = []
 
     while not done:
@@ -191,16 +194,12 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         has_sk = any(c.startswith('m') for c in legal_subj)
         has_sw = any(c.startswith('s') for c in legal_subj)
         free_sw_opp_now = (not pending) and has_sk and has_sw
-        subj_active_b = g.battle.teams[subject_side].active
-        opp_active_b = g.battle.teams[opp_side].active
-        opp_hp_b = g.battle.teams[opp_side].members[opp_active_b].hp
-        opp_pos_b = sum(max(0, v) for v in g.battle.teams[opp_side].front.stages.values())
-        subj_skills_b = list(g.spec[subject_side][subj_active_b].skills)
-        mech_b = read_realtime_mechanisms(g, subject_side, subj_active_b, env.tracker.turns_on_field[subject_side])
 
         if use_search and search_agent is not None:
             a_subj = search_agent.select_action(g, subject_side, env.tracker, legal_subj, deterministic=True)
             s_info = search_agent.last_search_info
+            probes += s_info.get('forecast_probes', 0)
+            forecast_aborts += int(s_info.get('forecast_aborted', False))
             subj_sim_errs += int(s_info.get('sim_errs', 0))
             subj_invalid_cells += int(s_info.get('invalid_cells', 0))
             if s_info.get('reason') not in ('opp_pending', 'single_legal', 'no_legal'):
@@ -274,20 +273,10 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             free_sw += 1
             if cmd_subj.startswith('s'):
                 active_sw += 1
-        if (not pending) and cmd_subj.startswith('m') and len(cmd_subj) == 2 and cmd_subj[1].isdigit():
-            sk_i = int(cmd_subj[1])
-            if sk_i < len(subj_skills_b):
-                sk = subj_skills_b[sk_i]
-                opp_dmg = opp_hp_b - env.game.battle.teams[opp_side].members[opp_active_b].hp
-                opp_pos_a = sum(max(0, v) for v in env.game.battle.teams[opp_side].front.stages.values())
-                if (
-                    is_guard_skill(int(sk.sid))
-                    and int(getattr(sk, 'power', 0) or 0) <= 0
-                    and mech_b['is_immune_now']
-                    and opp_dmg <= 0
-                    and opp_pos_a >= opp_pos_b
-                ):
-                    noop_guard += 1
+        label = info['guard_diagnostics'][subject_side]
+        if label:
+            guard_counts[label] += 1
+            noop_guard += 1
 
     raw_winner = int(info['winner'])
     if raw_winner == subject_side:
@@ -330,7 +319,10 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         'alive': subj_alive,
         'free_sw': free_sw,
         'active_sw': active_sw,
+        'forecast_probes': probes,
+        'forecast_aborts': forecast_aborts,
         'noop_guard': noop_guard,
+        'guard_diagnostics': dict(guard_counts),
         'action_steps': action_steps,
         'search_ms_list': search_ms_list,
         'overtook_cnt': overtook_cnt,
@@ -475,6 +467,9 @@ def _summarize(rows: list[dict]) -> dict:
     turns = sum(r['turns'] for r in rows) / n
     free_sw = sum(r['free_sw'] for r in rows)
     act_sw = sum(r['active_sw'] for r in rows)
+    guard_counts = Counter()
+    for row in rows:
+        guard_counts.update(row.get('guard_diagnostics', {}))
     noop_g = sum(r['noop_guard'] for r in rows)
     act_steps = sum(r['action_steps'] for r in rows)
     all_ms = [x for r in rows for x in r['search_ms_list']]
@@ -512,6 +507,10 @@ def _summarize(rows: list[dict]) -> dict:
         'active_switch_num': act_sw,
         'active_switch_den': free_sw,
         'active_switch_rate': round(act_sw / max(1, free_sw), 4),
+        'guard_diagnostics': dict(guard_counts),
+        'forecast_probes': sum(r.get('forecast_probes', 0) for r in rows),
+        'forecast_aborts': sum(r.get('forecast_aborts', 0) for r in rows),
+        'guard_no_visible_gain_rate': guard_counts['no_visible_gain'] / max(1, act_steps),
         'repeat_noop_guard_rate': round(noop_g / max(1, act_steps), 4),
         'avg_search_ms': round(float(np.mean(all_ms)), 2) if s_cnt else 0.0,
         'p95_search_ms': round(float(np.percentile(all_ms, 95)), 2) if s_cnt else 0.0,
@@ -572,6 +571,9 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'max_turns': args.max_turns,
         'depth': args.depth,
         'worlds': args.worlds,
+        'development': getattr(args, 'development', 'off'),
+        'cover_moves': getattr(args, 'cover_moves', False),
+        'obs_version': getattr(args, 'obs_version', 'legacy'),
         'top_k_me': args.top_k_me,
         'top_k_opp_moves': args.top_k_opp_moves,
         'top_k_opp_switches': args.top_k_opp_switches,
@@ -580,6 +582,12 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'value_nn_weight': args.value_nn_weight,
         'record_log': record_log,
     }
+
+
+def _ablation_suffix(cfg):
+    mode = cfg.get('development', 'off')
+    return (('_allmoves' if cfg['cover_moves'] else '') + ('_b95' if cfg['obs_version'] == 'b95' else '')
+            + ('_' + mode if mode != 'off' else ''))
 
 
 def run_seed_review(args):
@@ -600,7 +608,7 @@ def run_seed_review(args):
         f"=== 定点复盘 (depth={args.depth}, worlds={args.worlds}, "
         f"opp={args.top_k_opp_moves}+{args.top_k_opp_switches}, solver={args.solver}, nn_w={args.value_nn_weight}) ==="
     )
-    print('| seed | 模式 | 胜负 | 回合 | 存活 | 主动换宠 | 无效防控 | 均耗时(ms) | 改招率 | sim_errs |')
+    print('| seed | 模式 | 胜负 | 回合 | 存活 | 主动换宠 | 重复防控旧口径 | 均耗时(ms) | 改招率 | sim_errs |')
     print('|---:|---|---|---:|---|---:|---:|---:|---:|---:|')
     for sd in seeds:
         for flag in (False, True):
@@ -616,7 +624,7 @@ def run_seed_review(args):
             if flag and r.get('highlights'):
                 md += '\n## V3.4 搜索改招关键回合摘要\n' + '\n'.join(f'- {ln}' for ln in r['highlights']) + '\n'
             tag = 'search' if flag else 'raw'
-            (report_dir / f'seed_{sd}_{tag}.md').write_text(md, encoding='utf-8')
+            (report_dir / f'seed_{sd}_{tag}{_ablation_suffix(cfg)}.md').write_text(md, encoding='utf-8')
     print(f'战报已保存至: {report_dir}')
 
 
@@ -626,6 +634,8 @@ def run_benchmark(args):
         print(f'[Warn] 未找到 v3_1 权重 ({args.v3_1_checkpoint})，跳过 v3_1 对抗')
         opps = [o for o in opps if o != 'v3_1']
 
+    if args.no_search and (args.cover_moves or args.obs_version != 'legacy' or getattr(args, 'development', 'off') != 'off'):
+        raise ValueError('观测和候选消融只适用于搜索')
     seeds = fixed_eval_seeds(args.games, args.eval_seed)
     sides = (0, 1) if args.swapped_sides else (0,)
     use_search = not args.no_search
@@ -644,8 +654,9 @@ def run_benchmark(args):
     per_game_all: dict[str, list[dict]] = {}
     report_dir = Path(args.report_dir)
     report_dir.mkdir(parents=True, exist_ok=True)
-    print('| 对手 | 局数 | 胜/平/负 | 胜率 | 得分率 | S0/S1胜率 | 主动换宠率 | 无效防控率 | 回合 | 均/P95(ms) | 改招率 | 换宠反超 | sim_errs |')
-    print('|---|---:|---|---:|---:|---|---:|---:|---:|---|---:|---:|---:|')
+    print('| 对手 | 局数 | 胜/平/负 | 胜率 | 得分率 | S0/S1胜率 | 主动换宠率 | 重复防控旧率 | 无可见收益率 | 回合 | 均/P95(ms) | 改招率 | 换宠反超 | sim_errs |')
+    print('|---|---:|---|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|')
+    suffix = _ablation_suffix(cfg)
     for opp in opps:
         tasks = [(opp, sd, use_search, sd_side) for sd in seeds for sd_side in sides]
         rows = _run_batch(cfg, tasks, workers=args.workers)
@@ -659,21 +670,21 @@ def run_benchmark(args):
             cr['p95_search_ms'] = round(float(np.percentile(ms_l, 95)), 2) if ms_l else 0.0
             compact_rows.append(cr)
         per_game_all[opp] = compact_rows
-        pg_path = report_dir / f'per_game_{opp}.jsonl'
+        pg_path = report_dir / f'per_game_{opp}{suffix}.jsonl'
         pg_path.write_text('\n'.join(json.dumps(cr, ensure_ascii=False) for cr in compact_rows) + '\n', encoding='utf-8')
         s1_txt = '-' if sm['seat1_wr'] is None else f"{sm['seat1_wr']:.3f}"
         s0s1 = f"{sm['seat0_wr']:.3f}/{s1_txt}"
         print(
             f"| vs {opp} | {sm['games']} | {sm['wins']}/{sm['draws']}/{sm['losses']} | "
             f"{sm['win_rate']:.4f} | {sm['score_rate']:.4f} | {s0s1} | "
-            f"{sm['active_switch_rate']:.4f} | {sm['repeat_noop_guard_rate']:.4f} | {sm['avg_turns']:.1f} | "
+            f"{sm['active_switch_rate']:.4f} | {sm['repeat_noop_guard_rate']:.4f} | {sm['guard_no_visible_gain_rate']:.4f} | {sm['avg_turns']:.1f} | "
             f"{sm['avg_search_ms']:.1f}/{sm['p95_search_ms']:.1f} | {sm['changed_from_raw_rate']:.3f} | "
             f"{sm['switch_overtake_total']} | {sm['sim_errs']} |",
             flush=True,
         )
     elapsed = time.perf_counter() - t0
     tag = 'raw' if args.no_search else f"d{args.depth}_w{args.worlds}_osw{args.top_k_opp_switches}_{args.solver}"
-    out_json = report_dir / f'eval_{total_games}g_{tag}.json'
+    out_json = report_dir / f'eval_{total_games}g_{tag}{suffix}.json'
     out_json.write_text(json.dumps({
         'cfg': cfg,
         'eval_seed': args.eval_seed,
@@ -711,6 +722,10 @@ def parse_args(argv=None):
     p.add_argument('--expected-sha256', type=str, default='')
     p.add_argument('--expected-opp-sha256', type=str, default='')
     p.add_argument('--solver', choices=('regret', 'expected'), default='regret')
+    p.add_argument('--development', choices=('off','progress','forecast','routes'), default='off',
+                   help='主方发育估值，仅支持 depth=1 且价值头关闭')
+    p.add_argument('--cover-moves', action='store_true', help='仅主方根搜索追加全部合法技能')
+    p.add_argument('--obs-version', choices=('legacy', 'b95'), default='legacy', help='仅主方搜索观测')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)
     p.add_argument('--max-turns', type=int, default=100)

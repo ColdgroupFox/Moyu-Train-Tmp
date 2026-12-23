@@ -1,5 +1,6 @@
 """离线技能结构化语义特征表（从 roco/all.json + ladder.sqlite 提取并缓存，训练零开销）。"""
 from contextlib import closing
+from functools import lru_cache
 import json
 from pathlib import Path
 import sqlite3
@@ -71,6 +72,7 @@ def _extract_flags_from_text(text: str) -> list[float]:
 def build_skill_meta_cache(
     all_json_path: Path = ALL_JSON_PATH,
     cache_path: Path = CACHE_PATH,
+    *, version='legacy',
 ) -> dict[str, list[float]]:
     """离线构建技能 ID -> 18 维语义向量并缓存至 JSON。"""
     text_by_name: dict[str, str] = {}
@@ -97,6 +99,10 @@ def build_skill_meta_cache(
             if tip and nm not in text_by_name:
                 text_by_name[nm] = str(tip)
 
+    if version not in ('legacy', 'b95'):
+        raise ValueError(version)
+    if version != 'legacy' and cache_path.resolve() == CACHE_PATH.resolve():
+        raise ValueError('新语义需要独立缓存文件')
     result: dict[str, list[float]] = {}
     uri = ladder.DB.resolve().as_uri() + '?mode=ro'
     with closing(sqlite3.connect(uri, uri=True)) as con:
@@ -155,6 +161,10 @@ def build_skill_meta_cache(
         flags = _extract_flags_from_text(text_by_name.get(sname, ''))
         result[key] = [is_phys, is_mag, is_status, round(p_norm, 4), round(pr_norm, 4)] + flags
 
+    if version == 'b95':
+        categories = _category_by_id()
+        result = {k: list(_typed_vector(tuple(vec), categories.get(int(k), '')))
+                  for k, vec in result.items()}
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     return result
@@ -175,11 +185,42 @@ def _ensure_loaded() -> dict[int, list[float]]:
     return _SKILL_SEM_CACHE
 
 
-def get_skill_semantic(sid: int, skill_obj=None) -> list[float]:
+# v95 derives a separate immutable view. Never regenerate the shipped legacy cache in place.
+@lru_cache(maxsize=4096)
+def _typed_vector(original: tuple, category: str) -> tuple:
+    codes = {'物理': 0, '魔法': 1, '变化': 2, '1': 0, '2': 1, '3': 2}
+    idx = codes.get(category)
+    if idx is None:
+        return original
+    return tuple(float(i == idx) for i in range(3)) + original[3:]
+
+
+@lru_cache(maxsize=1)
+def _category_by_id():
+    # Match ladder's DB -> plugin -> replay fallback. Actors use the compiled skill.
+    with closing(sqlite3.connect(ladder.DB.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        categories = {int(i): str(c) for i, c in db.execute(
+            'SELECT skill_id, damage_type FROM skills WHERE skill_id IS NOT NULL')}
+    for plugin in pets.REGISTRY.values():
+        for sid, meta in (getattr(plugin, 'extra_skill_meta', None) or {}).items():
+            if isinstance(meta, dict) and (meta.get('damage_type') or meta.get('category')):
+                categories.setdefault(int(sid), str(meta.get('damage_type') or meta['category']))
+    for key, mv in (ladder._replay_catalog()[1] or {}).items():
+        if isinstance(mv, dict) and (mv.get('damageType') or mv.get('category')):
+            categories.setdefault(int(key), str(mv.get('damageType') or mv['category']))
+    return categories
+
+
+def get_skill_semantic(sid: int, skill_obj=None, *, version='legacy') -> list[float]:
     """O(1) 返回指定技能的 18 维语义向量。"""
+    if version not in ('legacy', 'b95'):
+        raise ValueError(version)
     cache = _ensure_loaded()
     vec = cache.get(int(sid))
     if vec is not None:
+        if version == 'b95':
+            category = getattr(skill_obj, 'category', None) or _category_by_id().get(int(sid), '')
+            return list(_typed_vector(tuple(vec), str(category)))
         return list(vec)
     if skill_obj is not None:
         cat = getattr(skill_obj, 'category', '') or ''

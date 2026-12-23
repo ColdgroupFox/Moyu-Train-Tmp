@@ -79,6 +79,49 @@ def compute_potential(game, side: int, *, scale: float = 0.10, done: bool = Fals
     return scale * (r_own - r_opp)
 
 
+def _guard_snapshot(g, side, cmd):
+    """Only instrument possible legacy no-ops. Never sent to the policy or reward."""
+    if not cmd.startswith('m'):
+        return None
+    team = g.battle.teams[side]
+    skill = g.spec[side][team.active].skills[int(cmd[1:])]
+    if int(skill.power or 0) > 0 or not is_guard_skill(skill.sid):
+        return None
+    if not read_realtime_mechanisms(g, side, team.active)['is_immune_now']:
+        return None
+    return (skill.sid, _guard_state(g, side, team.active))
+
+
+def _guard_state(g, side, slot):
+    team = g.battle.teams[side]
+    m = g.memory[side][slot]
+    loc = m.get('local', {})
+    progress = tuple(m.get(k, 0) for k in (
+        'songs', 'melody', 'mana', 'resonance', 'douqi', 'baiduo', 'plucked_count'))
+    # Signed stats permit detection of cleansing negative stages too.
+    resources = tuple(x for p in team.members for x in (p.hp, p.shield)) + tuple(
+        x for pp in g.pp[side] for x in pp) + tuple(team.members[slot].stages.get(k, 0)
+        for k in ('攻击', '防御', '魔攻', '魔防', '速度', '命中', '闪避'))
+    return (progress, resources, frozenset(team.members[slot].ticks),
+            (g.fields.weather.active, g.fields.environment.active), loc.get('immune', -1))
+
+
+def _guard_result(g, side, slot, snapshot, events):
+    sid, (progress, resources, ticks, board, expiry) = snapshot
+    if not any(e.get('side') == side and e['event'] in ('效果', '改向效果')
+               and not e.get('detail', {}).get('follow')
+               and e.get('detail', {}).get('id') == sid for e in events):
+        return 'unexecuted'
+    after, res, now, fields, until = _guard_state(g, side, slot)
+    if any(b > a for a, b in zip(progress, after)):
+        return 'progress'
+    if any(b > a for a, b in zip(resources, res)) or ticks - now or fields != board:
+        return 'other_change'
+    if until > expiry:
+        return 'extension'
+    return 'no_visible_gain'
+
+
 class LadderBattleEnvV3:
     """V3.1 通用明牌 6v6 对战环境（PBRS 势函数塑形 + 专项行为诊断）。"""
 
@@ -98,6 +141,7 @@ class LadderBattleEnvV3:
         randomize_skills: bool = False,
         exact_cost: bool = True,
         record_log: bool = False,
+        obs_version: str = "legacy",
         seed: int = 0,
     ):
         self.mode = mode
@@ -113,6 +157,7 @@ class LadderBattleEnvV3:
         self.randomize_skills = randomize_skills
         self.exact_cost = exact_cost
         self.record_log = record_log
+        self.obs_version = obs_version
         self.rng = random.Random(seed)
         self.game: ManualGame | None = None
         self.tracker = EventTrackerV3()
@@ -147,8 +192,8 @@ class LadderBattleEnvV3:
 
     def _obs_bundle(self):
         g = self.game
-        pub0 = extract_public_obs_v3(g, 0, self.tracker)
-        pub1 = extract_public_obs_v3(g, 1, self.tracker)
+        pub0 = extract_public_obs_v3(g, 0, self.tracker, version=self.obs_version)
+        pub1 = extract_public_obs_v3(g, 1, self.tracker, version=self.obs_version)
         priv0 = extract_privileged_obs_v2(g, 0)
         priv1 = extract_privileged_obs_v2(g, 1)
         m0 = legal_mask(['wait'] if self.done else (self.legal_commands(0) or ['wait']))
@@ -263,8 +308,8 @@ class LadderBattleEnvV3:
             list(g.spec[0][active_before[0]].skills),
             list(g.spec[1][active_before[1]].skills),
         )
-        mech0_before = read_realtime_mechanisms(g, 0, active_before[0], self.tracker.turns_on_field[0])
-        opp_pos_stages_before = sum(max(0, v) for v in own_stages_before[1].values())
+        guards = (None, None) if pending else (
+            _guard_snapshot(g, 0, cmd0), _guard_snapshot(g, 1, cmd1))
         w_before = g.fields.weather.active
         e_before = g.fields.environment.active
         names_before = (g.spec[0][active_before[0]].name, g.spec[1][active_before[1]].name)
@@ -309,22 +354,17 @@ class LadderBattleEnvV3:
         has_sw0 = any(c.startswith('s') for c in legal0)
         free_switch_opp = (not pending) and has_sk0 and has_sw0
         active_switch = free_switch_opp and cmd0.startswith('s')
-        repeat_noop_guard = False
-        if (not pending) and cmd0.startswith('m') and len(cmd0) == 2 and cmd0[1].isdigit():
-            sk_i = int(cmd0[1])
-            if sk_i < len(own_skills_before[0]):
-                sk = own_skills_before[0][sk_i]
-                opp_slot_b = active_before[1]
-                opp_dmg = slot_hp_before[1][opp_slot_b] - g.battle.teams[1].members[opp_slot_b].hp
-                opp_pos_stages_after = sum(max(0, v) for v in g.battle.teams[1].front.stages.values())
-                if (
-                    is_guard_skill(int(sk.sid))
-                    and int(getattr(sk, 'power', 0) or 0) <= 0
-                    and mech0_before['is_immune_now']
-                    and opp_dmg <= 0
-                    and opp_pos_stages_after >= opp_pos_stages_before
-                ):
-                    repeat_noop_guard = True
+        guard_labels = ['', '']
+        for side, snapshot in enumerate(guards):
+            if snapshot is None:
+                continue
+            opp = 1 - side
+            target = g.battle.teams[opp]
+            if (target.members[active_before[opp]].hp >= slot_hp_before[opp][active_before[opp]]
+                    and sum(max(0, v) for v in target.front.stages.values()) >=
+                    sum(max(0, v) for v in own_stages_before[opp].values())):
+                guard_labels[side] = _guard_result(g, side, active_before[side], snapshot, events)
+        repeat_noop_guard = bool(guard_labels[0])
 
         if self.record_log:
             key_events = [
@@ -391,6 +431,7 @@ class LadderBattleEnvV3:
             'free_switch_opportunity': free_switch_opp,
             'active_switch': active_switch,
             'repeat_noop_guard': repeat_noop_guard,
+            'guard_diagnostics': tuple(guard_labels),
             'opp_public_act': -1 if pending else int(self.tracker.last_opp_public_action[0]),
         }
         pub, priv, masks = self._obs_bundle()

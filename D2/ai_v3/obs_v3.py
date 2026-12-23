@@ -4,7 +4,8 @@ from contextlib import closing
 from dataclasses import dataclass, field
 import sqlite3
 
-from affinity import relation as type_relation
+from functools import lru_cache
+from affinity import relation as _base_relation
 from ai_v2.obs_v2 import (
     ACTION_DIM,
     ACTIONS,
@@ -100,6 +101,7 @@ SLOT_SKILL_DYNAMIC_DIM = 5
 SLOT_FEAT_DIM_V3 = 6 + 5 + 6 + len(STATUSES) + (len(STAGE_KEYS) + 1) + 14 + 8 + (4 * SLOT_SKILL_DYNAMIC_DIM)  # 80
 SLOT_STATUS_START_V3 = 6 + 5 + 6  # 17
 SLOT_STATUS_END_V3 = SLOT_STATUS_START_V3 + len(STATUSES)  # 30
+SLOT_MECH_START_V3 = SLOT_STATUS_END_V3 + len(STAGE_KEYS) + 1
 SLOT_SKILLS_START_V3 = SLOT_FEAT_DIM_V3 - 4 * SLOT_SKILL_DYNAMIC_DIM  # 60
 
 # active_skill_feats (30 维): 12 维动态槽位特征 + 18 维离线技能语义特征
@@ -117,11 +119,17 @@ _ENTRY_PROTECT_KEYS = ('aodou_entry_uses', 'entry_protect_uses')
 _DMG_RED_LOCAL_KEYS = ('zhiyao_buff', 'yaojie', 'xuanhua', 'changyu_fixed_red', 'zhengui', 'nahuo', 'tengwu')
 
 
+@lru_cache(maxsize=8192)
+def type_relation(element: str, defender_types: tuple[str, ...]) -> float:
+    """Cache only the static chart lookup. PP, form, field and boosts stay live."""
+    return float(_base_relation(element, defender_types))
+
+
 def zero_history() -> list[list[float]]:
     return [[0.0] * HISTORY_STEP_DIM for _ in range(HISTORY_LEN)]
 
 
-def read_realtime_mechanisms(game, side: int, slot: int, turns_on_field: int = 0) -> dict:
+def read_realtime_mechanisms(game, side: int, slot: int, turns_on_field: int = 0, *, version='legacy') -> dict:
     """直读引擎实时公开机制状态：免控、入场保护剩余次数、减伤/限伤与专属资源。"""
     team = game.battle.teams[side]
     subj = team.members[slot]
@@ -167,11 +175,14 @@ def read_realtime_mechanisms(game, side: int, slot: int, turns_on_field: int = 0
     # 4) 常见专属资源（归一化到 [0, 1]）
     douqi = min(1.0, max(0.0, float(mem.get('douqi', 0) or 0)) / 100.0)
     baiduo = min(1.0, max(0.0, float(mem.get('baiduo', 0) or 0)) / 5.0)
-    mana = min(1.0, max(0.0, float(mem.get('mana', 0) or 0)) / 10.0)
+    if version not in ('legacy', 'b95'):
+        raise ValueError(version)
+    mana_cap = 4.0 if version == 'b95' else 10.0
+    mana = min(1.0, max(0.0, float(mem.get('mana', 0) or 0)) / mana_cap)
     gangqi = min(1.0, max(0.0, float(mem.get('gangqi', 0) or 0)) / 6.0)
     melody = min(1.0, max(0.0, float(mem.get('melody', 0) or 0)) / 6.0)
     gongming = min(1.0, max(0.0, float(mem.get('gongming', mem.get('resonance', 0)) or 0)) / 4.0)
-    hunt_mark = min(1.0, max(0.0, float(mem.get('hunt_mark', 0) or 0)) / 8.0)
+    hunt_mark = min(1.0, max(0.0, float((loc if version == 'b95' else mem).get('hunt_mark', 0) or 0)) / 8.0)
     generic_res = min(
         1.0,
         max(
@@ -493,7 +504,7 @@ class EventTrackerV3:
             self.history[s].append(row)
 
 
-def _encode_slot_v3(game, viewer_side: int, target_side: int, slot: int, turns_on_field: int):
+def _encode_slot_v3(game, viewer_side: int, target_side: int, slot: int, turns_on_field: int, *, version='legacy'):
     is_own = (viewer_side == target_side)
     team = game.battle.teams[target_side]
     subj = team.members[slot]
@@ -540,7 +551,7 @@ def _encode_slot_v3(game, viewer_side: int, target_side: int, slot: int, turns_o
 
     status_vec = [1.0 if st in subj.ticks else 0.0 for st in STATUSES]
 
-    mech = read_realtime_mechanisms(game, target_side, slot, turns_on_field=turns_on_field)
+    mech = read_realtime_mechanisms(game, target_side, slot, turns_on_field=turns_on_field, version=version)
     if is_active:
         stage_vec = [subj.stages.get(k, 0) / 6.0 for k in STAGE_KEYS] + [subj.critical / 2.0]
         locked_flag = 1.0 if subj.locked else 0.0
@@ -581,7 +592,7 @@ def _encode_slot_v3(game, viewer_side: int, target_side: int, slot: int, turns_o
         cur_pp = pps[sk_idx] if sk_idx < len(pps) else 0
         max_pp = max(1, sk.pp)
         skill_ids.append(SKILL_VOCAB.get(int(sk.sid), 0))
-        skill_sem.append(get_skill_semantic(int(sk.sid), sk))
+        skill_sem.append(get_skill_semantic(int(sk.sid), sk, version=version))
         skill_dyn.extend([
             1.0,
             max(0.0, cur_pp) / max_pp,
@@ -672,7 +683,7 @@ def compute_matchup_6x6(game, side: int) -> list[list[list[float]]]:
     return mat
 
 
-def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None) -> dict:
+def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None, *, version='legacy') -> dict:
     """提取 V3.1 明牌 6v6 零泄露公开观测。"""
     opp = 1 - side
     w = game.fields.weather
@@ -724,7 +735,7 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
         tm = game.battle.teams[t_side]
         for idx in range(6):
             if idx < len(tm.members):
-                p_id, t_id, ty_id, sk_ids, sk_sem, sf = _encode_slot_v3(game, side, t_side, idx, t_turns)
+                p_id, t_id, ty_id, sk_ids, sk_sem, sf = _encode_slot_v3(game, side, t_side, idx, t_turns, version=version)
             else:
                 p_id, t_id, ty_id = 0, 0, [0, 0]
                 sk_ids = [0, 0, 0, 0]
@@ -750,11 +761,10 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
     own_pps = game.pp[side][own_act_idx]
     opp_front_pet = game.spec[opp][opp_team.active]
     opp_pub_types = tuple(opp_front_pet.types[:2]) if opp_front_pet.types else ()
-    own_mech = read_realtime_mechanisms(game, side, own_act_idx, turns_on_field=own_turns)
     own_loc = game.memory[side][own_act_idx].get('local', {})
     own_has_guard = 1.0 if (
-        own_mech['is_immune_now']
-        or own_mech['entry_protect_uses'] > 0
+        own_sf[own_act_idx][SLOT_MECH_START_V3 + 1]  # immune
+        or own_sf[own_act_idx][SLOT_MECH_START_V3 + 2] > 0  # entry uses
         or own_loc.get('negative', -1) >= game.turn
         or own_team.members[own_act_idx].immune_down
     ) else 0.0
@@ -795,7 +805,7 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
                 type_mult_norm = 0.25
         used_last = 1.0 if (last_own_act == sk_idx and consec_key is not None and consec_key[0] == own_act_idx) else 0.0
         repeat_ge2 = 1.0 if (consec_key == (own_act_idx, sk_idx) and consec_cnt >= 2) else 0.0
-        sem = get_skill_semantic(int(sk.sid), sk)
+        sem = get_skill_semantic(int(sk.sid), sk, version=version)
         active_skill_ids.append(SKILL_VOCAB.get(int(sk.sid), 0))
         active_skill_feats.append([
             is_phys, is_mag, is_status, power_norm, pp_ratio, pp_zero,

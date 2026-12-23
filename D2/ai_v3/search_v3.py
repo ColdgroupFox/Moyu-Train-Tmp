@@ -9,7 +9,8 @@ import time
 import numpy as np
 import torch
 
-from affinity import relation as type_relation
+from ai_v3.obs_v3 import type_relation
+from ai_v3 import development96 as dev96
 from ai_v2.obs_v2 import ACTION_DIM, ACTIONS, action_to_idx, extract_privileged_obs_v2, legal_mask
 from ai_v3.bots_v3 import SwitchPressBot
 from ai_v3.env_v3 import compute_team_resource_value
@@ -845,6 +846,9 @@ class SearchAgentV3:
         public_value_weight: float = 0.0,
         public_value_head: torch.nn.Module | None = None,
         store_leaf_components: bool = False,
+        cover_moves: bool = False,
+        obs_version: str = 'legacy',
+        development: str = 'off',
     ):
         self.model = model
         self.device = torch.device(device)
@@ -852,6 +856,17 @@ class SearchAgentV3:
         self.depth = max(1, min(2, int(depth)))
         self.num_worlds = max(1, int(num_worlds))
         self.top_k_me = max(1, int(top_k_me))
+        if development not in ('off', 'progress', 'forecast', 'routes'):
+            raise ValueError(development)
+        if development != 'off' and (depth != 1 or public_value_weight or value_nn_weight):
+            raise ValueError('development requires depth=1 and tactical leaves')
+        self.development = development
+        self.cover_moves = cover_moves
+        if obs_version not in ('legacy', 'b95'):
+            raise ValueError(obs_version)
+        if obs_version != 'legacy' and (public_value_weight or value_nn_weight):
+            raise ValueError('旧价值头仅兼容 legacy 观测')
+        self.obs_version = obs_version
         if top_k_opp is not None:
             self.top_k_opp_moves = max(1, int(top_k_opp) - 1)
             self.top_k_opp_switches = max(0, min(1, int(top_k_opp) - self.top_k_opp_moves))
@@ -891,6 +906,57 @@ class SearchAgentV3:
         self.h = self.model.init_hidden(1, device=self.device)
         self.last_search_info = {}
 
+    def _forecast96(self, leaves, side, columns, deadline):
+        """Two further turns on the modal reply in the middle world, all rows or none.
+
+        Continuation is deliberately cheap: greedy legal skills facing the most likely
+        offensive response. Never supply a real future command or read the live RNG.
+        """
+        increments = {}
+        probes = 0
+        for ix in columns:
+            state = leaves[ix]
+            changes = []
+            for depth in (1, 2):
+                if state is None or self._is_terminal_leaf(state) or _pending_sides(state):
+                    break
+                if time.perf_counter() >= deadline:
+                    return {}, probes, True
+                root = _fast_copy_game_shell(state)
+                seed = self.seed + side * 131 + state.turn * 997 + depth * 217
+                root.rng = random.Random(seed)
+                legal = [_legal_cmds_for(root, s) for s in (0, 1)]
+                me = [c for c in legal[side] if c.startswith('m')]
+                opp = legal[1-side]
+                if not me or not opp:
+                    break
+                prior = _heuristic_opp_action_probs(root, 1-side, opp)
+                reply = max(opp, key=lambda c: prior[action_to_idx(c)])
+                before = dev96.pair(root, side)
+                base = evaluate_state_v3(root, side)
+                best = None
+                for cmd in me:
+                    if time.perf_counter() >= deadline:
+                        return {}, probes, True
+                    child = _fast_copy_game_shell(root)
+                    child.rng = random.Random(seed)
+                    pair = (reply, cmd) if side else (cmd, reply)
+                    _step_sim(child, *pair)
+                    probes += 1
+                    tactical = evaluate_state_v3(child, side)
+                    gain = (0. if self._is_terminal_leaf(child) else
+                            dev96.adjustment(before, dev96.pair(child, side)))
+                    # Include near-term danger. Clip single-reply tactical outliers.
+                    change = gain + .4 * max(-.10, min(.10, tactical - base))
+                    if best is None or change > best[0]:
+                        best = (change, child)
+                change, state = best
+                changes.append(change * (.55 if depth == 1 else .25))
+            increments[ix] = max(-.025, min(.025, sum(changes)))
+        if time.perf_counter() >= deadline:
+            return {}, probes, True
+        return increments, probes, False
+
     def _world_profiles(self) -> list[str | float]:
         base = ['mid', 'high', 'low']
         if self.num_worlds <= 3:
@@ -901,7 +967,7 @@ class SearchAgentV3:
     def _root_forward(self, game, side: int, tracker: EventTrackerV3 | None, legal_cmds: list[str]):
         if self.h is None:
             self.h = self.model.init_hidden(1, device=self.device)
-        pub = extract_public_obs_v3(game, side, tracker)
+        pub = extract_public_obs_v3(game, side, tracker, version=self.obs_version)
         mk = legal_mask(legal_cmds or ['wait'])
         obs_t = collate_public_obs_v3([pub], device=self.device)
         mask_t = torch.tensor([mk], dtype=torch.bool, device=self.device)
@@ -972,10 +1038,10 @@ class SearchAgentV3:
                 tac_scores.append(tac)
                 if use_public_value:
                     tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
-                    obs_list.append(extract_public_obs_v3(sim_g, side, tr_i))
+                    obs_list.append(extract_public_obs_v3(sim_g, side, tr_i, version=self.obs_version))
                 elif use_nn_value:
                     tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
-                    obs_list.append(extract_public_obs_v3(sim_g, side, tr_i))
+                    obs_list.append(extract_public_obs_v3(sim_g, side, tr_i, version=self.obs_version))
                     priv_list.append(extract_privileged_obs_v2(sim_g, side))
 
         meta = {
@@ -1073,7 +1139,7 @@ class SearchAgentV3:
             return evaluate_state_v3(sim_g, side), 0
 
         # 从 ply-1 推进后的公开状态与 sim_tracker 编码，并严格串联 h_ply1
-        pub = extract_public_obs_v3(sim_g, side, sim_tracker)
+        pub = extract_public_obs_v3(sim_g, side, sim_tracker, version=self.obs_version)
         obs_t = collate_public_obs_v3([pub], device=self.device)
         mk_t = torch.tensor([legal_mask(me_legal)], dtype=torch.bool, device=self.device)
         if self.has_opp_head:
@@ -1190,6 +1256,13 @@ class SearchAgentV3:
             forced_switches=0 if pending else self.forced_switches,
             full_cover_threshold=self.full_cover_threshold,
         )
+        if self.cover_moves and not pending:
+            # Append only. Common matrix rows must keep their original RNG streams.
+            missing = [c for c in legal_cmds if c.startswith('m') and c not in a_me]
+            if missing:
+                a_me.extend(missing)
+                p_me = np.array([max(1e-6, float(own_probs[action_to_idx(c)])) for c in a_me])
+                p_me /= p_me.sum()
         opp_legal = _legal_cmds_for(game, 1 - side)
         a_opp, p_opp = _select_opp_candidates(
             game, 1 - side, opp_act, opp_sw,
@@ -1205,6 +1278,9 @@ class SearchAgentV3:
         root_h = self.h if self.h is not None else self.model.init_hidden(1, device=self.device)
         m, n = len(a_me), len(a_opp)
         world_mats: list[np.ndarray] = []
+        field_hits = set()
+        if self.development == 'routes':
+            from ai_v3 import routes97
         world_leaves: list[list] = []
         world_trackers: list[list[EventTrackerV3 | None]] = []
         timed_out = False
@@ -1226,7 +1302,10 @@ class SearchAgentV3:
                     tr_w = _clone_tracker(tracker) if need_trackers else None
                     c0, c1 = (cm, co) if side == 0 else (co, cm)
                     try:
-                        _step_sim_with_tracker(sim_g, tr_w, c0, c1)
+                        events = _step_sim_with_tracker(sim_g, tr_w, c0, c1)
+                        if self.development == 'routes' and routes97.changes_field_on_hit(
+                                events, side, sim_g.common_field()):
+                            field_hits.add((w_idx, i*n+j))
                         leaves_w.append(sim_g)
                         trackers_w.append(tr_w)
                     except Exception:
@@ -1245,6 +1324,50 @@ class SearchAgentV3:
             use_public_value=use_public_value,
         )
         n_worlds_done = len(world_leaves)
+        develop = self.development != 'off' and not pending
+        details = []
+        projected = np.zeros((m, n), dtype=float) if develop else None
+        probes = 0
+        route_info = {}
+        forecast_aborted = False
+        reverted = False
+        if develop:
+            base_flat = flat_scores.copy()
+            start = dev96.pair(game, side)
+            board = game.common_field()
+            for k, leaf in enumerate(flat_leaves):
+                if leaf is None:
+                    details.append(None)
+                    continue
+                end = dev96.pair(leaf, side)
+                extra = 0. if self._is_terminal_leaf(leaf) else dev96.adjustment(start, end)
+                desc = dev96.describe(start, end, board, leaf.common_field())
+                if extra:
+                    extra = max(-.92, min(.92, float(flat_scores[k]) + extra)) - flat_scores[k]
+                desc['development'] = extra
+                details.append(desc)
+                flat_scores[k] += extra
+            if self.development == 'routes' and not timed_out and not sim_errs:
+                gains, route_info, probes, forecast_aborted = routes97.project(
+                    self, game, side, world_leaves, a_me, a_opp, p_opp,
+                    t0 + self.time_budget_ms / 1000, field_hits)
+                if gains is not None:
+                    for ix, gain in enumerate(gains.flat):
+                        if gain:
+                            gain = min(gain, max(0., .92 - flat_scores[ix]))
+                            flat_scores[ix] += gain
+                            projected[ix//n % m, ix%n] += gain/n_worlds_done
+            if self.development == 'forecast' and not timed_out and not sim_errs:
+                # Only change the evaluated response column, not unseen worlds.
+                col = int(np.argmax(p_opp))
+                indices = [i*n+col for i in range(m)]
+                gains, probes, forecast_aborted = self._forecast96(
+                    world_leaves[0], side, indices, t0 + self.time_budget_ms / 1000)
+                for ix, gain in gains.items():
+                    if gain:
+                        gain = max(-.92, min(.92, float(flat_scores[ix]) + gain)) - flat_scores[ix]
+                    flat_scores[ix] += gain
+                    projected[ix//n, ix%n] = gain/n_worlds_done
         t_world_mats: list[list[list[float | None]]] | None = [] if self.store_leaf_components else None
         v_world_mats: list[list[list[float | None]]] | None = [] if self.store_leaf_components else None
         for w_idx in range(n_worlds_done):
@@ -1321,8 +1444,31 @@ class SearchAgentV3:
             payoff, p_me, p_opp, solver=self.solver, iters=self.regret_iters,
         )
 
+        def best_index(strategy, values):
+            return max(range(m), key=lambda i: (round(float(strategy[i]), 6), float(values[i]), float(p_me[i])))
+
+        # A speculative re-ranking smaller than the utility of one recovered slot
+        # cannot justify a new top pick. Restore the whole solution, including labels.
+        if develop and not sim_errs and not invalid_cells:
+            base_worlds = base_flat.reshape(n_worlds_done, m, n)
+            base_matrix = base_worlds.mean(axis=0)
+            bx, by, bev = solve_simultaneous_game(
+                base_matrix, p_me, p_opp, solver=self.solver, iters=self.regret_iters)
+            preferred = best_index(x_strat, ev_me)
+            previous = best_index(bx, bev)
+            margin = ev_me[preferred] - ev_me[previous]
+            if (preferred != previous and route_info.get('reason') == 'evaluated'
+                    and projected.any() and deterministic):
+                route_info['single_margin'] = float(margin)
+                margin = routes97.robust_margin(payoff, preferred, previous, by, y_strat)
+                route_info['paired_margin'] = margin
+            if preferred != previous and margin < .007:
+                reverted = True
+                payoff, world_mats = base_matrix, base_worlds
+                x_strat, y_strat, ev_me = bx, by, bev
+
         if deterministic:
-            best_i = max(range(m), key=lambda i: (round(float(x_strat[i]), 6), float(ev_me[i]), float(p_me[i])))
+            best_i = best_index(x_strat, ev_me)
         else:
             best_i = int(np.random.default_rng(self.seed + game.turn * 19 + side).choice(m, p=x_strat / x_strat.sum()))
 
@@ -1362,6 +1508,21 @@ class SearchAgentV3:
         if raw_sum > 0:
             raw_policy_probs = [v / raw_sum for v in raw_policy_probs]
 
+        if route_info.get('reason') == 'simulation_error':
+            sim_errs += 1
+        diagnostics = {}
+        if develop:
+            for i, cmd in enumerate(a_me):
+                row = {}
+                for w in range(n_worlds_done):
+                    for j in range(n):
+                        desc = details[w*m*n+i*n+j]
+                        if desc is not None:
+                            for key, value in desc.items():
+                                row[key] = row.get(key, 0.) + float(y_strat[j])*value/n_worlds_done
+                row['forecast'] = float(projected[i] @ y_strat)
+                diagnostics[cmd] = {key: round(value, 6) for key, value in row.items()}
+
         ranked_candidates = [
             {
                 'cmd': a_me[i],
@@ -1397,6 +1558,13 @@ class SearchAgentV3:
         wall_over_budget = bool(elapsed_ms > self.time_budget_ms)
         self.last_search_info = {
             'cmd': chosen_cmd,
+            'development_mode': self.development,
+            'development_reverted': reverted,
+            'milestones': dev96.milestones(game, side) if develop else [],
+            'action_outcomes': diagnostics,
+            **({'route_info': route_info} if self.development == 'routes' else {}),
+            'forecast_probes': probes,
+            'forecast_aborted': forecast_aborted,
             'action_id': action_to_idx(chosen_cmd),
             'raw_top_cmd': raw_top_cmd,
             'changed_from_raw': chosen_cmd != raw_top_cmd,
@@ -1410,7 +1578,7 @@ class SearchAgentV3:
             'sim_errs': sim_errs,
             'invalid_cells': invalid_cells,
             'solver': self.solver,
-            'value_source': value_source_str,
+            'value_source': ('tac+' + self.development if develop and not reverted else value_source_str),
             'public_value_weight': self.public_value_weight,
             'public_value_fused_calls': int(leaf_meta['fused_calls']) if use_public_value else 0,
             'public_value_nonterm_leaves': int(leaf_meta['nonterm_leaves']),
