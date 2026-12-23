@@ -528,11 +528,11 @@ def _encode_slot_v3(game, viewer_side: int, target_side: int, slot: int, turns_o
     else:
         own_stats = [0.0, 0.0, 0.0, 0.0, 0.0]
 
-    # 公开装备与守护兽摘要（两者在开场均为公开信息）
+    # 公开装备与守护兽摘要（两者在开场均为公开信息；亲密度按零泄露规则仅己方可见，保持维度不变）
     g_vals = tuple(getattr(pet, 'guardian', ()) or ())
     g_avg = (sum(g_vals[:5]) / 250.0) if g_vals else 0.0
     g_hp = (g_vals[0] / 50.0) if g_vals else 0.0
-    intimacy_norm = min(1.0, max(0.0, float(getattr(pet, 'intimacy', 0) or 0)) / 100.0)
+    intimacy_norm = (min(1.0, max(0.0, float(getattr(pet, 'intimacy', 0) or 0)) / 100.0) if is_own else 0.0)
     gear_hit = min(1.0, max(0.0, float(getattr(pet, 'hit', 0) or 0)) / 200.0)
     gear_dodge = min(1.0, max(0.0, float(getattr(pet, 'dodge', 0) or 0)) / 200.0)
     awake_flag = 1.0 if pet.awake else 0.0

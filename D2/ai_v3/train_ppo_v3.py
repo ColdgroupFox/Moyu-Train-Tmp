@@ -275,19 +275,25 @@ def _load_bc_demos_v3(path: Path, device: torch.device) -> tuple[dict, dict | No
             if not k.startswith(f'{prefix}_'):
                 continue
             name = k[len(prefix) + 1:]
-            if name in ('mask', 'action', 'opp_action', 'weight'):
+            if name in ('mask', 'action', 'opp_action', 'weight', 'episode_id', 'step_idx', 'supervise_mask'):
                 continue
             arr = data[k]
             dtype = torch.long if name.endswith('_ids') else torch.float32
             obs[name] = torch.from_numpy(arr).to(device=device, dtype=dtype)
         n = int(data[f'{prefix}_action'].shape[0])
         opp_arr = data[f'{prefix}_opp_action'] if f'{prefix}_opp_action' in data else np.full((n,), -1, dtype=np.int64)
+        ep_arr = data[f'{prefix}_episode_id'] if f'{prefix}_episode_id' in data else np.arange(n, dtype=np.int64)
+        st_arr = data[f'{prefix}_step_idx'] if f'{prefix}_step_idx' in data else np.zeros((n,), dtype=np.int64)
+        sup_arr = data[f'{prefix}_supervise_mask'] if f'{prefix}_supervise_mask' in data else np.ones((n,), dtype=bool)
         return {
             'obs': obs,
             'mask': torch.from_numpy(data[f'{prefix}_mask']).to(device=device, dtype=torch.bool),
             'action': torch.from_numpy(data[f'{prefix}_action']).to(device=device, dtype=torch.long),
             'opp_action': torch.from_numpy(opp_arr).to(device=device, dtype=torch.long),
             'weight': torch.from_numpy(data[f'{prefix}_weight']).to(device=device, dtype=torch.float32),
+            'episode_id': torch.from_numpy(ep_arr).to(device=device, dtype=torch.long),
+            'step_idx': torch.from_numpy(st_arr).to(device=device, dtype=torch.long),
+            'supervise_mask': torch.from_numpy(sup_arr).to(device=device, dtype=torch.bool),
         }
 
     tr = _split('train')
@@ -303,48 +309,146 @@ def _slice_bc_batch(split: dict, idx: torch.Tensor):
         split['action'][idx],
         split['opp_action'][idx],
         split['weight'][idx],
+        split['episode_id'][idx],
+        split['supervise_mask'][idx],
     )
 
 
+def _group_episode_spans(episode_ids: torch.Tensor) -> list[tuple[int, int]]:
+    ep_list = episode_ids.detach().cpu().tolist()
+    if not ep_list:
+        return []
+    spans: list[tuple[int, int]] = []
+    start = 0
+    for i in range(1, len(ep_list)):
+        if ep_list[i] != ep_list[start]:
+            spans.append((start, i))
+            start = i
+    spans.append((start, len(ep_list)))
+    return spans
+
+
+def _iter_episode_batches(episode_ids: torch.Tensor, max_batch_steps: int, rng: random.Random) -> list[torch.Tensor]:
+    """按整局打乱拼批，绝不打散局内步序，确保 GRU 连续记忆口径一致。"""
+    spans = _group_episode_spans(episode_ids)
+    rng.shuffle(spans)
+    batches: list[torch.Tensor] = []
+    cur: list[int] = []
+    for s, e in spans:
+        seg_len = e - s
+        if cur and len(cur) + seg_len > max_batch_steps:
+            batches.append(torch.tensor(cur, dtype=torch.long, device=episode_ids.device))
+            cur = []
+        cur.extend(range(s, e))
+    if cur:
+        batches.append(torch.tensor(cur, dtype=torch.long, device=episode_ids.device))
+    return batches
+
+
+def _binary_auroc(labels: np.ndarray, scores: np.ndarray) -> float | None:
+    """精确秩统计 AUROC（无 sklearn 依赖）；全正或全负返回 None。"""
+    y = np.asarray(labels, dtype=np.int64)
+    s = np.asarray(scores, dtype=np.float64)
+    n_pos = int((y == 1).sum())
+    n_neg = int((y == 0).sum())
+    if n_pos == 0 or n_neg == 0:
+        return None
+    order = np.argsort(s, kind='mergesort')
+    ranks = np.empty_like(s, dtype=np.float64)
+    i = 0
+    n = len(s)
+    while i < n:
+        j = i
+        while j + 1 < n and s[order[j + 1]] == s[order[i]]:
+            j += 1
+        avg_rank = 0.5 * (i + j) + 1.0
+        ranks[order[i : j + 1]] = avg_rank
+        i = j + 1
+    pos_rank_sum = float(ranks[y == 1].sum())
+    return (pos_rank_sum - n_pos * (n_pos + 1) / 2.0) / float(n_pos * n_neg)
+
+
 @torch.no_grad()
-def evaluate_bc_metrics_v3(model, val_split: dict | None, batch_size: int = 512) -> dict:
+def evaluate_bc_metrics_v3(model, val_split: dict | None, batch_size: int = 512, *, reset_every_step: bool = False) -> dict:
+    """按对局轨迹连续传递 GRU 隐状态评估真人验证集（仅在 episode_id 切换时清零）。"""
+    empty = {
+        'human_top1': None, 'human_switch_top1': None,
+        'own_switch_prob': None, 'opp_switch_prob': None,
+        'opp_switch_acc': None, 'opp_switch_auroc': None, 'opp_switch_brier': None,
+    }
     if val_split is None or val_split['action'].numel() == 0:
-        return {'human_top1': None, 'human_switch_top1': None, 'opp_switch_acc': None}
+        return empty
     was_training = model.training
     model.eval()
     try:
-        n = int(val_split['action'].shape[0])
-        correct = 0.0
+        ep_ids_all = val_split['episode_id']
+        spans = _group_episode_spans(ep_ids_all)
+        idx_batches: list[torch.Tensor] = []
+        cur: list[int] = []
+        for s, e in spans:
+            if cur and len(cur) + (e - s) > batch_size:
+                idx_batches.append(torch.tensor(cur, dtype=torch.long, device=ep_ids_all.device))
+                cur = []
+            cur.extend(range(s, e))
+        if cur:
+            idx_batches.append(torch.tensor(cur, dtype=torch.long, device=ep_ids_all.device))
+
+        correct = sup_total = 0.0
         sw_correct = sw_total = 0.0
+        own_sw_prob_sum = 0.0
         opp_sw_correct = opp_sw_total = 0.0
+        opp_sw_labels: list[int] = []
+        opp_sw_scores: list[float] = []
         has_opp_head = hasattr(model, 'predict_opponent_probs')
-        for start in range(0, n, batch_size):
-            end = min(n, start + batch_size)
-            idx = torch.arange(start, end, device=val_split['action'].device)
-            obs_b, mask_b, act_b, opp_b, _ = _slice_bc_batch(val_split, idx)
-            if getattr(model, 'arch', 'v3_1') == 'v3_2':
-                logits, _ = model.forward_policy_logits(obs_b, h=None, mask=mask_b)
+
+        for idx in idx_batches:
+            obs_b, mask_b, act_b, opp_b, _, ep_b, sup_b = _slice_bc_batch(val_split, idx)
+            use_ep = None if reset_every_step else ep_b
+            if hasattr(model, 'forward_policy_and_opp_seq'):
+                probs, sw_probs, _ = model.forward_policy_and_opp_seq(obs_b, mask_b, episode_ids=use_ep)
             else:
                 logits, _ = model.forward_policy_logits(obs_b, h=None)
                 logits = logits.masked_fill(~mask_b, -1e9)
-            preds = logits.argmax(dim=-1)
-            correct += float((preds == act_b).float().sum().item())
-            sw_m = act_b >= 4
-            if sw_m.any():
-                sw_correct += float((preds[sw_m] == act_b[sw_m]).float().sum().item())
-                sw_total += float(sw_m.sum().item())
-            if has_opp_head:
+                probs = torch.softmax(logits, dim=-1)
+                sw_probs = model.predict_opponent_probs(obs_b, h=None)[0] if has_opp_head else None
+
+            preds = probs.argmax(dim=-1)
+            if sup_b.any():
+                correct += float((preds[sup_b] == act_b[sup_b]).float().sum().item())
+                sup_total += float(sup_b.sum().item())
+                own_sw_prob_sum += float(probs[sup_b, 4:10].sum(dim=-1).sum().item())
+                sw_m = sup_b & (act_b >= 4)
+                if sw_m.any():
+                    sw_correct += float((preds[sw_m] == act_b[sw_m]).float().sum().item())
+                    sw_total += float(sw_m.sum().item())
+            if sw_probs is not None:
                 opp_v = opp_b >= 0
                 if opp_v.any():
-                    sw_probs, _ = model.predict_opponent_probs(obs_b, h=None)
                     opp_pred_sw = sw_probs.argmax(dim=-1)
                     opp_tgt_sw = (opp_b >= 4).long()
                     opp_sw_correct += float((opp_pred_sw[opp_v] == opp_tgt_sw[opp_v]).float().sum().item())
                     opp_sw_total += float(opp_v.sum().item())
+                    opp_sw_labels.extend(opp_tgt_sw[opp_v].cpu().tolist())
+                    opp_sw_scores.extend(sw_probs[opp_v, 1].cpu().tolist())
+
+        opp_auroc = None
+        opp_brier = None
+        opp_sw_prob = None
+        if opp_sw_labels:
+            y_arr = np.asarray(opp_sw_labels, dtype=np.float64)
+            p_arr = np.asarray(opp_sw_scores, dtype=np.float64)
+            opp_sw_prob = float(p_arr.mean())
+            opp_brier = float(((p_arr - y_arr) ** 2).mean())
+            opp_auroc = _binary_auroc(opp_sw_labels, opp_sw_scores)
+
         return {
-            'human_top1': correct / max(1, n),
+            'human_top1': (correct / sup_total) if sup_total > 0 else None,
             'human_switch_top1': (sw_correct / sw_total) if sw_total > 0 else None,
+            'own_switch_prob': (own_sw_prob_sum / sup_total) if sup_total > 0 else None,
+            'opp_switch_prob': opp_sw_prob,
             'opp_switch_acc': (opp_sw_correct / opp_sw_total) if opp_sw_total > 0 else None,
+            'opp_switch_auroc': opp_auroc,
+            'opp_switch_brier': opp_brier,
         }
     finally:
         if was_training:
@@ -370,43 +474,49 @@ def run_bc_pretrain_v3(
     seed: int = 42,
 ) -> dict:
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-    gen = torch.Generator(device=train_split['action'].device)
-    gen.manual_seed(seed)
-    n = int(train_split['action'].shape[0])
+    ep_rng = random.Random(seed)
     is_v32 = getattr(model, 'arch', 'v3_1') == 'v3_2'
     last_loss = last_tr_acc = 0.0
-    last_metrics = {'human_top1': None, 'human_switch_top1': None, 'opp_switch_acc': None}
+    last_metrics = {
+        'human_top1': None, 'human_switch_top1': None,
+        'own_switch_prob': None, 'opp_switch_prob': None,
+        'opp_switch_acc': None, 'opp_switch_auroc': None, 'opp_switch_brier': None,
+    }
     model.train()
     for ep in range(1, epochs + 1):
-        perm = torch.randperm(n, generator=gen, device=train_split['action'].device)
+        batches = _iter_episode_batches(train_split['episode_id'], max_batch_steps=batch_size, rng=ep_rng)
         ep_loss = ep_acc = 0.0
         cnt = 0
-        for start in range(0, n, batch_size):
-            idx = perm[start : start + batch_size]
-            obs_b, mask_b, act_b, opp_b, w_b = _slice_bc_batch(train_split, idx)
+        for idx in batches:
+            obs_b, mask_b, act_b, opp_b, w_b, ep_b, sup_b = _slice_bc_batch(train_split, idx)
             if is_v32:
                 loss, acc = model.compute_bc_loss(
                     obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing,
-                    opp_actions=opp_b, opp_pred_coef=opp_pred_coef,
+                    opp_actions=opp_b, opp_pred_coef=opp_pred_coef, episode_ids=ep_b,
                 )
             else:
-                loss, acc = model.compute_bc_loss(obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing)
+                loss, acc = model.compute_bc_loss(
+                    obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing,
+                    episode_ids=ep_b,
+                )
             opt.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
-            bs = int(idx.shape[0])
+            bs = int(sup_b.sum().item()) or 1
             ep_loss += float(loss.item()) * bs
             ep_acc += float(acc.item()) * bs
             cnt += bs
         last_loss = ep_loss / max(1, cnt)
         last_tr_acc = ep_acc / max(1, cnt)
         last_metrics = evaluate_bc_metrics_v3(model, val_split)
+        auroc_txt = f"{last_metrics['opp_switch_auroc']:.3f}" if last_metrics['opp_switch_auroc'] is not None else 'n/a'
         print(
             f"[BC-{getattr(model, 'arch', 'v3')}] epoch={ep:02d}/{epochs:02d} loss={last_loss:.4f} "
             f"train_top1={last_tr_acc:.3f} val_top1={last_metrics['human_top1']:.4f} "
             f"sw_top1={last_metrics['human_switch_top1'] if last_metrics['human_switch_top1'] is not None else 'n/a'} "
-            f"opp_sw_acc={last_metrics['opp_switch_acc'] if last_metrics['opp_switch_acc'] is not None else 'n/a'}",
+            f"opp_sw_acc={last_metrics['opp_switch_acc'] if last_metrics['opp_switch_acc'] is not None else 'n/a'} "
+            f"opp_auroc={auroc_txt}",
             flush=True,
         )
     return {
@@ -415,7 +525,11 @@ def run_bc_pretrain_v3(
         'bc_train_top1': round(last_tr_acc, 4),
         'bc_val_top1': round(last_metrics['human_top1'], 4) if last_metrics['human_top1'] is not None else None,
         'human_switch_top1': round(last_metrics['human_switch_top1'], 4) if last_metrics['human_switch_top1'] is not None else None,
+        'own_switch_prob': round(last_metrics['own_switch_prob'], 4) if last_metrics['own_switch_prob'] is not None else None,
+        'opp_switch_prob': round(last_metrics['opp_switch_prob'], 4) if last_metrics['opp_switch_prob'] is not None else None,
         'opp_switch_acc': round(last_metrics['opp_switch_acc'], 4) if last_metrics['opp_switch_acc'] is not None else None,
+        'opp_switch_auroc': round(last_metrics['opp_switch_auroc'], 4) if last_metrics['opp_switch_auroc'] is not None else None,
+        'opp_switch_brier': round(last_metrics['opp_switch_brier'], 4) if last_metrics['opp_switch_brier'] is not None else None,
     }
 
 
@@ -715,16 +829,18 @@ def train(args):
                         opp_losses.append(float(op_loss.item()))
 
                     if bc_aux_cur > 0.0 and bc_n > 0:
-                        b_sz = min(args.bc_batch_size, bc_n)
-                        b_idx = torch.randint(0, bc_n, (b_sz,), device=device)
-                        obs_b, mask_b, act_b, opp_b, w_b = _slice_bc_batch(bc_train, b_idx)
+                        b_idx = _iter_episode_batches(bc_train['episode_id'], max_batch_steps=args.bc_batch_size, rng=rng)[0]
+                        obs_b, mask_b, act_b, opp_b, w_b, ep_b, _ = _slice_bc_batch(bc_train, b_idx)
                         if is_v32:
                             aux_loss, _ = model.compute_bc_loss(
                                 obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing,
-                                opp_actions=opp_b, opp_pred_coef=args.opp_pred_coef,
+                                opp_actions=opp_b, opp_pred_coef=args.opp_pred_coef, episode_ids=ep_b,
                             )
                         else:
-                            aux_loss, _ = model.compute_bc_loss(obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing)
+                            aux_loss, _ = model.compute_bc_loss(
+                                obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing,
+                                episode_ids=ep_b,
+                            )
                         loss = loss + bc_aux_cur * aux_loss
                         bc_aux_vals.append(float(aux_loss.item()))
 
@@ -786,12 +902,9 @@ def train(args):
                 log_row['repeat_noop_guard_rate'] = round(r_heur['repeat_noop_guard_rate'], 4)
                 if bc_val is not None:
                     bm = evaluate_bc_metrics_v3(model, bc_val)
-                    if bm['human_top1'] is not None:
-                        log_row['human_top1'] = round(bm['human_top1'], 4)
-                    if bm['human_switch_top1'] is not None:
-                        log_row['human_switch_top1'] = round(bm['human_switch_top1'], 4)
-                    if bm['opp_switch_acc'] is not None:
-                        log_row['opp_switch_acc'] = round(bm['opp_switch_acc'], 4)
+                    for mk in ('human_top1', 'human_switch_top1', 'own_switch_prob', 'opp_switch_prob', 'opp_switch_acc', 'opp_switch_auroc', 'opp_switch_brier'):
+                        if bm.get(mk) is not None:
+                            log_row[mk] = round(bm[mk], 4)
                 if v2_path is not None:
                     rv2 = evaluate_vs_v2_baseline(
                         model, v2_path, games=args.eval_games, mode='meta_teams',

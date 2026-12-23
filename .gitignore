@@ -28,4 +28,5 @@ mini_collect/**/__pycache__/
 *.pt
 /D2/ai_v3/checkpoints/
 /D2/ai_v3/search_reports/
+/D2/ai_v3/distill_data/
 

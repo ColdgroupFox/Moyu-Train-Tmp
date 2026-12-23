@@ -32,15 +32,21 @@ from ai_v3 import (
     UniversalBattleACV3,
     UniversalBattleACV32,
     build_belief_state,
+    build_distill_record,
     build_model_v3,
     collate_public_obs_v3,
     compute_potential,
+    detect_scene_tags,
     evaluate_state_v3,
     extract_public_obs_v3,
+    generate_distill_smoke,
     get_skill_semantic,
     load_actor_bundle_v3,
+    load_distill_shard,
     read_realtime_mechanisms,
+    save_distill_shard,
     solve_simultaneous_game,
+    validate_distill_record,
 )
 from ai_v3 import play_cli_v3, train_ppo_v3
 from ai_v3.obs_v3 import SLOT_SKILLS_START_V3
@@ -561,9 +567,9 @@ class AiV3Tests(unittest.TestCase):
         env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
         env.reset(seed=42)
 
-        # has_trained_value=True -> nn+tac
+        # has_trained_value=True -> nn+tac（仅在显式 value_nn_weight > 0 时启用 NN 价值头）
         model.has_trained_value = True
-        ag_nn = SearchAgentV3(model, depth=1, num_worlds=2, time_budget_ms=2000.0, seed=1)
+        ag_nn = SearchAgentV3(model, depth=1, num_worlds=2, value_nn_weight=0.30, time_budget_ms=2000.0, seed=1)
         ag_nn.reset()
         ag_nn.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
         self.assertEqual(ag_nn.last_search_info['value_source'], 'nn+tac')
@@ -593,6 +599,140 @@ class AiV3Tests(unittest.TestCase):
         # play_cli_v3 非交互 dry-run 冒烟（若无权重则自动走临时模型）
         rc = play_cli_v3.main(['--mode', 'advisor', '--dry-run-turns', '3', '--depth', '1', '--worlds', '2', '--checkpoint', '__nonexistent__.pt'])
         self.assertEqual(rc, 0)
+
+    def test_v34_opp_intimacy_zero_leakage(self):
+        """敌方亲密度必须恒被屏蔽为 0.0，己方亲密度正常编码，维度严格保持不变。"""
+        from dataclasses import replace
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=7)
+        env.reset(seed=7)
+        g = env.game
+        pub_before = extract_public_obs_v3(g, 0, env.tracker)
+        self.assertEqual(len(pub_before['opp_slot_feats'][0]), SLOT_FEAT_DIM_V3)
+        for s in range(6):
+            self.assertEqual(pub_before['opp_slot_feats'][s][13], 0.0)
+
+        snap_before = json.dumps(pub_before, sort_keys=True)
+        g.spec = (
+            g.spec[0],
+            tuple(replace(sp, intimacy=100) for sp in g.spec[1]),
+        )
+        pub_after_opp = extract_public_obs_v3(g, 0, env.tracker)
+        self.assertEqual(snap_before, json.dumps(pub_after_opp, sort_keys=True))
+
+        # 己方亲密度变化应正常体现在 own_slot_feats[0][13]
+        g.spec = (
+            (replace(g.spec[0][0], intimacy=80),) + g.spec[0][1:],
+            g.spec[1],
+        )
+        pub_after_own = extract_public_obs_v3(g, 0, env.tracker)
+        self.assertAlmostEqual(pub_after_own['own_slot_feats'][0][13], 0.80, places=5)
+
+    def test_v34_bc_sequence_gru_episode_reset(self):
+        """验证 BC 序列前向按连续 episode_id 传递 GRU 隐状态，仅在 episode_id 切换时清零。"""
+        torch.manual_seed(29)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
+        (pub_a, _), _, (m_a, _) = env.reset(seed=42)
+        (pub_b, _), _, (m_b, _) = env.reset(seed=99)
+
+        # 拼装两局：[A, B] (ep=[0, 0]) 与 [B] 单独运行 (ep=[1])
+        obs_cat = collate_public_obs_v3([pub_a, pub_b, pub_b])
+        mask_cat = torch.tensor([m_a, m_b, m_b], dtype=torch.bool)
+        ep_cat = torch.tensor([0, 0, 1], dtype=torch.long)
+
+        obs_single = collate_public_obs_v3([pub_b])
+        mask_single = torch.tensor([m_b], dtype=torch.bool)
+        ep_single = torch.tensor([0], dtype=torch.long)
+
+        with torch.no_grad():
+            p_cat, sw_cat, _ = model.forward_policy_and_opp_seq(obs_cat, mask_cat, episode_ids=ep_cat)
+            p_single, sw_single, _ = model.forward_policy_and_opp_seq(obs_single, mask_single, episode_ids=ep_single)
+
+        # idx=2 是新 episode 的第 1 步，必须与单独运行 [B] 逐位一致
+        self.assertTrue(torch.allclose(p_cat[2], p_single[0], atol=1e-5))
+        self.assertTrue(torch.allclose(sw_cat[2], sw_single[0], atol=1e-5))
+        # idx=1 延续了 episode 0 中 A 的隐状态，应与单独运行 [B] 不同
+        self.assertGreater(float((p_cat[1] - p_single[0]).abs().max().item()), 1e-5)
+
+        # 验证 compute_bc_loss 接收 episode_ids 与 weight=0 占位屏蔽正常反传
+        act_t = torch.tensor([next(i for i, v in enumerate(m_a) if v), next(i for i, v in enumerate(m_b) if v), next(i for i, v in enumerate(m_b) if v)], dtype=torch.long)
+        w_t = torch.tensor([1.0, 0.0, 1.0], dtype=torch.float32)
+        loss, acc = model.compute_bc_loss(obs_cat, mask_cat, act_t, weights=w_t, episode_ids=ep_cat)
+        self.assertTrue(torch.isfinite(loss))
+        self.assertTrue(0.0 <= float(acc.item()) <= 1.0)
+
+    def test_v34_matrix_action_id_alignment_and_distill_io(self):
+        """验证 payoff_matrix 行列与 me_action_ids/opp_action_ids 严格对齐、searched_mask 准确、蒸馏分片无损回读。"""
+        torch.manual_seed(31)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.has_trained_value = False
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=42)
+        (pub0, _), _, _ = env.reset(seed=42)
+
+        ag = SearchAgentV3(model, depth=1, num_worlds=2, top_k_me=5, top_k_opp_moves=3, top_k_opp_switches=2, seed=55)
+        ag.reset()
+        ag.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+        info = ag.last_search_info
+
+        me_ids = info['me_action_ids']
+        opp_ids = info['opp_action_ids']
+        pm = info['payoff_matrix']
+        self.assertEqual(len(pm), len(me_ids))
+        self.assertEqual(len(pm[0]), len(opp_ids))
+        # 对手换宠位默认扩充至 2
+        self.assertGreaterEqual(sum(1 for aid in opp_ids if 4 <= aid < 10), 2)
+        # 未搜索合法动作概率必须为 0.0 且 searched_mask 为 False
+        for aid in range(ACTION_DIM):
+            if info['legal_mask'][aid] and aid not in me_ids:
+                self.assertFalse(info['searched_mask'][aid])
+                self.assertEqual(info['search_policy_probs'][aid], 0.0)
+
+        # 生成 1 局蒸馏冒烟样本并完整保存/回读校验
+        tmp_dir = Path(tempfile.mkdtemp(prefix='roco_v34_distill_'))
+        try:
+            shard_path = tmp_dir / 'smoke_shard.npz'
+            loaded, loaded_meta = generate_distill_smoke(model, num_games=1, max_steps_per_game=3, out_path=shard_path, seed=10000)
+            self.assertGreaterEqual(len(loaded), 1)
+            self.assertEqual(loaded_meta['num_records'], len(loaded))
+            for rec in loaded:
+                validate_distill_record(rec)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_v34_depth2_timeout_rollback_and_sim_errs(self):
+        """验证 depth=2 超时整层回退到完整 1-ply、以及正常 depth=2 使用推进后的 sim_tracker 与 h_ply1。"""
+        torch.manual_seed(37)
+        model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
+        model.has_trained_value = False
+        model.eval()
+        env = LadderBattleEnvV3(mode='meta_teams', team_pool=self.pool, seed=19)
+        env.reset(seed=19)
+        legal0 = env.legal_commands(0)
+
+        # 纯 1-ply 基准
+        ag1 = SearchAgentV3(model, depth=1, num_worlds=2, time_budget_ms=5000.0, seed=404)
+        ag1.reset()
+        act1 = ag1.select_action(env.game, 0, env.tracker, legal0, deterministic=True)
+        pm1 = ag1.last_search_info['payoff_matrix']
+
+        # depth=2 但预算 0ms：必须整层回退到完整 1-ply（只跑 1 个世界）
+        ag2_to = SearchAgentV3(model, depth=2, num_worlds=2, time_budget_ms=0.0, seed=404)
+        ag2_to.reset()
+        ag2_to.select_action(env.game, 0, env.tracker, legal0, deterministic=True)
+        self.assertFalse(ag2_to.last_search_info['did_depth2'])
+        self.assertTrue(ag2_to.last_search_info['depth2_fallback_to_ply1'])
+
+        # 正常预算 depth=2：成功展开所有已完成世界且无异常
+        ag2 = SearchAgentV3(model, depth=2, num_worlds=2, time_budget_ms=10000.0, seed=404)
+        ag2.reset()
+        ag2.select_action(env.game, 0, env.tracker, legal0, deterministic=True)
+        self.assertTrue(ag2.last_search_info['did_depth2'])
+        self.assertFalse(ag2.last_search_info['depth2_fallback_to_ply1'])
+        self.assertEqual(ag2.last_search_info['sim_errs'], 0)
+        self.assertEqual(len(ag2.last_search_info['world_payoff_matrices']), 2)
+        self.assertEqual(len(pm1), len(ag2.last_search_info['payoff_matrix']))
 
 
 if __name__ == '__main__':

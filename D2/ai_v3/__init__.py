@@ -66,6 +66,28 @@ __all__ = [
 ]
 
 try:
+    from ai_v3.distill_schema_v3 import (
+        SCHEMA_VERSION,
+        build_distill_record,
+        detect_scene_tags,
+        generate_distill_smoke,
+        load_distill_shard,
+        save_distill_shard,
+        validate_distill_record,
+    )
+    __all__.extend([
+        'SCHEMA_VERSION',
+        'build_distill_record',
+        'detect_scene_tags',
+        'generate_distill_smoke',
+        'load_distill_shard',
+        'save_distill_shard',
+        'validate_distill_record',
+    ])
+except Exception:
+    pass
+
+try:
     from ai_v3.search_v3 import (
         SearchAgentV3,
         build_belief_state,

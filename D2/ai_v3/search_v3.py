@@ -1,4 +1,5 @@
 """V3.3 零泄露同时行动博弈搜索器（1–2 步前瞻 + 信念采样 + 先验正则化后悔匹配）。"""
+from collections import deque
 from copy import deepcopy
 from dataclasses import replace
 import math
@@ -9,11 +10,18 @@ import numpy as np
 import torch
 
 from affinity import relation as type_relation
-from ai_v2.obs_v2 import ACTIONS, action_to_idx, extract_privileged_obs_v2, legal_mask
+from ai_v2.obs_v2 import ACTION_DIM, ACTIONS, action_to_idx, extract_privileged_obs_v2, legal_mask
 from ai_v3.bots_v3 import SwitchPressBot
 from ai_v3.env_v3 import compute_team_resource_value
 from ai_v3.model_v3 import collate_public_obs_v3
-from ai_v3.obs_v3 import EventTrackerV3, _max_skill_eff, extract_public_obs_v3, read_realtime_mechanisms
+from ai_v3.obs_v3 import (
+    HISTORY_LEN,
+    EventTrackerV3,
+    _max_skill_eff,
+    extract_public_obs_v3,
+    read_realtime_mechanisms,
+)
+from ai_v3.panel_infer_v3 import PanelInferV3, _StatInterval
 from ai_v3.skill_meta_v3 import is_clear_boost_skill
 from audit import Subject
 from lifecycle import Battle, Mark, Team
@@ -203,6 +211,72 @@ def _fast_copy_game_shell(game):
     return trial
 
 
+def _clone_panel_infer(infer: PanelInferV3) -> PanelInferV3:
+    out = object.__new__(PanelInferV3)
+    out.team_size = infer.team_size
+    new_slots = []
+    for arr in infer.slots:
+        if arr is None:
+            new_slots.append(None)
+        else:
+            new_slots.append([
+                _StatInterval(iv.init_lo, iv.init_hi, iv.lo, iv.hi, iv.obs_count)
+                for iv in arr
+            ])
+    out.slots = new_slots
+    return out
+
+
+def _clone_tracker(tracker: EventTrackerV3 | None) -> EventTrackerV3 | None:
+    if tracker is None:
+        return None
+    out = object.__new__(EventTrackerV3)
+    out.turns_on_field = tracker.turns_on_field.copy()
+    out.history = [deque((row.copy() for row in buf), maxlen=HISTORY_LEN) for buf in tracker.history]
+    out.last_own_action = tracker.last_own_action.copy()
+    out.last_opp_public_action = tracker.last_opp_public_action.copy()
+    out.consec_skill_key = tracker.consec_skill_key.copy()
+    out.consec_skill_count = tracker.consec_skill_count.copy()
+    out.last_turn_opp_hp_loss = tracker.last_turn_opp_hp_loss.copy()
+    out.last_turn_opp_new_status = tracker.last_turn_opp_new_status.copy()
+    out.infer = [_clone_panel_infer(tracker.infer[0]), _clone_panel_infer(tracker.infer[1])]
+    return out
+
+
+def _step_sim_with_tracker(sim_g, sim_tracker: EventTrackerV3 | None, cmd0: str, cmd1: str):
+    """在克隆信念世界上推进 1 步，并同步推进克隆 EventTrackerV3（供 2-ply 使用）。"""
+    if sim_tracker is None:
+        return _step_sim(sim_g, cmd0, cmd1)
+    pending = _pending_sides(sim_g)
+    active_before = (sim_g.battle.teams[0].active, sim_g.battle.teams[1].active)
+    slot_hp_before = ([m.hp for m in sim_g.battle.teams[0].members], [m.hp for m in sim_g.battle.teams[1].members])
+    slot_max_hp = ([m.maximum for m in sim_g.battle.teams[0].members], [m.maximum for m in sim_g.battle.teams[1].members])
+    sh_before = (sim_g.battle.teams[0].front.shield, sim_g.battle.teams[1].front.shield)
+    ticks_before = (set(sim_g.battle.teams[0].front.ticks.keys()), set(sim_g.battle.teams[1].front.ticks.keys()))
+    stages_before = (dict(sim_g.battle.teams[0].front.stages), dict(sim_g.battle.teams[1].front.stages))
+    skills_before = (list(sim_g.spec[0][active_before[0]].skills), list(sim_g.spec[1][active_before[1]].skills))
+    w_before = sim_g.fields.weather.active
+    e_before = sim_g.fields.environment.active
+
+    events = _step_sim(sim_g, cmd0, cmd1)
+    sim_tracker.update_from_events(
+        sim_g,
+        events,
+        (cmd0, cmd1),
+        active_before,
+        slot_hp_before,
+        slot_max_hp,
+        sh_before,
+        ticks_before,
+        is_replacement=bool(pending),
+        weather_changed=(sim_g.fields.weather.active != w_before),
+        env_changed=(sim_g.fields.environment.active != e_before),
+        own_stages_before=stages_before,
+        own_skills_before=skills_before,
+    )
+    return events
+
+
 def build_belief_state(
     game,
     side: int,
@@ -214,7 +288,8 @@ def build_belief_state(
     """构造零泄露信念克隆：
     - 绝不拷贝 game.rng 或 game.seed，使用独立 random.Random(sim_seed)；
     - 己方 6 宠保持真实 spec；
-    - 敌方 6 宠仅保留公开物种/血脉/技能/装备/守护兽，五维从 panel_infer_v3 区间按 world_profile 采样。
+    - 敌方 6 宠仅保留公开物种/血脉/技能/装备/守护兽，五维从 panel_infer_v3 区间按 world_profile 采样，
+      且同步清空隐藏 EV 与 intimacy。
     """
     opp = 1 - side
     trial = _fast_copy_game_shell(game)
@@ -237,7 +312,7 @@ def build_belief_state(
                     lo, hi, _, _ = infer.get_interval(slot, stat_name)
                     vals.append(max(1, int(round(lo + q * max(0.0, hi - lo)))) if hi > 0 else 100)
             atk, df, ma, md, spd = vals
-        # 仅保留公开信息（HP 最大值仍从 battle.teams[opp].members[slot].maximum 保留），清空隐藏 EV
+        # 仅保留公开信息（HP 最大值仍从 battle.teams[opp].members[slot].maximum 保留），清空隐藏 EV 与亲密度
         new_opp_spec.append(replace(
             pet,
             attack=atk,
@@ -246,6 +321,7 @@ def build_belief_state(
             resist=md,
             speed=spd,
             ev=(0, 0, 0, 0, 0, 0),
+            intimacy=0,
         ))
 
     if side == 0:
@@ -280,7 +356,12 @@ def _legal_cmds_for(game, side: int) -> list[str]:
 
 
 def _step_sim(game, cmd0: str, cmd1: str):
-    """在克隆信念世界上推进 1 步（支持常规行动阶段与阵亡补位阶段）。"""
+    """在克隆信念世界上推进 1 步（支持常规行动阶段与阵亡补位阶段）。
+
+    注意：phases.legal() 内部会调用 selection_plan(rng) 掷控制判定，
+    因此仅用当前信念世界自身的 game.rng 固定本次判定结果并把动作安全回退到合法集合
+    （例如被判定受控时自动转为 'wait'），既保留随机控制语义又避免虚假非法异常。
+    """
     pending = _pending_sides(game)
     if pending:
         cmds = (cmd0, cmd1)
@@ -296,7 +377,13 @@ def _step_sim(game, cmd0: str, cmd1: str):
             if game.outcome is not None:
                 break
         return []
-    return game.step_fast(cmd0, cmd1)
+    rng_state = game.rng.getstate()
+    l0 = game.legal(0)
+    l1 = game.legal(1)
+    eff0 = cmd0 if (not l0 or cmd0 in l0) else ('wait' if 'wait' in l0 else l0[0])
+    eff1 = cmd1 if (not l1 or cmd1 in l1) else ('wait' if 'wait' in l1 else l1[0])
+    game.rng.setstate(rng_state)
+    return game.step_fast(eff0, eff1)
 
 
 def _boost_threat(stages: dict, hp_ratio: float) -> float:
@@ -467,6 +554,12 @@ def _heuristic_opp_action_probs(game, opp_side: int, opp_legal: list[str]) -> np
     return probs
 
 
+def _is_critical_endgame(game, full_cover_threshold: int = 6) -> bool:
+    a0 = sum(1 for m in game.battle.teams[0].members if m.hp > 0)
+    a1 = sum(1 for m in game.battle.teams[1].members if m.hp > 0)
+    return min(a0, a1) <= 2
+
+
 def _select_own_candidates(
     game,
     side: int,
@@ -475,13 +568,17 @@ def _select_own_candidates(
     *,
     top_k_me: int = 5,
     forced_switches: int = 2,
+    full_cover_threshold: int = 6,
 ) -> tuple[list[str], np.ndarray]:
-    """裁剪己方候选动作：阵亡补位全量评估；常规回合 Top-3 合法动作 + 强制补入 Top-2 合法主动换宠。"""
+    """裁剪己方候选动作：
+    - 阵亡补位、关键残局（任一方存活 <=2）、或合法动作数 <= full_cover_threshold 时全量覆盖；
+    - 常规回合 Top-3 合法动作（确保至少 1 个高克制威力技）+ 强制补入 Top-2 合法主动换宠。
+    """
     if not legal_cmds:
         return ['wait'], np.array([1.0], dtype=np.float64)
 
     pending = _pending_sides(game)
-    if pending:
+    if pending or len(legal_cmds) <= full_cover_threshold or _is_critical_endgame(game, full_cover_threshold):
         cands = list(legal_cmds)
         priors = np.array([max(1e-6, float(own_probs[action_to_idx(c)])) for c in cands], dtype=np.float64)
         priors /= max(1e-12, priors.sum())
@@ -569,9 +666,14 @@ def _select_opp_candidates(
     opp_act_probs: np.ndarray,
     opp_sw_probs: np.ndarray | None = None,
     *,
-    top_k_opp: int = 4,
+    top_k_opp_moves: int = 3,
+    top_k_opp_switches: int = 2,
+    full_cover_threshold: int = 6,
 ) -> tuple[list[str], np.ndarray]:
-    """裁剪对手候选动作：Top-3 合法留场招式 + Top-1 合法换宠（严禁只取 argmax）。"""
+    """裁剪对手候选动作：
+    - 默认保留 Top-3 合法留场招式 + Top-2 合法换宠（不再只留 1 个换宠槽）；
+    - 当合法动作数 <= full_cover_threshold 或任一方存活 <= 2 只关键残局时，自动覆盖全部合法动作。
+    """
     opp_legal = _legal_cmds_for(game, opp_side)
     if not opp_legal:
         return ['wait'], np.array([1.0], dtype=np.float64)
@@ -590,46 +692,59 @@ def _select_opp_candidates(
             key=lambda c: _HELPER_BOT._switch_score(game, opp_side, int(c[1:]), me_pet, me_pps, me_types) if c.startswith('s') else 0.0,
             reverse=True,
         )
-        chosen = ranked[:max(1, top_k_opp)]
+        if len(ranked) <= full_cover_threshold or _is_critical_endgame(game, full_cover_threshold):
+            chosen = ranked
+        else:
+            chosen = ranked[:max(1, top_k_opp_moves + top_k_opp_switches)]
         priors = np.ones(len(chosen), dtype=np.float64) / len(chosen)
         return chosen, priors
 
     sk_cmds = [c for c in opp_legal if c.startswith('m') or c == 'wait']
     sw_cmds = [c for c in opp_legal if c.startswith('s')]
 
-    sk_ranked = sorted(sk_cmds, key=lambda c: float(opp_act_probs[action_to_idx(c)]), reverse=True)
-    sw_ranked = sorted(
-        sw_cmds,
-        key=lambda c: (
-            round(float(opp_act_probs[action_to_idx(c)]), 6),
-            _HELPER_BOT._switch_score(game, opp_side, int(c[1:]), me_pet, me_pps, me_types),
-        ),
-        reverse=True,
-    )
-
-    k_sk = max(1, top_k_opp - (1 if sw_ranked else 0))
-    chosen = sk_ranked[:k_sk]
-    if sw_ranked:
-        chosen.append(sw_ranked[0])
-    if len(chosen) < top_k_opp:
-        for c in sk_ranked[k_sk:]:
-            if len(chosen) >= top_k_opp:
-                break
-            chosen.append(c)
+    if len(opp_legal) <= full_cover_threshold or _is_critical_endgame(game, full_cover_threshold):
+        chosen = list(opp_legal)
+        chosen_sw = [c for c in chosen if c.startswith('s')]
+    else:
+        sk_ranked = sorted(sk_cmds, key=lambda c: float(opp_act_probs[action_to_idx(c)]), reverse=True)
+        sw_ranked = sorted(
+            sw_cmds,
+            key=lambda c: (
+                round(float(opp_act_probs[action_to_idx(c)]), 6),
+                _HELPER_BOT._switch_score(game, opp_side, int(c[1:]), me_pet, me_pps, me_types),
+            ),
+            reverse=True,
+        )
+        chosen = sk_ranked[:max(1, top_k_opp_moves)]
+        chosen_sw = sw_ranked[:max(0, top_k_opp_switches)]
+        chosen.extend(chosen_sw)
 
     priors = np.array([max(1e-5, float(opp_act_probs[action_to_idx(c)])) for c in chosen], dtype=np.float64)
-    # 若对手换宠概率头给出了显著换宠概率，确保 Top-1 换宠位不被淹没
-    if sw_ranked and opp_sw_probs is not None and len(opp_sw_probs) >= 2:
+    # 若对手换宠概率头给出了显著换宠概率，按相对得分把换宠总质量分配给全部入选换宠位（不再集中给单一替补）
+    if chosen_sw and opp_sw_probs is not None and len(opp_sw_probs) >= 2:
         sw_p = float(opp_sw_probs[1])
-        sw_idx = chosen.index(sw_ranked[0])
-        if sw_p > 0.05 and len(chosen) > 1:
-            stay_mask = np.ones(len(chosen), dtype=bool)
-            stay_mask[sw_idx] = False
-            stay_sum = float(priors[stay_mask].sum())
+        sw_idxs = [chosen.index(c) for c in chosen_sw]
+        stay_idxs = [i for i in range(len(chosen)) if i not in sw_idxs]
+        if sw_p > 0.05 and stay_idxs:
+            stay_sum = float(priors[stay_idxs].sum())
             if stay_sum > 0:
                 target_sw = max(0.05, min(0.65, sw_p))
-                priors[stay_mask] = priors[stay_mask] / stay_sum * (1.0 - target_sw)
-                priors[sw_idx] = target_sw
+                raw_sw = np.array([float(opp_act_probs[action_to_idx(c)]) for c in chosen_sw], dtype=np.float64)
+                if raw_sw.max() - raw_sw.min() < 1e-4:
+                    sw_scores = np.array([
+                        _HELPER_BOT._switch_score(game, opp_side, int(c[1:]), me_pet, me_pps, me_types)
+                        for c in chosen_sw
+                    ], dtype=np.float64)
+                    sw_scores = sw_scores - sw_scores.max()
+                    sw_w = np.exp(sw_scores)
+                    sw_w /= max(1e-12, sw_w.sum())
+                else:
+                    sw_w = np.maximum(1e-5, raw_sw)
+                    sw_w /= max(1e-12, sw_w.sum())
+                for local_i, g_i in enumerate(stay_idxs):
+                    priors[g_i] = priors[g_i] / stay_sum * (1.0 - target_sw)
+                for local_i, g_i in enumerate(sw_idxs):
+                    priors[g_i] = target_sw * float(sw_w[local_i])
     priors /= max(1e-12, priors.sum())
     return chosen, priors
 
@@ -707,7 +822,7 @@ def solve_simultaneous_game(
 
 
 class SearchAgentV3:
-    """V3.3 推理期同时行动博弈搜索智能体（兼容 V3.2 与 V3.1 权重）。"""
+    """V3.4 零泄露同时行动博弈搜索智能体（兼容 V3.2 与 V3.1 权重，默认 depth=1、value_nn_weight=0.0）。"""
 
     def __init__(
         self,
@@ -717,13 +832,16 @@ class SearchAgentV3:
         depth: int = 1,
         num_worlds: int = 3,
         top_k_me: int = 5,
-        top_k_opp: int = 4,
+        top_k_opp: int | None = None,
+        top_k_opp_moves: int = 3,
+        top_k_opp_switches: int = 2,
+        full_cover_threshold: int = 6,
         forced_switches: int = 2,
         solver: str = 'regret',
         regret_iters: int = 25,
         time_budget_ms: float = 250.0,
         seed: int = 12345,
-        value_nn_weight: float = 0.65,
+        value_nn_weight: float = 0.0,
     ):
         self.model = model
         self.device = torch.device(device)
@@ -731,13 +849,19 @@ class SearchAgentV3:
         self.depth = max(1, min(2, int(depth)))
         self.num_worlds = max(1, int(num_worlds))
         self.top_k_me = max(1, int(top_k_me))
-        self.top_k_opp = max(1, int(top_k_opp))
+        if top_k_opp is not None:
+            self.top_k_opp_moves = max(1, int(top_k_opp) - 1)
+            self.top_k_opp_switches = max(0, min(1, int(top_k_opp) - self.top_k_opp_moves))
+        else:
+            self.top_k_opp_moves = max(1, int(top_k_opp_moves))
+            self.top_k_opp_switches = max(0, int(top_k_opp_switches))
+        self.full_cover_threshold = max(0, int(full_cover_threshold))
         self.forced_switches = max(0, int(forced_switches))
         self.solver = solver
         self.regret_iters = int(regret_iters)
         self.time_budget_ms = float(time_budget_ms)
         self.seed = int(seed)
-        self.value_nn_weight = float(value_nn_weight)
+        self.value_nn_weight = max(0.0, min(1.0, float(value_nn_weight)))
         self.has_opp_head = hasattr(model, 'act_with_opp_preds')
         self.h: torch.Tensor | None = None
         self.last_search_info: dict = {}
@@ -781,14 +905,14 @@ class SearchAgentV3:
     def _score_leaves_batch(
         self,
         leaves: list,
+        leaf_trackers: list[EventTrackerV3 | None] | None,
         side: int,
-        tracker: EventTrackerV3 | None,
         root_h: torch.Tensor,
         *,
         use_nn_value: bool,
-    ) -> np.ndarray:
-        """批量评估叶子节点：终局精确值，非终局支持战术势能与训练过的 value_head 批量融合。"""
-        out = np.zeros(len(leaves), dtype=np.float64)
+    ) -> tuple[np.ndarray, bool]:
+        """批量评估叶子节点：异常格子记 NaN（绝不悄悄填 0.0）；非终局仅在 value_nn_weight > 0 时融合 NN 价值。"""
+        out = np.full(len(leaves), np.nan, dtype=np.float64)
         non_term_indices: list[int] = []
         tac_scores: list[float] = []
         obs_list: list[dict] = []
@@ -796,7 +920,6 @@ class SearchAgentV3:
 
         for idx, sim_g in enumerate(leaves):
             if sim_g is None:
-                out[idx] = 0.0
                 continue
             tac = evaluate_state_v3(sim_g, side)
             if sim_g.outcome is not None:
@@ -805,13 +928,14 @@ class SearchAgentV3:
                 non_term_indices.append(idx)
                 tac_scores.append(tac)
                 if use_nn_value:
-                    obs_list.append(extract_public_obs_v3(sim_g, side, tracker))
+                    tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
+                    obs_list.append(extract_public_obs_v3(sim_g, side, tr_i))
                     priv_list.append(extract_privileged_obs_v2(sim_g, side))
 
         if not non_term_indices:
-            return out
+            return out, False
 
-        if use_nn_value and obs_list:
+        if use_nn_value and self.value_nn_weight > 0.0 and obs_list:
             obs_b = collate_public_obs_v3(obs_list, device=self.device)
             priv_b = torch.tensor(priv_list, dtype=torch.float32, device=self.device)
             h_b = root_h.expand(1, len(obs_list), -1).contiguous()
@@ -821,75 +945,92 @@ class SearchAgentV3:
                 w = self.value_nn_weight
                 for local_i, g_idx in enumerate(non_term_indices):
                     out[g_idx] = w * nn_vals[local_i] + (1.0 - w) * tac_scores[local_i]
-                return out
+                return out, True
 
         for local_i, g_idx in enumerate(non_term_indices):
             out[g_idx] = tac_scores[local_i]
-        return out
+        return out, False
 
     @torch.no_grad()
     def _expand_depth2_branch(
         self,
         sim_g,
+        sim_tracker: EventTrackerV3 | None,
         side: int,
-        tracker: EventTrackerV3 | None,
         h_parent: torch.Tensor,
         *,
         use_nn_value: bool,
         sim_seed_base: int,
-    ) -> float:
-        """在 1-ply 选中的高价值分支上再执行 1 步轻量选择性展开。"""
-        if sim_g is None or sim_g.outcome is not None:
-            return 0.0 if sim_g is None else evaluate_state_v3(sim_g, side)
+    ) -> tuple[float | None, int]:
+        """在 1-ply 选中的高价值分支上使用推进后的 sim_tracker 与 h_ply1 执行 1 步展开。"""
+        if sim_g is None:
+            return None, 0
+        if sim_g.outcome is not None:
+            return evaluate_state_v3(sim_g, side), 0
         me_legal = _legal_cmds_for(sim_g, side)
         if not me_legal:
-            return evaluate_state_v3(sim_g, side)
+            return evaluate_state_v3(sim_g, side), 0
+
+        sim_errs = 0
         if _pending_sides(sim_g) and side not in _pending_sides(sim_g):
-            # 对手阵亡补位：直接取对手最优补位估算
             opp_legal = _legal_cmds_for(sim_g, 1 - side)
             if opp_legal:
                 opp_p = _heuristic_opp_action_probs(sim_g, 1 - side, opp_legal)
                 best_o = opp_legal[int(np.argmax([opp_p[action_to_idx(c)] for c in opp_legal]))]
                 s2 = _fast_copy_game_shell(sim_g)
                 s2.rng = random.Random(sim_seed_base + 17)
+                tr2 = _clone_tracker(sim_tracker)
                 c0, c1 = ('wait', best_o) if side == 0 else (best_o, 'wait')
-                _step_sim(s2, c0, c1)
-                return evaluate_state_v3(s2, side)
-            return evaluate_state_v3(sim_g, side)
+                try:
+                    _step_sim_with_tracker(s2, tr2, c0, c1)
+                    return evaluate_state_v3(s2, side), 0
+                except Exception:
+                    return None, 1
+            return evaluate_state_v3(sim_g, side), 0
 
-        pub = extract_public_obs_v3(sim_g, side, tracker)
+        # 从 ply-1 推进后的公开状态与 sim_tracker 编码，并严格串联 h_ply1
+        pub = extract_public_obs_v3(sim_g, side, sim_tracker)
         obs_t = collate_public_obs_v3([pub], device=self.device)
         mk_t = torch.tensor([legal_mask(me_legal)], dtype=torch.bool, device=self.device)
         if self.has_opp_head:
-            _, own_p_t, opp_sw_t, opp_act_t, _ = self.model.act_with_opp_preds(obs_t, mk_t, h_parent, deterministic=True)
+            _, own_p_t, opp_sw_t, opp_act_t, h_ply1 = self.model.act_with_opp_preds(obs_t, mk_t, h_parent, deterministic=True)
             own_p = own_p_t[0].cpu().numpy().astype(np.float64)
             opp_sw = opp_sw_t[0].cpu().numpy().astype(np.float64)
             opp_act = opp_act_t[0].cpu().numpy().astype(np.float64)
         else:
-            _, _, _, _, own_p_t = self.model.act(obs_t, None, mk_t, h_parent, deterministic=True)
+            _, _, _, h_ply1, own_p_t = self.model.act(obs_t, None, mk_t, h_parent, deterministic=True)
             own_p = own_p_t[0].cpu().numpy().astype(np.float64)
             opp_sw = None
             opp_act = _heuristic_opp_action_probs(sim_g, 1 - side, _legal_cmds_for(sim_g, 1 - side))
 
-        a_me, p_me = _select_own_candidates(sim_g, side, me_legal, own_p, top_k_me=3, forced_switches=1)
-        a_opp, p_opp = _select_opp_candidates(sim_g, 1 - side, opp_act, opp_sw, top_k_opp=2)
+        a_me, p_me = _select_own_candidates(sim_g, side, me_legal, own_p, top_k_me=3, forced_switches=1, full_cover_threshold=4)
+        a_opp, p_opp = _select_opp_candidates(sim_g, 1 - side, opp_act, opp_sw, top_k_opp_moves=2, top_k_opp_switches=1, full_cover_threshold=4)
 
         leaves = []
+        leaf_trackers = []
         for i, cm in enumerate(a_me):
             for j, co in enumerate(a_opp):
                 s2 = _fast_copy_game_shell(sim_g)
                 s2.rng = random.Random(sim_seed_base + i * 13 + j * 3)
+                tr2 = _clone_tracker(sim_tracker) if use_nn_value else None
                 c0, c1 = (cm, co) if side == 0 else (co, cm)
                 try:
-                    _step_sim(s2, c0, c1)
+                    _step_sim_with_tracker(s2, tr2, c0, c1)
                     leaves.append(s2)
+                    leaf_trackers.append(tr2)
                 except Exception:
+                    sim_errs += 1
                     leaves.append(None)
+                    leaf_trackers.append(None)
 
-        scores = self._score_leaves_batch(leaves, side, tracker, h_parent, use_nn_value=use_nn_value)
-        mat2 = scores.reshape(len(a_me), len(a_opp))
+        scores, _ = self._score_leaves_batch(leaves, leaf_trackers, side, h_ply1, use_nn_value=use_nn_value)
+        if np.isnan(scores).all():
+            return None, sim_errs
+        fallback_val = float(np.nanmin(scores)) - 0.05
+        clean_scores = np.where(np.isnan(scores), fallback_val, scores)
+        mat2 = clean_scores.reshape(len(a_me), len(a_opp))
         x2, y2, ev2 = solve_simultaneous_game(mat2, p_me, p_opp, solver=self.solver, iters=15)
-        return float(x2 @ ev2)
+        return float(x2 @ ev2), sim_errs
 
     @torch.no_grad()
     def select_action(
@@ -903,44 +1044,87 @@ class SearchAgentV3:
     ) -> int:
         t0 = time.perf_counter()
         if not legal_cmds:
-            self.last_search_info = {'cmd': 'wait', 'elapsed_ms': 0.0, 'reason': 'no_legal'}
+            self.last_search_info = {'cmd': 'wait', 'elapsed_ms': 0.0, 'reason': 'no_legal', 'sim_errs': 0}
             return action_to_idx('wait')
 
-        # 单一合法动作（或阵亡补位阶段己方无需选择）零开销直出
+        # 统一 GRU 时钟：即使在对手补位或单一合法动作时也先推进隐状态 self.h
         pending = _pending_sides(game)
         if pending and side not in pending:
-            self.last_search_info = {'cmd': 'wait', 'elapsed_ms': 0.0, 'reason': 'opp_pending'}
+            self._root_forward(game, side, tracker, ['wait'])
+            self.last_search_info = {
+                'cmd': 'wait',
+                'elapsed_ms': round((time.perf_counter() - t0) * 1000.0, 2),
+                'reason': 'opp_pending',
+                'sim_errs': 0,
+            }
             return action_to_idx('wait')
 
         own_probs, opp_sw, opp_act = self._root_forward(game, side, tracker, legal_cmds)
         if len(legal_cmds) == 1:
             cmd = legal_cmds[0]
+            aid = action_to_idx(cmd)
+            lm = legal_mask(legal_cmds)
+            probs11 = [1.0 if i == aid else 0.0 for i in range(ACTION_DIM)]
+            cand = [{'cmd': cmd, 'action_id': aid, 'ev': 0.0, 'prior': 1.0, 'raw_prior': 1.0, 'weight': 1.0}]
             self.last_search_info = {
                 'cmd': cmd,
+                'raw_top_cmd': cmd,
+                'changed_from_raw': False,
+                'active_switch_overtook_stay': False,
                 'elapsed_ms': round((time.perf_counter() - t0) * 1000.0, 2),
                 'reason': 'single_legal',
-                'candidates': [{'cmd': cmd, 'ev': 0.0, 'prior': 1.0, 'weight': 1.0}],
+                'me_action_ids': [aid],
+                'me_cmds': [cmd],
+                'opp_action_ids': [],
+                'opp_cmds': [],
+                'legal_mask': lm,
+                'searched_mask': list(lm),
+                'opp_legal_mask': [False] * ACTION_DIM,
+                'opp_searched_mask': [False] * ACTION_DIM,
+                'search_policy_probs': probs11,
+                'raw_policy_probs': probs11,
+                'opp_prior_probs': [0.0] * ACTION_DIM,
+                'opp_nash_probs': [0.0] * ACTION_DIM,
+                'me_evs': [0.0],
+                'payoff_matrix': [],
+                'world_payoff_matrices': [],
+                'ranked_candidates': cand,
+                'candidates': cand,
+                'ranked_opp_responses': [],
+                'opp_responses': [],
+                'sim_errs': 0,
+                'invalid_cells': 0,
+                'timed_out': False,
+                'did_depth2': False,
+                'depth2_fallback_to_ply1': False,
             }
-            return action_to_idx(cmd)
+            return aid
 
         a_me, p_me = _select_own_candidates(
             game, side, legal_cmds, own_probs,
             top_k_me=self.top_k_me,
             forced_switches=0 if pending else self.forced_switches,
+            full_cover_threshold=self.full_cover_threshold,
         )
+        opp_legal = _legal_cmds_for(game, 1 - side)
         a_opp, p_opp = _select_opp_candidates(
             game, 1 - side, opp_act, opp_sw,
-            top_k_opp=self.top_k_opp,
+            top_k_opp_moves=self.top_k_opp_moves,
+            top_k_opp_switches=self.top_k_opp_switches,
+            full_cover_threshold=self.full_cover_threshold,
         )
 
         # 构造零泄露信念世界并执行 1-ply 推演
         profiles = self._world_profiles()
-        use_nn_value = bool(getattr(self.model, 'has_trained_value', False))
+        use_nn_value = bool(self.value_nn_weight > 0.0 and getattr(self.model, 'has_trained_value', False))
         root_h = self.h if self.h is not None else self.model.init_hidden(1, device=self.device)
         m, n = len(a_me), len(a_opp)
         world_mats: list[np.ndarray] = []
         world_leaves: list[list] = []
+        world_trackers: list[list[EventTrackerV3 | None]] = []
         timed_out = False
+        sim_errs = 0
+        need_trackers = (self.depth >= 2) or use_nn_value
 
         for w_idx, prof in enumerate(profiles):
             if w_idx > 0 and (time.perf_counter() - t0) * 1000.0 >= self.time_budget_ms:
@@ -949,57 +1133,101 @@ class SearchAgentV3:
             sim_seed = self.seed + game.turn * 997 + side * 131 + w_idx * 4099
             base_world = build_belief_state(game, side, tracker, world_profile=prof, sim_seed=sim_seed)
             leaves_w = []
+            trackers_w = []
             for i, cm in enumerate(a_me):
                 for j, co in enumerate(a_opp):
                     sim_g = _fast_copy_game_shell(base_world)
                     sim_g.rng = random.Random(sim_seed + (i + 1) * 37 + (j + 1) * 101)
+                    tr_w = _clone_tracker(tracker) if need_trackers else None
                     c0, c1 = (cm, co) if side == 0 else (co, cm)
                     try:
-                        _step_sim(sim_g, c0, c1)
+                        _step_sim_with_tracker(sim_g, tr_w, c0, c1)
                         leaves_w.append(sim_g)
+                        trackers_w.append(tr_w)
                     except Exception:
+                        sim_errs += 1
                         leaves_w.append(None)
+                        trackers_w.append(None)
             world_leaves.append(leaves_w)
+            world_trackers.append(trackers_w)
 
-        # 跨全部已采样世界拼成单次批量估值推理
+        # 跨全部已采样世界拼成单次批量估值推理（异常格子为 NaN，绝不悄悄填 0.0）
         flat_leaves = [g for lw in world_leaves for g in lw]
-        flat_scores = self._score_leaves_batch(flat_leaves, side, tracker, root_h, use_nn_value=use_nn_value)
+        flat_trackers = [tr for tw in world_trackers for tr in tw]
+        flat_scores, used_nn_val = self._score_leaves_batch(
+            flat_leaves, flat_trackers, side, root_h, use_nn_value=use_nn_value,
+        )
         n_worlds_done = len(world_leaves)
         for w_idx in range(n_worlds_done):
             seg = flat_scores[w_idx * m * n : (w_idx + 1) * m * n]
             world_mats.append(seg.reshape(m, n))
-        payoff = np.mean(world_mats, axis=0) if world_mats else np.zeros((m, n), dtype=np.float64)
 
-        # 可选 depth-2 选择性展开（对 1-ply 排名前 2x2 高价值分支再走 1 步，受 time_budget_ms 保护）
+        stacked = np.stack(world_mats, axis=0)  # (W, M, N)
+        with np.errstate(all='ignore'):
+            payoff_raw = np.nanmean(stacked, axis=0)
+        invalid_mask = np.isnan(payoff_raw)
+        invalid_cells = int(invalid_mask.sum())
+        if invalid_cells > 0:
+            root_fallback = float(np.nanmin(payoff_raw)) - 0.05 if not np.isnan(payoff_raw).all() else evaluate_state_v3(game, side)
+            payoff_ply1 = np.where(invalid_mask, root_fallback, payoff_raw)
+        else:
+            payoff_ply1 = payoff_raw
+
+        # 可选 depth-2 选择性展开：
+        # ① 使用 ply-1 推进后的 sim_tracker；② 串联 h_ply1；③ 覆盖全部已完成世界；
+        # ⑤ 超时则整层回退到完整 1-ply payoff_ply1，绝不混用半截 2-ply 结果。
+        payoff = payoff_ply1.copy()
         did_depth2 = False
+        depth2_fallback = False
         if self.depth >= 2 and n_worlds_done > 0 and not timed_out and not pending:
             if (time.perf_counter() - t0) * 1000.0 < self.time_budget_ms * 0.85:
-                did_depth2 = True
-                _, _, ev1 = solve_simultaneous_game(payoff, p_me, p_opp, solver=self.solver, iters=self.regret_iters)
+                _, _, ev1 = solve_simultaneous_game(payoff_ply1, p_me, p_opp, solver=self.solver, iters=self.regret_iters)
                 top_me_idx = list(np.argsort(-ev1)[:min(2, m)])
                 top_opp_idx = list(np.argsort(-p_opp)[:min(2, n)])
-                mid_leaves = world_leaves[0]
+                d2_updates: dict[tuple[int, int], float] = {}
+                d2_aborted = False
                 for i in top_me_idx:
                     for j in top_opp_idx:
-                        if (time.perf_counter() - t0) * 1000.0 >= self.time_budget_ms:
-                            timed_out = True
+                        vals_w: list[float] = []
+                        for w_idx in range(n_worlds_done):
+                            if (time.perf_counter() - t0) * 1000.0 >= self.time_budget_ms:
+                                timed_out = True
+                                d2_aborted = True
+                                break
+                            g_branch = world_leaves[w_idx][i * n + j]
+                            tr_branch = world_trackers[w_idx][i * n + j]
+                            v2, e2 = self._expand_depth2_branch(
+                                g_branch, tr_branch, side, root_h,
+                                use_nn_value=use_nn_value,
+                                sim_seed_base=self.seed + game.turn * 7001 + w_idx * 313 + i * 53 + j * 17,
+                            )
+                            sim_errs += e2
+                            if v2 is not None and math.isfinite(v2):
+                                vals_w.append(v2)
+                        if d2_aborted:
                             break
-                        g_branch = mid_leaves[i * n + j]
-                        v2 = self._expand_depth2_branch(
-                            g_branch, side, tracker, root_h,
-                            use_nn_value=use_nn_value,
-                            sim_seed_base=self.seed + game.turn * 7001 + i * 53 + j * 17,
-                        )
-                        payoff[i, j] = 0.45 * payoff[i, j] + 0.55 * v2
-                    if timed_out:
+                        if vals_w:
+                            d2_updates[(i, j)] = float(np.mean(vals_w))
+                    if d2_aborted:
                         break
+                if d2_aborted:
+                    depth2_fallback = True
+                    payoff = payoff_ply1.copy()
+                else:
+                    did_depth2 = bool(d2_updates)
+                    for (i, j), v2_mean in d2_updates.items():
+                        payoff[i, j] = 0.45 * payoff_ply1[i, j] + 0.55 * v2_mean
+            else:
+                timed_out = True
+                depth2_fallback = True
+        elif self.depth >= 2 and timed_out and not pending:
+            depth2_fallback = True
 
         x_strat, y_strat, ev_me = solve_simultaneous_game(
             payoff, p_me, p_opp, solver=self.solver, iters=self.regret_iters,
         )
 
         if deterministic:
-            # 确定性模式按混合策略权重主序、期望收益次序选出最佳动作
             best_i = max(range(m), key=lambda i: (round(float(x_strat[i]), 6), float(ev_me[i]), float(p_me[i])))
         else:
             best_i = int(np.random.default_rng(self.seed + game.turn * 19 + side).choice(m, p=x_strat / x_strat.sum()))
@@ -1016,42 +1244,97 @@ class SearchAgentV3:
             and bool(sw_evs)
         )
 
-        candidates_info = [
+        # 严格按原始动作 ID 1-to-1 对齐导出（绝不打乱行列索引）
+        me_action_ids = [action_to_idx(c) for c in a_me]
+        opp_action_ids = [action_to_idx(c) for c in a_opp]
+        lm = legal_mask(legal_cmds)
+        opp_lm = legal_mask(opp_legal or ['wait'])
+        searched_mask = [False] * ACTION_DIM
+        opp_searched_mask = [False] * ACTION_DIM
+        search_policy_probs = [0.0] * ACTION_DIM
+        opp_prior_probs = [0.0] * ACTION_DIM
+        opp_nash_probs = [0.0] * ACTION_DIM
+        for i, aid in enumerate(me_action_ids):
+            searched_mask[aid] = True
+            search_policy_probs[aid] = float(x_strat[i])
+        for j, aid in enumerate(opp_action_ids):
+            opp_searched_mask[aid] = True
+            opp_prior_probs[aid] = float(p_opp[j])
+            opp_nash_probs[aid] = float(y_strat[j])
+
+        # 合法掩码归一化后的原始策略概率
+        raw_policy_probs = [float(own_probs[k]) if lm[k] else 0.0 for k in range(ACTION_DIM)]
+        raw_sum = sum(raw_policy_probs)
+        if raw_sum > 0:
+            raw_policy_probs = [v / raw_sum for v in raw_policy_probs]
+
+        ranked_candidates = [
             {
                 'cmd': a_me[i],
+                'action_id': me_action_ids[i],
                 'ev': round(float(ev_me[i]), 4),
                 'prior': round(float(p_me[i]), 4),
-                'raw_prior': round(float(own_probs[action_to_idx(a_me[i])]), 4),
+                'raw_prior': round(float(own_probs[me_action_ids[i]]), 4),
                 'weight': round(float(x_strat[i]), 4),
             }
             for i in range(m)
         ]
-        candidates_info.sort(key=lambda d: (d['weight'], d['ev']), reverse=True)
+        ranked_candidates.sort(key=lambda d: (d['weight'], d['ev']), reverse=True)
 
-        opp_info = [
+        ranked_opp = [
             {
                 'cmd': a_opp[j],
+                'action_id': opp_action_ids[j],
                 'prior': round(float(p_opp[j]), 4),
                 'weight': round(float(y_strat[j]), 4),
             }
             for j in range(n)
         ]
-        opp_info.sort(key=lambda d: d['prior'], reverse=True)
+        ranked_opp.sort(key=lambda d: d['prior'], reverse=True)
+
+        # 未舍入完整精度收益矩阵（NaN 替换为 None 供 JSON 安全序列化）
+        payoff_list = [[float(v) for v in row] for row in payoff]
+        world_payoff_list = [
+            [[None if np.isnan(v) else float(v) for v in row] for row in wm]
+            for wm in world_mats
+        ]
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self.last_search_info = {
             'cmd': chosen_cmd,
+            'action_id': action_to_idx(chosen_cmd),
             'raw_top_cmd': raw_top_cmd,
             'changed_from_raw': chosen_cmd != raw_top_cmd,
             'active_switch_overtook_stay': overtook,
             'worlds_done': n_worlds_done,
             'did_depth2': did_depth2,
+            'depth2_fallback_to_ply1': depth2_fallback,
             'timed_out': timed_out,
+            'sim_errs': sim_errs,
+            'invalid_cells': invalid_cells,
             'solver': self.solver,
-            'value_source': 'nn+tac' if use_nn_value else 'tac',
+            'value_source': 'nn+tac' if used_nn_val else 'tac',
             'elapsed_ms': round(elapsed_ms, 2),
-            'candidates': candidates_info,
-            'opp_responses': opp_info,
-            'payoff_matrix': payoff.round(4).tolist(),
+            # 严格固定原始行列顺序的对齐数据
+            'me_action_ids': me_action_ids,
+            'me_cmds': list(a_me),
+            'opp_action_ids': opp_action_ids,
+            'opp_cmds': list(a_opp),
+            'legal_mask': lm,
+            'searched_mask': searched_mask,
+            'opp_legal_mask': opp_lm,
+            'opp_searched_mask': opp_searched_mask,
+            'search_policy_probs': search_policy_probs,
+            'raw_policy_probs': raw_policy_probs,
+            'opp_prior_probs': opp_prior_probs,
+            'opp_nash_probs': opp_nash_probs,
+            'me_evs': [float(v) for v in ev_me],
+            'payoff_matrix': payoff_list,
+            'world_payoff_matrices': world_payoff_list,
+            # 仅用于人类展示的排序视图（不得用于拼回矩阵）
+            'ranked_candidates': ranked_candidates,
+            'candidates': ranked_candidates,
+            'ranked_opp_responses': ranked_opp,
+            'opp_responses': ranked_opp,
         }
         return action_to_idx(chosen_cmd)

@@ -97,6 +97,9 @@ def _pack_samples(samples: list[dict]) -> dict[str, np.ndarray]:
     packed['action'] = np.array([s['action'] for s in samples], dtype=np.int64)
     packed['opp_action'] = np.array([s.get('opp_action', -1) for s in samples], dtype=np.int64)
     packed['weight'] = np.array([s['weight'] for s in samples], dtype=np.float32)
+    packed['episode_id'] = np.array([s['episode_id'] for s in samples], dtype=np.int64)
+    packed['step_idx'] = np.array([s['step_idx'] for s in samples], dtype=np.int64)
+    packed['supervise_mask'] = np.array([s['supervise_mask'] for s in samples], dtype=bool)
     return packed
 
 
@@ -121,6 +124,9 @@ def extract_demos_v3(
         'skipped_unloaded': 0,
         'skipped_steps_err': 0,
         'skipped_steps_filter': 0,
+        'pre_obs_illegal_own': 0,
+        'pre_obs_illegal_opp': 0,
+        'replay_patched_steps': 0,
         'active_switches': 0,
         'free_switch_steps': 0,
         'opp_pet_sum': 0,
@@ -199,50 +205,81 @@ def extract_demos_v3(
                 rda._expire_skipped_yanxia(g, view, obs, n)
                 rda._sync_own_pp(g, view['clientOwn'], pid_to_slot, slot_to_idx=slot_to_idx)
 
-                # 为同步回放安全补齐残留状态（仅针对无法对齐的边缘回合）
+                # 先冻结仅基于行动前公开状态构建的观测与合法掩码，严禁被后续回放同步补丁污染！
+                legal_cmds0 = list(g.legal(0))
+                opp_legal_pre = list(g.legal(1))
+                mask0 = legal_mask(legal_cmds0 or ['wait'])
+                pub0 = extract_public_obs_v3(g, 0, tracker)
+
+                act0_raw = action_to_idx(c0) if c0 in ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5') else -1
+                opp_act_raw = action_to_idx(c1) if c1 in ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5') else -1
+                own_legal_pre = (0 <= act0_raw <= 9 and mask0[act0_raw] and sum(mask0) > 1)
+                opp_legal_pre_ok = (0 <= opp_act_raw <= 9 and c1 in opp_legal_pre)
+
+                if not own_legal_pre:
+                    stats['pre_obs_illegal_own'] += 1
+                    stats['skipped_steps_filter'] += 1
+                if not opp_legal_pre_ok:
+                    stats['pre_obs_illegal_opp'] += 1
+
+                # 为保证 GRU 按局连续传递隐状态，所有对齐回合均保留 (episode_id, step_idx)；
+                # 非法/未公开标签仅屏蔽监督损失与评估计分，绝不打断时间序列。
+                if own_legal_pre:
+                    has_sk = any(c.startswith('m') for c in legal_cmds0)
+                    has_sw = any(c.startswith('s') for c in legal_cmds0)
+                    if has_sk and has_sw:
+                        stats['free_switch_steps'] += 1
+                        if act0_raw >= 4:
+                            stats['active_switches'] += 1
+                    stats['opp_pet_sum'] += sum(1 for pid in pub0['opp_pet_ids'] if pid > 0)
+                    stats['opp_skill_sum'] += sum(1 for row in pub0['opp_skill_ids'] for sid in row if sid > 0)
+                    act0_stored = act0_raw
+                    sup_ok = True
+                    step_weight = match_weight
+                else:
+                    first_legal = next((i for i, v in enumerate(mask0) if v), 0)
+                    act0_stored = first_legal
+                    sup_ok = False
+                    step_weight = 0.0
+
+                match_samples.append({
+                    'obs': pub0,
+                    'mask': mask0,
+                    'action': act0_stored,
+                    'opp_action': opp_act_raw if opp_legal_pre_ok else -1,
+                    'weight': step_weight,
+                    'episode_id': len(match_records),
+                    'step_idx': len(match_samples),
+                    'supervise_mask': sup_ok,
+                })
+
+                # 仅在观测冻结并入队后，才为推进同步回放引擎做残留状态补齐（不回写决策前观测）
+                patched_this_step = False
                 for si, cmd in ((0, c0), (1, c1)):
                     if cmd.startswith('m'):
                         k = int(cmd[1:])
                         slot = g.battle.teams[si].active
                         if g.pp[si][slot][k] <= 0:
                             g.pp[si][slot][k] = 1
+                            patched_this_step = True
                     local = g.info(si)[1].get('local', {})
                     lock = local.get('induce')
                     if lock and cmd != f'm{lock[0]}' and cmd not in g.legal(si):
                         local.pop('induce', None)
                         local.pop('induce_detached', None)
                         local.pop('induce_source', None)
+                        patched_this_step = True
                     if cmd != 'wait' and cmd not in g.legal(si) and 'wait' in g.legal(si):
                         local.pop('follow', None)
                         if local.get('cannot_act_turn') == g.turn:
                             local.pop('cannot_act_turn', None)
                         front = g.battle.teams[si].front
                         for _ctrl in ('迷惑', '冰冻', '睡眠', '恐惧', '麻醉', '石化'):
-                            front.ticks.pop(_ctrl, None)
-
-                legal_cmds0 = g.legal(0)
-                mask0 = legal_mask(legal_cmds0 or ['wait'])
-                pub0 = extract_public_obs_v3(g, 0, tracker)
-                act0 = action_to_idx(c0) if c0 in ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5') else -1
-                if 0 <= act0 <= 9 and mask0[act0] and sum(mask0) > 1:
-                    has_sk = any(c.startswith('m') for c in legal_cmds0)
-                    has_sw = any(c.startswith('s') for c in legal_cmds0)
-                    if has_sk and has_sw:
-                        stats['free_switch_steps'] += 1
-                        if act0 >= 4:
-                            stats['active_switches'] += 1
-                    stats['opp_pet_sum'] += sum(1 for pid in pub0['opp_pet_ids'] if pid > 0)
-                    stats['opp_skill_sum'] += sum(1 for row in pub0['opp_skill_ids'] for sid in row if sid > 0)
-                    opp_act = action_to_idx(c1) if c1 in ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5') else -1
-                    match_samples.append({
-                        'obs': pub0,
-                        'mask': mask0,
-                        'action': act0,
-                        'opp_action': opp_act,
-                        'weight': match_weight,
-                    })
-                else:
-                    stats['skipped_steps_filter'] += 1
+                            if _ctrl in front.ticks:
+                                front.ticks.pop(_ctrl, None)
+                                patched_this_step = True
+                if patched_this_step:
+                    stats['replay_patched_steps'] += 1
 
                 active_before = (g.battle.teams[0].active, g.battle.teams[1].active)
                 slot_hp_before = ([m.hp for m in g.battle.teams[0].members], [m.hp for m in g.battle.teams[1].members])
@@ -276,7 +313,7 @@ def extract_demos_v3(
                     own_skills_before=skills_before,
                 )
 
-            if match_samples:
+            if any(s['supervise_mask'] for s in match_samples):
                 stats['used_matches'] += 1
                 match_records.append({
                     'stem': stem,
@@ -300,7 +337,9 @@ def extract_demos_v3(
         for k, v in _pack_samples(val_samples).items():
             payload[f'val_{k}'] = v
 
-    total_valid = len(train_samples) + len(val_samples)
+    # 统计仅以 supervise_mask==True 的有效监督步为分母
+    sup_total = sum(1 for s in train_samples if s['supervise_mask']) + sum(1 for s in val_samples if s['supervise_mask'])
+    total_steps = len(train_samples) + len(val_samples)
     meta = {
         'total_pairs': stats['total_pairs'],
         'ladder_6v6_aligned': stats['ladder_6v6_aligned'],
@@ -309,16 +348,20 @@ def extract_demos_v3(
         'skipped_unloaded': stats['skipped_unloaded'],
         'skipped_steps_err': stats['skipped_steps_err'],
         'skipped_steps_filter': stats['skipped_steps_filter'],
+        'pre_obs_illegal_own': stats['pre_obs_illegal_own'],
+        'pre_obs_illegal_opp': stats['pre_obs_illegal_opp'],
+        'replay_patched_steps': stats['replay_patched_steps'],
         'train_matches': len(train_matches),
         'val_matches': len(val_matches),
         'train_steps': len(train_samples),
         'val_steps': len(val_samples),
-        'total_valid_steps': total_valid,
+        'total_steps': total_steps,
+        'total_valid_steps': sup_total,
         'active_switches': stats['active_switches'],
         'free_switch_steps': stats['free_switch_steps'],
         'active_switch_ratio': round(stats['active_switches'] / max(1, stats['free_switch_steps']), 4),
-        'avg_opp_visible_pets': round(stats['opp_pet_sum'] / max(1, total_valid), 2),
-        'avg_opp_visible_skills': round(stats['opp_skill_sum'] / max(1, total_valid), 2),
+        'avg_opp_visible_pets': round(stats['opp_pet_sum'] / max(1, sup_total), 2),
+        'avg_opp_visible_skills': round(stats['opp_skill_sum'] / max(1, sup_total), 2),
         'val_ratio': val_ratio,
         'seed': seed,
         'source': str(src_path),

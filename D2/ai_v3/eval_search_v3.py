@@ -1,4 +1,4 @@
-"""V3.3 本地 64 局固定种子考场对比与典型败局定点复盘脚本。"""
+"""V3.4 本地 128 局独立换边考场对比与典型败局定点复盘脚本。"""
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
@@ -10,12 +10,15 @@ D2_DIR = Path(__file__).resolve().parent.parent
 if str(D2_DIR) not in sys.path:
     sys.path.insert(0, str(D2_DIR))
 
+import numpy as np
 import torch
 
 from ai_v2.bots_v2 import HeuristicBotV2
 from ai_v3.env_v3 import LadderBattleEnvV3
 from ai_v3.model_v3 import collate_public_obs_v3, load_actor_bundle_v3
+from ai_v3.obs_v3 import read_realtime_mechanisms
 from ai_v3.search_v3 import SearchAgentV3
+from ai_v3.skill_meta_v3 import is_guard_skill
 from ai_v3.train_ppo_v3 import fixed_eval_seeds
 
 _WORKER_STATE: dict = {}
@@ -34,17 +37,24 @@ def _init_worker(cfg: dict):
         _WORKER_STATE['v3_1'] = None
 
 
-def _run_one_game(args: tuple[str, int, bool]) -> dict:
-    opp_kind, g_seed, use_search = args
+def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
+    opp_kind, g_seed, use_search, subject_side = args
+    opp_side = 1 - subject_side
     cfg = _WORKER_STATE['cfg']
     model = _WORKER_STATE['model']
     v3_1_model = _WORKER_STATE.get('v3_1')
 
-    env = LadderBattleEnvV3(mode=cfg['mode'], max_turns=cfg['max_turns'], use_pbrs=False, record_log=cfg.get('record_log', False), seed=g_seed)
-    (pub0, pub1), _, (m0, m1) = env.reset(seed=g_seed)
+    env = LadderBattleEnvV3(
+        mode=cfg['mode'],
+        max_turns=cfg['max_turns'],
+        use_pbrs=False,
+        record_log=cfg.get('record_log', False),
+        seed=g_seed,
+    )
+    pubs, _, masks = env.reset(seed=g_seed)
 
     search_agent = None
-    h0 = None
+    h_subj = None
     if use_search:
         search_agent = SearchAgentV3(
             model,
@@ -52,84 +62,129 @@ def _run_one_game(args: tuple[str, int, bool]) -> dict:
             depth=cfg['depth'],
             num_worlds=cfg['worlds'],
             top_k_me=cfg['top_k_me'],
-            top_k_opp=cfg['top_k_opp'],
+            top_k_opp_moves=cfg['top_k_opp_moves'],
+            top_k_opp_switches=cfg['top_k_opp_switches'],
             solver=cfg['solver'],
             time_budget_ms=cfg['time_budget_ms'],
-            seed=g_seed + 777,
+            value_nn_weight=cfg['value_nn_weight'],
+            seed=g_seed + 777 + subject_side * 101,
         )
         search_agent.reset()
     else:
-        h0 = model.init_hidden(1, device='cpu')
+        h_subj = model.init_hidden(1, device='cpu')
 
-    bot = HeuristicBotV2(seed=g_seed + 1) if opp_kind == 'heuristic' else None
+    bot = HeuristicBotV2(seed=g_seed + 1 + opp_side * 17) if opp_kind == 'heuristic' else None
     opp_model = model if opp_kind == 'raw' else (v3_1_model if opp_kind == 'v3_1' else None)
-    h1 = opp_model.init_hidden(1, device='cpu') if opp_model is not None else None
+    h_opp = opp_model.init_hidden(1, device='cpu') if opp_model is not None else None
 
     done = False
     info = {'turn': 0, 'winner': -1, 'alive': (0, 0)}
     free_sw = active_sw = noop_guard = action_steps = 0
-    search_ms_sum = search_cnt = overtook_cnt = changed_cnt = 0
+    overtook_cnt = changed_cnt = sim_errs = 0
+    search_ms_list: list[float] = []
     trace_highlights: list[str] = []
 
     while not done:
+        g = env.game
+        pending = env.pending_sides()
+        legal_subj = env.legal_commands(subject_side)
+        legal_opp = env.legal_commands(opp_side)
+
+        has_sk = any(c.startswith('m') for c in legal_subj)
+        has_sw = any(c.startswith('s') for c in legal_subj)
+        free_sw_opp_now = (not pending) and has_sk and has_sw
+        subj_active_b = g.battle.teams[subject_side].active
+        opp_active_b = g.battle.teams[opp_side].active
+        opp_hp_b = g.battle.teams[opp_side].members[opp_active_b].hp
+        opp_pos_b = sum(max(0, v) for v in g.battle.teams[opp_side].front.stages.values())
+        subj_skills_b = list(g.spec[subject_side][subj_active_b].skills)
+        mech_b = read_realtime_mechanisms(g, subject_side, subj_active_b, env.tracker.turns_on_field[subject_side])
+
         if use_search and search_agent is not None:
-            a0 = search_agent.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
+            a_subj = search_agent.select_action(g, subject_side, env.tracker, legal_subj, deterministic=True)
             s_info = search_agent.last_search_info
+            sim_errs += int(s_info.get('sim_errs', 0))
             if s_info.get('reason') not in ('opp_pending', 'single_legal', 'no_legal'):
-                search_ms_sum += float(s_info.get('elapsed_ms', 0.0))
-                search_cnt += 1
+                search_ms_list.append(float(s_info.get('elapsed_ms', 0.0)))
                 if s_info.get('active_switch_overtook_stay'):
                     overtook_cnt += 1
                 if s_info.get('changed_from_raw'):
                     changed_cnt += 1
                     if cfg.get('record_log') and len(trace_highlights) < 25:
-                        c0 = s_info['candidates'][0]
-                        o0 = s_info['opp_responses'][0]['cmd'] if s_info.get('opp_responses') else '-'
+                        c0 = s_info['ranked_candidates'][0]
+                        o0 = s_info['ranked_opp_responses'][0]['cmd'] if s_info.get('ranked_opp_responses') else '-'
                         trace_highlights.append(
-                            f"R{env.game.turn + 1}: {s_info.get('raw_top_cmd')}->{s_info.get('cmd')} "
+                            f"R{g.turn + 1}: {s_info.get('raw_top_cmd')}->{s_info.get('cmd')} "
                             f"(ev={c0['ev']:+.3f}, raw_p={c0['raw_prior']:.3f}, w={c0['weight']:.3f}, "
                             f"opp={o0}, {s_info.get('elapsed_ms', 0):.1f}ms"
                             f"{', SW_OVERTAKE' if s_info.get('active_switch_overtook_stay') else ''})"
                         )
         else:
-            o0 = collate_public_obs_v3([pub0], device='cpu')
-            mk0 = torch.tensor([m0], dtype=torch.bool, device='cpu')
-            act0, _, _, h0, _ = model.act(o0, None, mk0, h0, deterministic=True)
-            a0 = int(act0.item())
+            o_s = collate_public_obs_v3([pubs[subject_side]], device='cpu')
+            mk_s = torch.tensor([masks[subject_side]], dtype=torch.bool, device='cpu')
+            act_s, _, _, h_subj, _ = model.act(o_s, None, mk_s, h_subj, deterministic=True)
+            a_subj = int(act_s.item())
 
         if bot is not None:
-            a1 = bot.select_action(env.game, 1, env.legal_commands(1))
+            a_opp = bot.select_action(g, opp_side, legal_opp)
         else:
-            o1 = collate_public_obs_v3([pub1], device='cpu')
-            mk1 = torch.tensor([m1], dtype=torch.bool, device='cpu')
-            act1, _, _, h1, _ = opp_model.act(o1, None, mk1, h1, deterministic=True)
-            a1 = int(act1.item())
+            o_o = collate_public_obs_v3([pubs[opp_side]], device='cpu')
+            mk_o = torch.tensor([masks[opp_side]], dtype=torch.bool, device='cpu')
+            act_o, _, _, h_opp, _ = opp_model.act(o_o, None, mk_o, h_opp, deterministic=True)
+            a_opp = int(act_o.item())
 
-        (pub0, pub1), _, (m0, m1), _, done, info = env.step(a0, a1)
-        if info.get('phase') == '行动':
+        cmd_subj = env._cmd_from_action(subject_side, a_subj)
+        a0, a1 = (a_subj, a_opp) if subject_side == 0 else (a_opp, a_subj)
+        pubs, _, masks, _, done, info = env.step(a0, a1)
+
+        if not pending:
             action_steps += 1
-        if info.get('free_switch_opportunity'):
+        if free_sw_opp_now:
             free_sw += 1
-            if info.get('active_switch'):
+            if cmd_subj.startswith('s'):
                 active_sw += 1
-        if info.get('repeat_noop_guard'):
-            noop_guard += 1
+        if (not pending) and cmd_subj.startswith('m') and len(cmd_subj) == 2 and cmd_subj[1].isdigit():
+            sk_i = int(cmd_subj[1])
+            if sk_i < len(subj_skills_b):
+                sk = subj_skills_b[sk_i]
+                opp_dmg = opp_hp_b - env.game.battle.teams[opp_side].members[opp_active_b].hp
+                opp_pos_a = sum(max(0, v) for v in env.game.battle.teams[opp_side].front.stages.values())
+                if (
+                    is_guard_skill(int(sk.sid))
+                    and int(getattr(sk, 'power', 0) or 0) <= 0
+                    and mech_b['is_immune_now']
+                    and opp_dmg <= 0
+                    and opp_pos_a >= opp_pos_b
+                ):
+                    noop_guard += 1
 
+    raw_winner = int(info['winner'])
+    if raw_winner == subject_side:
+        subj_result = 1
+    elif raw_winner == opp_side:
+        subj_result = -1
+    else:
+        subj_result = 0
+
+    alive_pair = info['alive']
+    subj_alive = (alive_pair[subject_side], alive_pair[opp_side])
     res = {
         'opp': opp_kind,
         'seed': g_seed,
+        'subject_side': subject_side,
         'use_search': use_search,
-        'winner': int(info['winner']),
+        'result': subj_result,
+        'winner': 0 if subj_result == 1 else (1 if subj_result == -1 else -1),
         'turns': int(info['turn']),
-        'alive': info['alive'],
+        'alive': subj_alive,
         'free_sw': free_sw,
         'active_sw': active_sw,
         'noop_guard': noop_guard,
         'action_steps': action_steps,
-        'search_ms_sum': search_ms_sum,
-        'search_cnt': search_cnt,
+        'search_ms_list': search_ms_list,
         'overtook_cnt': overtook_cnt,
         'changed_cnt': changed_cnt,
+        'sim_errs': sim_errs,
     }
     if cfg.get('record_log'):
         res['report_md'] = env.format_battle_report_md()
@@ -139,33 +194,42 @@ def _run_one_game(args: tuple[str, int, bool]) -> dict:
 
 def _summarize(rows: list[dict]) -> dict:
     n = max(1, len(rows))
-    wins = sum(1 for r in rows if r['winner'] == 0)
-    draws = sum(1 for r in rows if r['winner'] == -1)
-    losses = sum(1 for r in rows if r['winner'] == 1)
+    wins = sum(1 for r in rows if r['result'] == 1)
+    draws = sum(1 for r in rows if r['result'] == 0)
+    losses = sum(1 for r in rows if r['result'] == -1)
+    s0_rows = [r for r in rows if r['subject_side'] == 0]
+    s1_rows = [r for r in rows if r['subject_side'] == 1]
+    s0_wr = round(sum(1 for r in s0_rows if r['result'] == 1) / len(s0_rows), 4) if s0_rows else None
+    s1_wr = round(sum(1 for r in s1_rows if r['result'] == 1) / len(s1_rows), 4) if s1_rows else None
     turns = sum(r['turns'] for r in rows) / n
     free_sw = sum(r['free_sw'] for r in rows)
     act_sw = sum(r['active_sw'] for r in rows)
     noop_g = sum(r['noop_guard'] for r in rows)
     act_steps = sum(r['action_steps'] for r in rows)
-    s_cnt = sum(r['search_cnt'] for r in rows)
-    s_ms = sum(r['search_ms_sum'] for r in rows)
+    all_ms = [x for r in rows for x in r['search_ms_list']]
+    s_cnt = len(all_ms)
     return {
         'games': len(rows),
         'wins': wins,
         'draws': draws,
         'losses': losses,
         'win_rate': round(wins / n, 4),
+        'score_rate': round((wins + 0.5 * draws) / n, 4),
         'draw_rate': round(draws / n, 4),
+        'seat0_wr': s0_wr,
+        'seat1_wr': s1_wr,
         'avg_turns': round(turns, 2),
         'active_switch_rate': round(act_sw / max(1, free_sw), 4),
         'repeat_noop_guard_rate': round(noop_g / max(1, act_steps), 4),
-        'avg_search_ms': round(s_ms / max(1, s_cnt), 2) if s_cnt else 0.0,
+        'avg_search_ms': round(float(np.mean(all_ms)), 2) if s_cnt else 0.0,
+        'p95_search_ms': round(float(np.percentile(all_ms, 95)), 2) if s_cnt else 0.0,
+        'sim_errs': sum(r['sim_errs'] for r in rows),
         'switch_overtake_total': sum(r['overtook_cnt'] for r in rows),
         'changed_from_raw_rate': round(sum(r['changed_cnt'] for r in rows) / max(1, s_cnt), 4) if s_cnt else 0.0,
     }
 
 
-def _run_batch(cfg: dict, tasks: list[tuple[str, int, bool]], workers: int) -> list[dict]:
+def _run_batch(cfg: dict, tasks: list[tuple[str, int, bool, int]], workers: int) -> list[dict]:
     if workers <= 1 or len(tasks) <= 1:
         _init_worker(cfg)
         return [_run_one_game(t) for t in tasks]
@@ -174,15 +238,12 @@ def _run_batch(cfg: dict, tasks: list[tuple[str, int, bool]], workers: int) -> l
         futs = [ex.submit(_run_one_game, t) for t in tasks]
         for f in as_completed(futs):
             out.append(f.result())
-    out.sort(key=lambda r: (r['opp'], r['seed'], int(r['use_search'])))
+    out.sort(key=lambda r: (r['opp'], r['seed'], int(r['use_search']), r['subject_side']))
     return out
 
 
-def run_seed_review(args):
-    seeds = [int(x.strip()) for x in args.seeds.split(',') if x.strip()]
-    report_dir = Path(args.report_dir)
-    report_dir.mkdir(parents=True, exist_ok=True)
-    cfg = {
+def _base_cfg(args, *, record_log: bool = False) -> dict:
+    return {
         'checkpoint': args.checkpoint,
         'v3_1_checkpoint': args.v3_1_checkpoint,
         'mode': args.mode,
@@ -190,37 +251,48 @@ def run_seed_review(args):
         'depth': args.depth,
         'worlds': args.worlds,
         'top_k_me': args.top_k_me,
-        'top_k_opp': args.top_k_opp,
+        'top_k_opp_moves': args.top_k_opp_moves,
+        'top_k_opp_switches': args.top_k_opp_switches,
         'solver': args.solver,
         'time_budget_ms': args.time_budget_ms,
-        'record_log': True,
+        'value_nn_weight': args.value_nn_weight,
+        'record_log': record_log,
     }
+
+
+def run_seed_review(args):
+    seeds = [int(x.strip()) for x in args.seeds.split(',') if x.strip()]
+    report_dir = Path(args.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    cfg = _base_cfg(args, record_log=True)
     tasks = []
     for sd in seeds:
-        tasks.append(('heuristic', sd, False))
-        tasks.append(('heuristic', sd, True))
+        tasks.append(('heuristic', sd, False, 0))
+        tasks.append(('heuristic', sd, True, 0))
     rows = _run_batch(cfg, tasks, workers=min(args.workers, len(tasks)))
     by_seed: dict[int, dict[bool, dict]] = {}
     for r in rows:
         by_seed.setdefault(r['seed'], {})[r['use_search']] = r
 
-    print(f'=== 定点复盘 (depth={args.depth}, worlds={args.worlds}, solver={args.solver}) ===')
-    print('| seed | 模式 | 胜负 | 回合 | 存活 | 主动换宠 | 无效防控 | 均耗时(ms) | 改招率 |')
-    print('|---:|---|---|---:|---|---:|---:|---:|---:|')
+    print(
+        f"=== 定点复盘 (depth={args.depth}, worlds={args.worlds}, "
+        f"opp={args.top_k_opp_moves}+{args.top_k_opp_switches}, solver={args.solver}, nn_w={args.value_nn_weight}) ==="
+    )
+    print('| seed | 模式 | 胜负 | 回合 | 存活 | 主动换宠 | 无效防控 | 均耗时(ms) | 改招率 | sim_errs |')
+    print('|---:|---|---|---:|---|---:|---:|---:|---:|---:|')
     for sd in seeds:
         for flag in (False, True):
             r = by_seed[sd][flag]
-            mode_lbl = 'V3.3 Search' if flag else 'V3.2 Raw'
-            w_lbl = 'WIN' if r['winner'] == 0 else ('LOSS' if r['winner'] == 1 else 'DRAW')
+            mode_lbl = 'V3.4 Search' if flag else 'V3.2 Raw'
+            w_lbl = 'WIN' if r['result'] == 1 else ('LOSS' if r['result'] == -1 else 'DRAW')
             sw_r = r['active_sw'] / max(1, r['free_sw'])
             ng_r = r['noop_guard'] / max(1, r['action_steps'])
-            ms_a = r['search_ms_sum'] / max(1, r['search_cnt']) if r['search_cnt'] else 0.0
-            ch_r = r['changed_cnt'] / max(1, r['search_cnt']) if r['search_cnt'] else 0.0
-            print(f"| {sd} | {mode_lbl} | {w_lbl} | {r['turns']} | {r['alive'][0]}:{r['alive'][1]} | {sw_r:.4f} | {ng_r:.4f} | {ms_a:.1f} | {ch_r:.3f} |")
-
+            ms_a = float(np.mean(r['search_ms_list'])) if r['search_ms_list'] else 0.0
+            ch_r = r['changed_cnt'] / max(1, len(r['search_ms_list'])) if r['search_ms_list'] else 0.0
+            print(f"| {sd} | {mode_lbl} | {w_lbl} | {r['turns']} | {r['alive'][0]}:{r['alive'][1]} | {sw_r:.4f} | {ng_r:.4f} | {ms_a:.1f} | {ch_r:.3f} | {r['sim_errs']} |")
             md = r['report_md']
             if flag and r.get('highlights'):
-                md += '\n## V3.3 搜索改招关键回合摘要\n' + '\n'.join(f'- {ln}' for ln in r['highlights']) + '\n'
+                md += '\n## V3.4 搜索改招关键回合摘要\n' + '\n'.join(f'- {ln}' for ln in r['highlights']) + '\n'
             tag = 'search' if flag else 'raw'
             (report_dir / f'seed_{sd}_{tag}.md').write_text(md, encoding='utf-8')
     print(f'战报已保存至: {report_dir}')
@@ -233,62 +305,63 @@ def run_benchmark(args):
         opps = [o for o in opps if o != 'v3_1']
 
     seeds = fixed_eval_seeds(args.games, args.eval_seed)
-    cfg = {
-        'checkpoint': args.checkpoint,
-        'v3_1_checkpoint': args.v3_1_checkpoint,
-        'mode': args.mode,
-        'max_turns': args.max_turns,
-        'depth': args.depth,
-        'worlds': args.worlds,
-        'top_k_me': args.top_k_me,
-        'top_k_opp': args.top_k_opp,
-        'solver': args.solver,
-        'time_budget_ms': args.time_budget_ms,
-        'record_log': False,
-    }
+    sides = (0, 1) if args.swapped_sides else (0,)
+    use_search = not args.no_search
+    cfg = _base_cfg(args, record_log=False)
     t0 = time.perf_counter()
+    total_games = len(seeds) * len(sides)
     print(
-        f'=== V3.3 考场对比: games={args.games}, eval_seed={args.eval_seed}, '
-        f'depth={args.depth}, worlds={args.worlds}, solver={args.solver}, workers={args.workers} ===',
+        f"=== V3.4 考场对比: mode={'RAW' if args.no_search else 'SEARCH'}, seeds={len(seeds)}x{len(sides)}={total_games}局, "
+        f"eval_seed={args.eval_seed}, depth={args.depth}, worlds={args.worlds}, "
+        f"opp={args.top_k_opp_moves}+{args.top_k_opp_switches}, solver={args.solver}, "
+        f"nn_w={args.value_nn_weight}, workers={args.workers} ===",
         flush=True,
     )
     print(f'checkpoint={args.checkpoint}', flush=True)
     summary_all: dict[str, dict] = {}
-    print('| 对手 | 局数 | 胜/平/负 | 胜率 | 主动换宠率 | 无效防控率 | 平均回合 | 单回合搜索(ms) | 改招率 | 换宠反超 |')
-    print('|---|---:|---|---:|---:|---:|---:|---:|---:|---:|')
+    print('| 对手 | 局数 | 胜/平/负 | 胜率 | 得分率 | S0/S1胜率 | 主动换宠率 | 无效防控率 | 回合 | 均/P95(ms) | 改招率 | 换宠反超 | sim_errs |')
+    print('|---|---:|---|---:|---:|---|---:|---:|---:|---|---:|---:|---:|')
     for opp in opps:
-        tasks = [(opp, sd, True) for sd in seeds]
+        tasks = [(opp, sd, use_search, sd_side) for sd in seeds for sd_side in sides]
         rows = _run_batch(cfg, tasks, workers=args.workers)
         sm = _summarize(rows)
         summary_all[opp] = sm
+        s1_txt = '-' if sm['seat1_wr'] is None else f"{sm['seat1_wr']:.3f}"
+        s0s1 = f"{sm['seat0_wr']:.3f}/{s1_txt}"
         print(
             f"| vs {opp} | {sm['games']} | {sm['wins']}/{sm['draws']}/{sm['losses']} | "
-            f"{sm['win_rate']:.4f} | {sm['active_switch_rate']:.4f} | {sm['repeat_noop_guard_rate']:.4f} | "
-            f"{sm['avg_turns']:.1f} | {sm['avg_search_ms']:.1f} | {sm['changed_from_raw_rate']:.3f} | "
-            f"{sm['switch_overtake_total']} |",
+            f"{sm['win_rate']:.4f} | {sm['score_rate']:.4f} | {s0s1} | "
+            f"{sm['active_switch_rate']:.4f} | {sm['repeat_noop_guard_rate']:.4f} | {sm['avg_turns']:.1f} | "
+            f"{sm['avg_search_ms']:.1f}/{sm['p95_search_ms']:.1f} | {sm['changed_from_raw_rate']:.3f} | "
+            f"{sm['switch_overtake_total']} | {sm['sim_errs']} |",
             flush=True,
         )
     elapsed = time.perf_counter() - t0
     report_dir = Path(args.report_dir)
     report_dir.mkdir(parents=True, exist_ok=True)
-    out_json = report_dir / f'eval_{args.games}g_d{args.depth}_w{args.worlds}_{args.solver}.json'
-    out_json.write_text(json.dumps({'cfg': cfg, 'elapsed_s': round(elapsed, 1), 'results': summary_all}, ensure_ascii=False, indent=2), encoding='utf-8')
+    tag = 'raw' if args.no_search else f"d{args.depth}_w{args.worlds}_osw{args.top_k_opp_switches}_{args.solver}"
+    out_json = report_dir / f'eval_{total_games}g_{tag}.json'
+    out_json.write_text(json.dumps({'cfg': cfg, 'swapped_sides': args.swapped_sides, 'elapsed_s': round(elapsed, 1), 'results': summary_all}, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'总耗时: {elapsed:.1f}s，结果已保存: {out_json}', flush=True)
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description='Roco AI V3.3 64 局固定种子考场对比与定点复盘')
+    p = argparse.ArgumentParser(description='Roco AI V3.4 128 局独立换边考场对比与定点复盘')
     p.add_argument('--checkpoint', type=str, default=str(Path(__file__).parent / 'checkpoints' / 'v3_2_u480.pt'))
     p.add_argument('--v3-1-checkpoint', type=str, default=str(Path(__file__).parent / 'checkpoints' / 'v3_1_u380.pt'))
     p.add_argument('--opponents', type=str, default='heuristic,raw,v3_1')
     p.add_argument('--mode', type=str, default='meta_teams')
     p.add_argument('--games', type=int, default=64)
+    p.add_argument('--swapped-sides', action='store_true', help='每个种子双方互换先手各打 1 局（64x2=128 局）')
+    p.add_argument('--no-search', action='store_true', help='直接评估无搜索 Raw 策略')
     p.add_argument('--eval-seed', type=int, default=10000)
     p.add_argument('--seeds', type=str, default='')
     p.add_argument('--depth', type=int, default=1)
     p.add_argument('--worlds', type=int, default=3)
     p.add_argument('--top-k-me', type=int, default=5)
-    p.add_argument('--top-k-opp', type=int, default=4)
+    p.add_argument('--top-k-opp-moves', type=int, default=3)
+    p.add_argument('--top-k-opp-switches', type=int, default=2)
+    p.add_argument('--value-nn-weight', type=float, default=0.0)
     p.add_argument('--solver', choices=('regret', 'expected'), default='regret')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)

@@ -307,6 +307,39 @@ class UniversalBattleACV3(nn.Module):
         wait_logit = self.wait_head(feat)
         return torch.cat([skill_logits, switch_logits, wait_logit], dim=-1)
 
+    def _run_gru_by_episodes(self, emb: torch.Tensor, episode_ids: torch.Tensor | None) -> torch.Tensor:
+        """按连续 episode_id 分段运行 GRU：仅在新对局起点清零隐状态，局内严格连续传递并保留 BPTT。"""
+        N = emb.shape[0]
+        if N == 0:
+            return emb
+        if episode_ids is None:
+            h = self.init_hidden(N, device=emb.device)
+            gru_out, _ = self.gru(emb.unsqueeze(0), h)
+            return gru_out.squeeze(0)
+        ep_list = episode_ids.detach().cpu().tolist()
+        spans: list[tuple[int, int]] = []
+        start = 0
+        for i in range(1, N):
+            if ep_list[i] != ep_list[start]:
+                spans.append((start, i))
+                start = i
+        spans.append((start, N))
+        if len(spans) == N:
+            h = self.init_hidden(N, device=emb.device)
+            gru_out, _ = self.gru(emb.unsqueeze(0), h)
+            return gru_out.squeeze(0)
+        max_len = max(e - s for s, e in spans)
+        k = len(spans)
+        padded = emb.new_zeros((max_len, k, self.hidden_dim))
+        for j, (s, e) in enumerate(spans):
+            padded[: e - s, j] = emb[s:e]
+        h0 = self.init_hidden(k, device=emb.device)
+        out_pad, _ = self.gru(padded, h0)
+        out = emb.new_empty((N, self.hidden_dim))
+        for j, (s, e) in enumerate(spans):
+            out[s:e] = out_pad[: e - s, j]
+        return out
+
     def forward_policy_logits(
         self,
         obs_dict: dict[str, torch.Tensor],
@@ -326,6 +359,25 @@ class UniversalBattleACV3(nn.Module):
         )
         return logits, next_h
 
+    @torch.no_grad()
+    def forward_policy_and_opp_seq(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        mask: torch.Tensor,
+        episode_ids: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        """按对局连续传递 GRU 隐状态，返回 (policy_probs, opp_sw_probs, opp_act_probs)。"""
+        emb, own_slots = self.encode_public_with_slots(obs_dict)
+        feat = self._run_gru_by_episodes(emb, episode_ids)
+        raw_logits = self._score_actions(
+            feat,
+            own_slots,
+            obs_dict['active_skill_ids'],
+            obs_dict['active_skill_feats'],
+        )
+        probs = F.softmax(self._mask_logits(raw_logits, mask), dim=-1)
+        return probs, None, None
+
     def compute_bc_loss(
         self,
         obs_dict: dict[str, torch.Tensor],
@@ -333,8 +385,16 @@ class UniversalBattleACV3(nn.Module):
         actions: torch.Tensor,
         weights: torch.Tensor | None = None,
         label_smoothing: float = 0.05,
+        episode_ids: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        logits, _ = self.forward_policy_logits(obs_dict, h=None)
+        emb, own_slots = self.encode_public_with_slots(obs_dict)
+        feat = self._run_gru_by_episodes(emb, episode_ids)
+        logits = self._score_actions(
+            feat,
+            own_slots,
+            obs_dict['active_skill_ids'],
+            obs_dict['active_skill_feats'],
+        )
         masked_logits = self._mask_logits(logits, mask)
         log_probs = F.log_softmax(masked_logits, dim=-1)
         if label_smoothing > 0.0:
@@ -353,10 +413,15 @@ class UniversalBattleACV3(nn.Module):
         if weights is not None:
             w = weights.float()
             loss = (per_ex_loss * w).sum() / w.sum().clamp(min=1e-8)
+            valid = w > 0.0
         else:
             loss = per_ex_loss.mean()
+            valid = torch.ones_like(actions, dtype=torch.bool)
         preds = masked_logits.argmax(dim=-1)
-        top1_acc = (preds == actions).float().mean()
+        if valid.any():
+            top1_acc = (preds[valid] == actions[valid]).float().mean()
+        else:
+            top1_acc = per_ex_loss.new_tensor(0.0)
         return loss, top1_acc
 
     @torch.no_grad()
@@ -838,6 +903,57 @@ class UniversalBattleACV32(nn.Module):
         act_loss = F.cross_entropy(self.opp_action_head(f_v), a_v)
         return 0.5 * (sw_loss + act_loss)
 
+    def _run_gru_by_episodes(self, emb: torch.Tensor, episode_ids: torch.Tensor | None) -> torch.Tensor:
+        """按连续 episode_id 分段运行 GRU：仅在新对局起点清零隐状态，局内严格连续传递并保留 BPTT。"""
+        N = emb.shape[0]
+        if N == 0:
+            return emb
+        if episode_ids is None:
+            h = self.init_hidden(N, device=emb.device)
+            gru_out, _ = self.gru(emb.unsqueeze(0), h)
+            return gru_out.squeeze(0)
+        ep_list = episode_ids.detach().cpu().tolist()
+        spans: list[tuple[int, int]] = []
+        start = 0
+        for i in range(1, N):
+            if ep_list[i] != ep_list[start]:
+                spans.append((start, i))
+                start = i
+        spans.append((start, N))
+        if len(spans) == N:
+            h = self.init_hidden(N, device=emb.device)
+            gru_out, _ = self.gru(emb.unsqueeze(0), h)
+            return gru_out.squeeze(0)
+        max_len = max(e - s for s, e in spans)
+        k = len(spans)
+        padded = emb.new_zeros((max_len, k, self.hidden_dim))
+        for j, (s, e) in enumerate(spans):
+            padded[: e - s, j] = emb[s:e]
+        h0 = self.init_hidden(k, device=emb.device)
+        out_pad, _ = self.gru(padded, h0)
+        out = emb.new_empty((N, self.hidden_dim))
+        for j, (s, e) in enumerate(spans):
+            out[s:e] = out_pad[: e - s, j]
+        return out
+
+    @torch.no_grad()
+    def forward_policy_and_opp_seq(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+        mask: torch.Tensor,
+        episode_ids: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """按对局连续传递 GRU 隐状态，返回 (policy_probs, opp_sw_probs, opp_act_probs)。"""
+        emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        feat = self._run_gru_by_episodes(emb, episode_ids)
+        log_probs = self._hierarchical_log_probs(
+            feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+        )
+        probs = log_probs.exp()
+        sw_probs = F.softmax(self.opp_switch_head(feat), dim=-1)
+        act_probs = F.softmax(self.opp_action_head(feat), dim=-1)
+        return probs, sw_probs, act_probs
+
     def compute_bc_loss(
         self,
         obs_dict: dict[str, torch.Tensor],
@@ -847,12 +963,10 @@ class UniversalBattleACV32(nn.Module):
         label_smoothing: float = 0.05,
         opp_actions: torch.Tensor | None = None,
         opp_pred_coef: float = 0.0,
+        episode_ids: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        B = obs_dict['global_ids'].shape[0]
-        h = self.init_hidden(B, device=obs_dict['global_ids'].device)
         emb, own_tok = self.encode_public_with_tokens(obs_dict)
-        gru_out, _ = self.gru(emb.unsqueeze(0), h)
-        feat = gru_out.squeeze(0)
+        feat = self._run_gru_by_episodes(emb, episode_ids)
         log_probs = self._hierarchical_log_probs(
             feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
         )
@@ -872,14 +986,19 @@ class UniversalBattleACV32(nn.Module):
         if weights is not None:
             w = weights.float()
             loss = (per_ex_loss * w).sum() / w.sum().clamp(min=1e-8)
+            valid = w > 0.0
         else:
             loss = per_ex_loss.mean()
+            valid = torch.ones_like(actions, dtype=torch.bool)
 
         if opp_actions is not None and opp_pred_coef > 0.0:
             loss = loss + opp_pred_coef * self.compute_opp_pred_loss(feat, opp_actions)
 
         preds = log_probs.argmax(dim=-1)
-        top1_acc = (preds == actions).float().mean()
+        if valid.any():
+            top1_acc = (preds[valid] == actions[valid]).float().mean()
+        else:
+            top1_acc = per_ex_loss.new_tensor(0.0)
         return loss, top1_acc
 
     @torch.no_grad()
