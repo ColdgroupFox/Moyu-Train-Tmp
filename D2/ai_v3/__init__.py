@@ -71,12 +71,14 @@ try:
         compute_distill_sample_weight,
         compute_masked_hierarchical_distill_loss,
         compute_scene_weight,
+        evaluate_model_full_offline,
     )
     __all__.extend([
         'build_calibrated_distill_targets',
         'compute_distill_sample_weight',
         'compute_masked_hierarchical_distill_loss',
         'compute_scene_weight',
+        'evaluate_model_full_offline',
     ])
 except Exception:
     pass
@@ -85,21 +87,33 @@ try:
     from ai_v3.distill_schema_v3 import (
         SCHEMA_VERSION,
         build_distill_record,
+        derive_round1_dataset,
         detect_scene_tags,
         generate_distill_smoke,
         load_distill_shard,
+        recompute_pre_action_scene_tags_from_obs,
+        reconstruct_nash_from_record,
         save_distill_shard,
         validate_distill_record,
     )
     __all__.extend([
         'SCHEMA_VERSION',
         'build_distill_record',
+        'derive_round1_dataset',
         'detect_scene_tags',
         'generate_distill_smoke',
         'load_distill_shard',
+        'recompute_pre_action_scene_tags_from_obs',
+        'reconstruct_nash_from_record',
         'save_distill_shard',
         'validate_distill_record',
     ])
+except Exception:
+    pass
+
+try:
+    from ai_v3.eval_search_v3 import compute_paired_seed_comparison
+    __all__.append('compute_paired_seed_comparison')
 except Exception:
     pass
 

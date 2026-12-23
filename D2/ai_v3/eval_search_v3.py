@@ -56,6 +56,8 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         seed=g_seed,
     )
     pubs, _, masks = env.reset(seed=g_seed)
+    team0_names = [p.name for p in env.game.spec[0]]
+    team1_names = [p.name for p in env.game.spec[1]]
 
     search_agent = None
     h_subj = None
@@ -107,7 +109,11 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
     done = False
     info = {'turn': 0, 'winner': -1, 'alive': (0, 0)}
     free_sw = active_sw = noop_guard = action_steps = 0
-    overtook_cnt = changed_cnt = sim_errs = 0
+    overtook_cnt = changed_cnt = 0
+    subj_sim_errs = opp_sim_errs = 0
+    subj_timeouts = opp_timeouts = 0
+    subj_worlds_done_sum = subj_search_calls = 0
+    opp_worlds_done_sum = opp_search_calls = 0
     search_ms_list: list[float] = []
     trace_highlights: list[str] = []
 
@@ -130,8 +136,12 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         if use_search and search_agent is not None:
             a_subj = search_agent.select_action(g, subject_side, env.tracker, legal_subj, deterministic=True)
             s_info = search_agent.last_search_info
-            sim_errs += int(s_info.get('sim_errs', 0))
+            subj_sim_errs += int(s_info.get('sim_errs', 0))
             if s_info.get('reason') not in ('opp_pending', 'single_legal', 'no_legal'):
+                subj_search_calls += 1
+                subj_worlds_done_sum += int(s_info.get('worlds_done', 0))
+                if s_info.get('timed_out'):
+                    subj_timeouts += 1
                 search_ms_list.append(float(s_info.get('elapsed_ms', 0.0)))
                 if s_info.get('active_switch_overtook_stay'):
                     overtook_cnt += 1
@@ -156,7 +166,13 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             a_opp = bot.select_action(g, opp_side, legal_opp)
         elif opp_search_agent is not None:
             a_opp = opp_search_agent.select_action(g, opp_side, env.tracker, legal_opp, deterministic=True)
-            sim_errs += int(opp_search_agent.last_search_info.get('sim_errs', 0))
+            o_info = opp_search_agent.last_search_info
+            opp_sim_errs += int(o_info.get('sim_errs', 0))
+            if o_info.get('reason') not in ('opp_pending', 'single_legal', 'no_legal'):
+                opp_search_calls += 1
+                opp_worlds_done_sum += int(o_info.get('worlds_done', 0))
+                if o_info.get('timed_out'):
+                    opp_timeouts += 1
         else:
             o_o = collate_public_obs_v3([pubs[opp_side]], device='cpu')
             mk_o = torch.tensor([masks[opp_side]], dtype=torch.bool, device='cpu')
@@ -198,10 +214,13 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
 
     alive_pair = info['alive']
     subj_alive = (alive_pair[subject_side], alive_pair[opp_side])
+    sim_errs = subj_sim_errs + opp_sim_errs
     res = {
         'opp': opp_kind,
         'seed': g_seed,
         'subject_side': subject_side,
+        'team0_names': team0_names,
+        'team1_names': team1_names,
         'use_search': use_search,
         'result': subj_result,
         'winner': 0 if subj_result == 1 else (1 if subj_result == -1 else -1),
@@ -214,12 +233,61 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         'search_ms_list': search_ms_list,
         'overtook_cnt': overtook_cnt,
         'changed_cnt': changed_cnt,
+        'subj_sim_errs': subj_sim_errs,
+        'opp_sim_errs': opp_sim_errs,
         'sim_errs': sim_errs,
+        'subj_timeouts': subj_timeouts,
+        'opp_timeouts': opp_timeouts,
+        'subj_worlds_done_avg': round(subj_worlds_done_sum / max(1, subj_search_calls), 3) if subj_search_calls else 0.0,
+        'opp_worlds_done_avg': round(opp_worlds_done_sum / max(1, opp_search_calls), 3) if opp_search_calls else 0.0,
+        'subj_search_calls': subj_search_calls,
+        'opp_search_calls': opp_search_calls,
     }
     if cfg.get('record_log'):
         res['report_md'] = env.format_battle_report_md()
         res['highlights'] = trace_highlights
     return res
+
+
+def compute_paired_seed_comparison(
+    rows_a: list[dict],
+    rows_b: list[dict],
+    *,
+    n_boot: int = 10000,
+    seed: int = 42,
+) -> dict:
+    """按种子合并两席位得分，计算 B - A 配对得分差及按种子成组 bootstrap 95% 置信区间。"""
+    def _group_scores(rows: list[dict]) -> dict[int, float]:
+        by_s: dict[int, list[float]] = {}
+        for r in rows:
+            res = int(r['result'])
+            sc = 1.0 if res == 1 else (0.5 if res == 0 else 0.0)
+            by_s.setdefault(int(r['seed']), []).append(sc)
+        return {sd: float(np.mean(vs)) for sd, vs in by_s.items()}
+
+    ga = _group_scores(rows_a)
+    gb = _group_scores(rows_b)
+    if set(ga.keys()) != set(gb.keys()):
+        raise ValueError(f'配对种子集合不一致: len(A)={len(ga)} len(B)={len(gb)}')
+    seeds = sorted(ga.keys())
+    diffs = np.array([gb[s] - ga[s] for s in seeds], dtype=np.float64)
+    n = len(seeds)
+    rng = np.random.default_rng(seed)
+    boot_idx = rng.integers(0, n, size=(int(n_boot), n))
+    boot_means = diffs[boot_idx].mean(axis=1)
+    ci_lo, ci_hi = np.percentile(boot_means, [2.5, 97.5])
+    return {
+        'num_seeds': n,
+        'mean_score_a': round(float(np.mean([ga[s] for s in seeds])), 5),
+        'mean_score_b': round(float(np.mean([gb[s] for s in seeds])), 5),
+        'paired_diff_b_minus_a': round(float(diffs.mean()), 5),
+        'ci95_low': round(float(ci_lo), 5),
+        'ci95_high': round(float(ci_hi), 5),
+        'seeds_b_better': int((diffs > 1e-9).sum()),
+        'seeds_tie': int((np.abs(diffs) <= 1e-9).sum()),
+        'seeds_a_better': int((diffs < -1e-9).sum()),
+        'significant_at_95': bool(ci_lo > 0.0 or ci_hi < 0.0),
+    }
 
 
 def _summarize(rows: list[dict]) -> dict:
@@ -238,6 +306,8 @@ def _summarize(rows: list[dict]) -> dict:
     act_steps = sum(r['action_steps'] for r in rows)
     all_ms = [x for r in rows for x in r['search_ms_list']]
     s_cnt = len(all_ms)
+    subj_calls = sum(r.get('subj_search_calls', 0) for r in rows)
+    opp_calls = sum(r.get('opp_search_calls', 0) for r in rows)
     return {
         'games': len(rows),
         'wins': wins,
@@ -249,11 +319,21 @@ def _summarize(rows: list[dict]) -> dict:
         'seat0_wr': s0_wr,
         'seat1_wr': s1_wr,
         'avg_turns': round(turns, 2),
+        'active_switch_num': act_sw,
+        'active_switch_den': free_sw,
         'active_switch_rate': round(act_sw / max(1, free_sw), 4),
         'repeat_noop_guard_rate': round(noop_g / max(1, act_steps), 4),
         'avg_search_ms': round(float(np.mean(all_ms)), 2) if s_cnt else 0.0,
         'p95_search_ms': round(float(np.percentile(all_ms, 95)), 2) if s_cnt else 0.0,
+        'subj_sim_errs': sum(r.get('subj_sim_errs', 0) for r in rows),
+        'opp_sim_errs': sum(r.get('opp_sim_errs', 0) for r in rows),
         'sim_errs': sum(r['sim_errs'] for r in rows),
+        'subj_timeouts': sum(r.get('subj_timeouts', 0) for r in rows),
+        'opp_timeouts': sum(r.get('opp_timeouts', 0) for r in rows),
+        'subj_search_calls': subj_calls,
+        'opp_search_calls': opp_calls,
+        'subj_worlds_done_avg': round(float(np.mean([r['subj_worlds_done_avg'] for r in rows if r.get('subj_search_calls', 0) > 0])), 3) if subj_calls else 0.0,
+        'opp_worlds_done_avg': round(float(np.mean([r['opp_worlds_done_avg'] for r in rows if r.get('opp_search_calls', 0) > 0])), 3) if opp_calls else 0.0,
         'switch_overtake_total': sum(r['overtook_cnt'] for r in rows),
         'changed_from_raw_rate': round(sum(r['changed_cnt'] for r in rows) / max(1, s_cnt), 4) if s_cnt else 0.0,
     }
@@ -350,6 +430,9 @@ def run_benchmark(args):
     )
     print(f'checkpoint={args.checkpoint}', flush=True)
     summary_all: dict[str, dict] = {}
+    per_game_all: dict[str, list[dict]] = {}
+    report_dir = Path(args.report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)
     print('| 对手 | 局数 | 胜/平/负 | 胜率 | 得分率 | S0/S1胜率 | 主动换宠率 | 无效防控率 | 回合 | 均/P95(ms) | 改招率 | 换宠反超 | sim_errs |')
     print('|---|---:|---|---:|---:|---|---:|---:|---:|---|---:|---:|---:|')
     for opp in opps:
@@ -357,6 +440,16 @@ def run_benchmark(args):
         rows = _run_batch(cfg, tasks, workers=args.workers)
         sm = _summarize(rows)
         summary_all[opp] = sm
+        compact_rows = []
+        for r in rows:
+            ms_l = r['search_ms_list']
+            cr = {k: v for k, v in r.items() if k not in ('search_ms_list', 'report_md', 'highlights')}
+            cr['avg_search_ms'] = round(float(np.mean(ms_l)), 2) if ms_l else 0.0
+            cr['p95_search_ms'] = round(float(np.percentile(ms_l, 95)), 2) if ms_l else 0.0
+            compact_rows.append(cr)
+        per_game_all[opp] = compact_rows
+        pg_path = report_dir / f'per_game_{opp}.jsonl'
+        pg_path.write_text('\n'.join(json.dumps(cr, ensure_ascii=False) for cr in compact_rows) + '\n', encoding='utf-8')
         s1_txt = '-' if sm['seat1_wr'] is None else f"{sm['seat1_wr']:.3f}"
         s0s1 = f"{sm['seat0_wr']:.3f}/{s1_txt}"
         print(
@@ -368,11 +461,17 @@ def run_benchmark(args):
             flush=True,
         )
     elapsed = time.perf_counter() - t0
-    report_dir = Path(args.report_dir)
-    report_dir.mkdir(parents=True, exist_ok=True)
     tag = 'raw' if args.no_search else f"d{args.depth}_w{args.worlds}_osw{args.top_k_opp_switches}_{args.solver}"
     out_json = report_dir / f'eval_{total_games}g_{tag}.json'
-    out_json.write_text(json.dumps({'cfg': cfg, 'swapped_sides': args.swapped_sides, 'elapsed_s': round(elapsed, 1), 'results': summary_all}, ensure_ascii=False, indent=2), encoding='utf-8')
+    out_json.write_text(json.dumps({
+        'cfg': cfg,
+        'eval_seed': args.eval_seed,
+        'seeds': seeds,
+        'swapped_sides': args.swapped_sides,
+        'elapsed_s': round(elapsed, 1),
+        'results': summary_all,
+        'per_game_rows': per_game_all,
+    }, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'总耗时: {elapsed:.1f}s，结果已保存: {out_json}', flush=True)
 
 

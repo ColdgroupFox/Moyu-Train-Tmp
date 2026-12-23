@@ -67,26 +67,39 @@ def build_calibrated_distill_targets(
     beta_sw: float = 25.0,
     eps_sw: float = 0.08,
     gate_blend_stay: float = 0.5,
+    opp_nash_probs: np.ndarray | None = None,
+    ev_source: str = 'prior',
 ) -> tuple[np.ndarray, float]:
     """KL 正则化分层优势蒸馏目标：
     1) 技能头与换宠头仅在各自已搜索子集上用 raw prior + beta * EV 做 Boltzmann 策略改进；
     2) 门控头在高置信主动换宠 (sp_sw >= 0.35) 时保留教师概率，普通留场步与 raw 混合防压死；
     3) 任何未搜索位概率严格为 0.0。
+    ev_source='prior' 使用 opp_probs (M @ p)；ev_source='nash' 严格使用 opp_nash_probs (M @ y)，缺失即报错。
     返回 (target_probs (11,), ev_gap)。
     """
+    if ev_source not in ('prior', 'nash'):
+        raise ValueError(f'未知 ev_source: {ev_source}')
     sp = np.asarray(search_probs, dtype=np.float64)
     rp = np.asarray(raw_probs, dtype=np.float64)
-    op = np.asarray(opp_probs, dtype=np.float64)
     act_dim = int(sp.shape[0])
     target = np.zeros((act_dim,), dtype=np.float32)
 
     if not supervise_search:
         return target, 0.0
 
+    if ev_source == 'nash':
+        if opp_nash_probs is None:
+            raise ValueError('ev_source=nash 需要显式提供 opp_nash_probs，禁止静默回退到 prior')
+        op = np.asarray(opp_nash_probs, dtype=np.float64)
+    else:
+        op = np.asarray(opp_probs, dtype=np.float64)
+
     me_ids = [int(a) for a in me_action_ids]
     opp_ids = [int(a) for a in opp_action_ids]
     pm = np.asarray(payoff_matrix, dtype=np.float64)
     if not me_ids or pm.size == 0 or not opp_ids:
+        if ev_source == 'nash':
+            raise ValueError('ev_source=nash 遇到空收益矩阵或空候选集')
         s = float(sp.sum())
         if s > 1e-12:
             target = (sp / s).astype(np.float32)
@@ -94,6 +107,8 @@ def build_calibrated_distill_targets(
 
     op_vec = np.array([max(0.0, float(op[a])) for a in opp_ids], dtype=np.float64)
     op_sum = float(op_vec.sum())
+    if ev_source == 'nash' and op_sum <= 1e-9:
+        raise ValueError('ev_source=nash 的 opp_nash_probs 在候选集上全零，禁止回退')
     op_vec = op_vec / op_sum if op_sum > 1e-9 else np.ones(len(opp_ids), dtype=np.float64) / len(opp_ids)
     evs = pm @ op_vec
     ev_map = {a: float(e) for a, e in zip(me_ids, evs)}
@@ -300,7 +315,16 @@ def _load_distill_dir(
     beta_sw: float = 25.0,
     eps_sw: float = 0.08,
     gate_blend_stay: float = 0.5,
+    scene_tag_mode: str = 'orig',
+    ev_source: str = 'prior',
+    filter_invalid_supervision: bool = True,
 ) -> tuple[dict, dict | None]:
+    if scene_tag_mode not in ('orig', 'pre'):
+        raise ValueError(f'未知 scene_tag_mode: {scene_tag_mode}')
+    if ev_source not in ('prior', 'nash'):
+        raise ValueError(f'未知 ev_source: {ev_source}')
+    from ai_v3.distill_schema_v3 import recompute_pre_action_scene_tags_from_obs, reconstruct_nash_from_record
+
     shard_files = sorted(data_dir.glob('shard_*.npz'))
     if not shard_files:
         raise FileNotFoundError(f'目录 {data_dir} 下未找到 shard_*.npz')
@@ -309,6 +333,10 @@ def _load_distill_dir(
     ep_acc, step_acc, lm_acc, sm_acc, sp_acc, tp_acc, rp_acc, opp_act_acc, sup_acc, w_acc, nat_acc = (
         [], [], [], [], [], [], [], [], [], [], []
     )
+    orig_tags_all: list[list[str]] = []
+    used_tags_all: list[list[str]] = []
+    ev_gap_all: list[float] = []
+    tot_sup_before = tot_sup_after = tot_to_filtered = tot_err_filtered = tot_mat_filtered = 0
     ep_offset = 0
     for sf in shard_files:
         data = np.load(str(sf), allow_pickle=False)
@@ -326,22 +354,77 @@ def _load_distill_dir(
         rp_np = data['raw_probs'].astype(np.float32)
         op_np = data['opp_probs'].astype(np.float32)
         opp_actual = data['opp_actual_act'] if 'opp_actual_act' in data else np.full((n,), -1, dtype=np.int64)
-        sup_search = data['supervise_search'] if 'supervise_search' in data else np.ones((n,), dtype=bool)
+        sup_raw = (data['supervise_search'] if 'supervise_search' in data else np.ones((n,), dtype=bool)).astype(bool)
+        timed_out_arr = (data['timed_out'] if 'timed_out' in data else np.zeros((n,), dtype=bool)).astype(bool)
+        sim_errs_arr = (data['sim_errs'] if 'sim_errs' in data else np.zeros((n,), dtype=np.int64)).astype(np.int64)
+        has_nash_arr = data['has_opp_nash_probs'].astype(bool) if 'has_opp_nash_probs' in data else None
+        nash_np = data['opp_nash_probs'].astype(np.float32) if 'opp_nash_probs' in data else None
+        own_f_np = data['obs_own_slot_feats']
+        opp_f_np = data['obs_opp_slot_feats']
 
         tp_np = np.zeros_like(sp_np, dtype=np.float32)
         weights = np.ones((n,), dtype=np.float32)
+        eff_sup = np.zeros((n,), dtype=bool)
+        pure_nat = np.zeros((n,), dtype=bool)
         for i, vr in enumerate(var_rows):
+            orig_t = list(vr.get('orig_scene_tags') or vr['scene_tags'])
+            if scene_tag_mode == 'pre':
+                if vr.get('pre_scene_tags') is not None:
+                    used_t = list(vr['pre_scene_tags'])
+                elif sup_raw[i]:
+                    used_t = recompute_pre_action_scene_tags_from_obs(own_f_np[i], opp_f_np[i], orig_t)
+                else:
+                    used_t = list(orig_t)
+            else:
+                used_t = list(orig_t)
+            orig_tags_all.append(orig_t)
+            used_tags_all.append(used_t)
+            pure_nat[i] = set(used_t) <= {'natural'}
+
+            is_sup_i = bool(sup_raw[i])
+            if is_sup_i:
+                tot_sup_before += 1
+            me_ids = vr['me_action_ids']
+            opp_ids = vr['opp_action_ids']
+            pm = np.asarray(vr['payoff_matrix'], dtype=np.float64)
+            valid_mat = (
+                pm.ndim == 2 and pm.shape == (len(me_ids), len(opp_ids))
+                and len(me_ids) > 0 and len(opp_ids) > 0 and bool(np.isfinite(pm).all())
+            )
+            if filter_invalid_supervision and is_sup_i:
+                if timed_out_arr[i]:
+                    tot_to_filtered += 1
+                    is_sup_i = False
+                elif int(sim_errs_arr[i]) != 0:
+                    tot_err_filtered += 1
+                    is_sup_i = False
+                elif not valid_mat:
+                    tot_mat_filtered += 1
+                    is_sup_i = False
+            eff_sup[i] = is_sup_i
+            if is_sup_i:
+                tot_sup_after += 1
+
+            nash_i = None
+            if is_sup_i and ev_source == 'nash':
+                if has_nash_arr is not None and nash_np is not None and bool(has_nash_arr[i]):
+                    nash_i = nash_np[i]
+                else:
+                    rebuilt = reconstruct_nash_from_record(me_ids, opp_ids, pm, rp_np[i], op_np[i], sp_np[i])
+                    nash_i = rebuilt['opp_nash_probs']
+
             tgt_i, ev_gap = build_calibrated_distill_targets(
-                vr['me_action_ids'], vr['opp_action_ids'], vr['payoff_matrix'],
-                sp_np[i], rp_np[i], op_np[i], bool(sup_search[i]),
+                me_ids, opp_ids, pm,
+                sp_np[i], rp_np[i], op_np[i], is_sup_i,
                 beta_sk=beta_sk, eps_sk=eps_sk, beta_sw=beta_sw, eps_sw=eps_sw,
                 gate_blend_stay=gate_blend_stay,
+                opp_nash_probs=nash_i,
+                ev_source=ev_source,
             )
             tp_np[i] = tgt_i
+            ev_gap_all.append(float(ev_gap))
             q_sw_orig = float(sp_np[i, 4:10].sum())
-            weights[i] = compute_distill_sample_weight(vr['scene_tags'], q_sw=q_sw_orig, ev_gap=ev_gap)
-
-        pure_nat = np.array([set(vr['scene_tags']) <= {'natural'} for vr in var_rows], dtype=bool)
+            weights[i] = compute_distill_sample_weight(used_t, q_sw=q_sw_orig, ev_gap=ev_gap)
 
         ep_acc.append(mapped_eps)
         step_acc.append(data['step_idx'].astype(np.int64))
@@ -351,7 +434,7 @@ def _load_distill_dir(
         tp_acc.append(tp_np)
         rp_acc.append(rp_np)
         opp_act_acc.append(opp_actual.astype(np.int64))
-        sup_acc.append(sup_search.astype(bool))
+        sup_acc.append(eff_sup)
         w_acc.append(weights)
         nat_acc.append(pure_nat)
 
@@ -366,25 +449,48 @@ def _load_distill_dir(
         mask_np = np.array([int(e) in val_set for e in ep_all], dtype=bool) if keep_val else np.array([int(e) not in val_set for e in ep_all], dtype=bool)
         if not mask_np.any():
             return None
+        idxs = np.nonzero(mask_np)[0].tolist()
         obs = {
             k: torch.from_numpy(np.concatenate(v, axis=0)[mask_np]).to(
                 device=device, dtype=torch.long if k.endswith('_ids') else torch.float32
             )
             for k, v in obs_acc.items()
         }
+        sm_t = torch.from_numpy(np.concatenate(sm_acc, axis=0)[mask_np]).to(device=device, dtype=torch.bool)
+        sup_t = torch.from_numpy(np.concatenate(sup_acc, axis=0)[mask_np]).to(device=device, dtype=torch.bool)
+        sp_t = torch.from_numpy(np.concatenate(sp_acc, axis=0)[mask_np]).to(device=device, dtype=torch.float32)
+        free_t = sup_t & sm_t[:, :4].any(dim=-1) & sm_t[:, 4:10].any(dim=-1)
+        hi_free_t = free_t & (sp_t[:, 4:10].sum(dim=-1) >= 0.5)
         return {
             'obs': obs,
             'episode_id': torch.from_numpy(ep_all[mask_np]).to(device=device, dtype=torch.long),
             'step_idx': torch.from_numpy(np.concatenate(step_acc, axis=0)[mask_np]).to(device=device, dtype=torch.long),
             'legal_mask': torch.from_numpy(np.concatenate(lm_acc, axis=0)[mask_np]).to(device=device, dtype=torch.bool),
-            'searched_mask': torch.from_numpy(np.concatenate(sm_acc, axis=0)[mask_np]).to(device=device, dtype=torch.bool),
-            'search_probs': torch.from_numpy(np.concatenate(sp_acc, axis=0)[mask_np]).to(device=device, dtype=torch.float32),
+            'searched_mask': sm_t,
+            'search_probs': sp_t,
             'target_probs': torch.from_numpy(np.concatenate(tp_acc, axis=0)[mask_np]).to(device=device, dtype=torch.float32),
             'raw_probs': torch.from_numpy(np.concatenate(rp_acc, axis=0)[mask_np]).to(device=device, dtype=torch.float32),
             'opp_actual_act': torch.from_numpy(np.concatenate(opp_act_acc, axis=0)[mask_np]).to(device=device, dtype=torch.long),
-            'supervise_search': torch.from_numpy(np.concatenate(sup_acc, axis=0)[mask_np]).to(device=device, dtype=torch.bool),
+            'supervise_search': sup_t,
             'weight': torch.from_numpy(np.concatenate(w_acc, axis=0)[mask_np]).to(device=device, dtype=torch.float32),
             'is_pure_natural': torch.from_numpy(np.concatenate(nat_acc, axis=0)[mask_np]).to(device=device, dtype=torch.bool),
+            'orig_tags_list': [orig_tags_all[i] for i in idxs],
+            'used_tags_list': [used_tags_all[i] for i in idxs],
+            'ev_gaps': np.array([ev_gap_all[i] for i in idxs], dtype=np.float32),
+            'filter_stats': {
+                'scene_tag_mode': scene_tag_mode,
+                'ev_source': ev_source,
+                'filter_invalid_supervision': filter_invalid_supervision,
+                'total_sup_before': tot_sup_before,
+                'total_sup_after': tot_sup_after,
+                'timed_out_filtered': tot_to_filtered,
+                'sim_err_filtered': tot_err_filtered,
+                'invalid_mat_filtered': tot_mat_filtered,
+                'split_steps': len(idxs),
+                'split_sup_steps': int(sup_t.sum().item()),
+                'split_free_switch': int(free_t.sum().item()),
+                'split_high_conf_free': int(hi_free_t.sum().item()),
+            },
         }
 
     tr = _build_split(False)
@@ -505,6 +611,204 @@ def evaluate_distill_val(
             model.train()
 
 
+@torch.no_grad()
+def evaluate_model_full_offline(
+    model,
+    val_split_p: dict | None,
+    val_split_y: dict | None,
+    human_val: dict | None,
+    *,
+    batch_size: int = 256,
+    eps: float = 1e-8,
+) -> dict:
+    """统一口径离线评估（含明确分子分母、统一冻结教师 KL、区分主动换宠与阵亡补位）。"""
+    was_training = model.training
+    model.eval()
+    try:
+        res: dict = {'human_val': {}, 'distill_val': {}}
+        # 1) 真人验证集（己方 / 对手 / 换入位 Top-1/2/3 覆盖）
+        if human_val is not None and human_val['action'].numel() > 0:
+            ep_ids_all = human_val['episode_id']
+            spans = _group_episode_spans(ep_ids_all)
+            batches = []
+            cur: list[int] = []
+            for s, e in spans:
+                if cur and len(cur) + (e - s) > batch_size:
+                    batches.append(torch.tensor(cur, dtype=torch.long, device=ep_ids_all.device))
+                    cur = []
+                cur.extend(range(s, e))
+            if cur:
+                batches.append(torch.tensor(cur, dtype=torch.long, device=ep_ids_all.device))
+
+            own_hit = own_tot = own_sw_arg = 0
+            own_sw_probs: list[float] = []
+            opp_labels: list[int] = []
+            opp_scores: list[float] = []
+            opp_ge50 = 0
+            opp_tgt_tot = opp_top1 = opp_top2 = opp_top3 = 0
+            for idx in batches:
+                obs_b, mask_b, act_b, opp_b, _, ep_b, sup_b = _slice_bc_batch(human_val, idx)
+                probs, sw_probs, act_probs = model.forward_policy_and_opp_seq(obs_b, mask_b, episode_ids=ep_b)
+                preds = probs.argmax(dim=-1)
+                if sup_b.any():
+                    own_tot += int(sup_b.sum().item())
+                    own_hit += int((preds[sup_b] == act_b[sup_b]).sum().item())
+                    own_sw_arg += int((preds[sup_b] >= 4).sum().item())
+                    own_sw_probs.extend(probs[sup_b, 4:10].sum(dim=-1).cpu().tolist())
+                opp_v = opp_b >= 0
+                if opp_v.any():
+                    p_sw = sw_probs[opp_v, 1]
+                    y_sw = (opp_b[opp_v] >= 4).long()
+                    opp_labels.extend(y_sw.cpu().tolist())
+                    opp_scores.extend(p_sw.cpu().tolist())
+                    opp_ge50 += int((p_sw >= 0.5).sum().item())
+                    # 对手实际换宠时换入位 Top-1/2/3 覆盖（按公开存活非前排槽位筛选）
+                    opp_sf = obs_b['opp_slot_feats'][opp_v]
+                    ap_v = act_probs[opp_v, 4:10]
+                    ob_v = opp_b[opp_v]
+                    for j in range(int(ob_v.shape[0])):
+                        tgt_a = int(ob_v[j].item())
+                        if 4 <= tgt_a < 10:
+                            tgt_slot = tgt_a - 4
+                            bench_ok = (opp_sf[j, :, 0] > 0.5) & (opp_sf[j, :, 1] < 0.5)
+                            bench_ok[tgt_slot] = True
+                            cand_slots = torch.nonzero(bench_ok, as_tuple=False).squeeze(-1).tolist()
+                            ranked = sorted(cand_slots, key=lambda sl: float(ap_v[j, sl].item()), reverse=True)
+                            opp_tgt_tot += 1
+                            if tgt_slot in ranked[:1]:
+                                opp_top1 += 1
+                            if tgt_slot in ranked[:2]:
+                                opp_top2 += 1
+                            if tgt_slot in ranked[:3]:
+                                opp_top3 += 1
+            y_arr = np.asarray(opp_labels, dtype=np.float64)
+            p_arr = np.asarray(opp_scores, dtype=np.float64)
+            auroc = _binary_auroc(opp_labels, opp_scores) if opp_labels else None
+            res['human_val'] = {
+                'total_steps': int(human_val['action'].numel()),
+                'own_top1_hits': own_hit,
+                'own_valid': own_tot,
+                'human_top1': round(own_hit / max(1, own_tot), 4),
+                'own_active_switch_argmax': own_sw_arg,
+                'own_switch_prob': round(float(np.mean(own_sw_probs)), 4) if own_sw_probs else None,
+                'opp_valid': len(opp_labels),
+                'opp_pos_count': int(y_arr.sum()) if len(y_arr) else 0,
+                'opp_switch_auroc': round(auroc, 4) if auroc is not None else None,
+                'opp_switch_brier': round(float(((p_arr - y_arr) ** 2).mean()), 5) if len(y_arr) else None,
+                'opp_switch_prob': round(float(p_arr.mean()), 4) if len(p_arr) else None,
+                'opp_switch_ge50': opp_ge50,
+                'opp_switch_target_total': opp_tgt_tot,
+                'opp_switch_target_top1': opp_top1,
+                'opp_switch_target_top2': opp_top2,
+                'opp_switch_target_top3': opp_top3,
+            }
+
+        # 2) 蒸馏验证集（统一冻结教师分布 KL + 主动换宠 vs 阵亡补位拆开）
+        if val_split_p is not None:
+            spans = _group_episode_spans(val_split_p['episode_id'])
+            batches = []
+            cur = []
+            for s, e in spans:
+                if cur and len(cur) + (e - s) > batch_size:
+                    batches.append(torch.tensor(cur, dtype=torch.long, device=val_split_p['episode_id'].device))
+                    cur = []
+                cur.extend(range(s, e))
+            if cur:
+                batches.append(torch.tensor(cur, dtype=torch.long, device=val_split_p['episode_id'].device))
+
+            n_sup = 0
+            kl_sp = kl_cp = kl_cy = kl_u480 = 0.0
+            free_tot = free_hi_tot = free_hi_gate = free_hi_act = 0
+            free_sw_probs: list[float] = []
+            ko_tot = ko_top1 = ko_top2 = 0
+            opp_labels = []
+            opp_scores = []
+            for idx in batches:
+                bp = _slice_distill(val_split_p, idx)
+                out = model.forward_distill_seq(bp['obs'], bp['legal_mask'], episode_ids=bp['episode_id'])
+                lp = out['log_probs_legal']
+                probs = lp.exp()
+                sup_m = bp['supervise_search']
+                sm = bp['searched_mask']
+                sp = bp['search_probs']
+                rp = bp['raw_probs']
+                tp_p = bp['target_probs']
+                tp_y = val_split_y['target_probs'][idx] if val_split_y is not None else tp_p
+
+                if sup_m.any():
+                    n_sup += int(sup_m.sum().item())
+                    def _sum_kl(tgt: torch.Tensor) -> float:
+                        t = tgt[sup_m]
+                        l = torch.where(t > eps, lp[sup_m], torch.zeros_like(t))
+                        lt = torch.where(t > eps, torch.log(t.clamp(min=eps)), torch.zeros_like(t))
+                        return float((t * (lt - l)).sum(dim=-1).sum().item())
+                    kl_sp += _sum_kl(sp)
+                    kl_cp += _sum_kl(tp_p)
+                    kl_cy += _sum_kl(tp_y)
+                    kl_u480 += _sum_kl(rp)
+
+                    s_sw = probs[:, 4:10].sum(dim=-1)
+                    t_sw = sp[:, 4:10].sum(dim=-1)
+                    preds = probs.argmax(dim=-1)
+                    free_m = sup_m & sm[:, :4].any(dim=-1) & sm[:, 4:10].any(dim=-1)
+                    if free_m.any():
+                        free_tot += int(free_m.sum().item())
+                        free_sw_probs.extend(s_sw[free_m].cpu().tolist())
+                        fhi = free_m & (t_sw >= 0.5)
+                        if fhi.any():
+                            free_hi_tot += int(fhi.sum().item())
+                            free_hi_gate += int((s_sw[fhi] >= 0.5).sum().item())
+                            free_hi_act += int((preds[fhi] >= 4).sum().item())
+                    ko_m = sup_m & (~sm[:, :4].any(dim=-1)) & sm[:, 4:10].any(dim=-1)
+                    if ko_m.any():
+                        for j in torch.nonzero(ko_m, as_tuple=False).squeeze(-1).tolist():
+                            tgt_slot = int(torch.argmax(sp[j, 4:10]).item())
+                            sw_m_j = sm[j, 4:10]
+                            cands = [s for s in range(6) if bool(sw_m_j[s].item())]
+                            ranked = sorted(cands, key=lambda sl: float(probs[j, 4 + sl].item()), reverse=True)
+                            ko_tot += 1
+                            if tgt_slot in ranked[:1]:
+                                ko_top1 += 1
+                            if tgt_slot in ranked[:2]:
+                                ko_top2 += 1
+
+                ov = bp['opp_actual_act'] >= 0
+                if ov.any():
+                    op = torch.softmax(out['opp_sw_logits'][ov], dim=-1)[:, 1]
+                    ot = (bp['opp_actual_act'][ov] >= 4).long()
+                    opp_labels.extend(ot.cpu().tolist())
+                    opp_scores.extend(op.cpu().tolist())
+
+            y_arr = np.asarray(opp_labels, dtype=np.float64)
+            p_arr = np.asarray(opp_scores, dtype=np.float64)
+            auroc = _binary_auroc(opp_labels, opp_scores) if opp_labels else None
+            denom = max(1, n_sup)
+            res['distill_val'] = {
+                'sup_steps': n_sup,
+                'kl_vs_frozen_search_probs': round(kl_sp / denom, 5),
+                'kl_vs_cal_prior': round(kl_cp / denom, 5),
+                'kl_vs_cal_nash': round(kl_cy / denom, 5),
+                'kl_vs_u480_anchor': round(kl_u480 / denom, 5),
+                'free_total': free_tot,
+                'free_own_switch_prob': round(float(np.mean(free_sw_probs)), 4) if free_sw_probs else None,
+                'free_high_switch_total': free_hi_tot,
+                'free_high_switch_gate_hits': free_hi_gate,
+                'free_high_switch_action_hits': free_hi_act,
+                'ko_total': ko_tot,
+                'ko_top1_hits': ko_top1,
+                'ko_top2_hits': ko_top2,
+                'opp_valid': len(opp_labels),
+                'opp_pos_count': int(y_arr.sum()) if len(y_arr) else 0,
+                'opp_switch_auroc': round(auroc, 4) if auroc is not None else None,
+                'opp_switch_brier': round(float(((p_arr - y_arr) ** 2).mean()), 5) if len(y_arr) else None,
+                'opp_switch_prob': round(float(p_arr.mean()), 4) if len(p_arr) else None,
+            }
+        return res
+    finally:
+        if was_training:
+            model.train()
+
+
 HEAD_PREFIXES = ('gate_head.', 'skill_scorer.', 'switch_scorer.', 'opp_switch_head.', 'opp_action_head.')
 GRU_PREFIXES = ('gru.',)
 
@@ -516,6 +820,9 @@ def train_distill(args) -> dict:
 
     model = load_actor_bundle_v3(args.init_checkpoint, device=device)
     model.train()
+    filter_inv = not bool(getattr(args, 'no_filter_invalid_supervision', False))
+    scene_tag_mode = getattr(args, 'scene_tag_mode', 'pre')
+    ev_source = getattr(args, 'ev_source', 'prior')
     train_split, val_split = _load_distill_dir(
         Path(args.data_dir),
         device,
@@ -524,6 +831,9 @@ def train_distill(args) -> dict:
         beta_sw=args.beta_sw,
         eps_sw=args.eps_sw,
         gate_blend_stay=args.gate_blend_stay,
+        scene_tag_mode=scene_tag_mode,
+        ev_source=ev_source,
+        filter_invalid_supervision=filter_inv,
     )
     human_tr, human_val = (None, None)
     if args.human_demos and Path(args.human_demos).is_file():
@@ -531,8 +841,9 @@ def train_distill(args) -> dict:
 
     anchor_all = not bool(args.no_anchor_all_supervised)
 
-    # 分层冻结 / 差分学习率分组
+    # 分层冻结 / 差分学习率分组 + 记录冻结参数初始快照
     head_params, gru_params, backbone_params = [], [], []
+    frozen_snapshot: dict[str, torch.Tensor] = {}
     for name, p in model.named_parameters():
         if name.startswith(HEAD_PREFIXES):
             p.requires_grad_(True)
@@ -543,12 +854,14 @@ def train_distill(args) -> dict:
                 gru_params.append(p)
             else:
                 p.requires_grad_(False)
+                frozen_snapshot[name] = p.detach().clone()
         else:
             if args.backbone_lr_scale > 0.0:
                 p.requires_grad_(True)
                 backbone_params.append(p)
             else:
                 p.requires_grad_(False)
+                frozen_snapshot[name] = p.detach().clone()
 
     param_groups = []
     if head_params:
@@ -562,8 +875,10 @@ def train_distill(args) -> dict:
     n_total = sum(p.numel() for p in model.parameters())
     print(
         f"[Distill-V3.5] device={device} init={args.init_checkpoint} "
-        f"train_steps={int(train_split['episode_id'].shape[0])} "
-        f"val_steps={int(val_split['episode_id'].shape[0]) if val_split else 0} "
+        f"tag_mode={scene_tag_mode} ev_source={ev_source} filter_inv={filter_inv} "
+        f"train_steps={int(train_split['episode_id'].shape[0])}(sup={int(train_split['supervise_search'].sum().item())}) "
+        f"val_steps={int(val_split['episode_id'].shape[0]) if val_split else 0}"
+        f"(sup={int(val_split['supervise_search'].sum().item()) if val_split else 0}) "
         f"trainable={n_trainable}/{n_total} epochs={args.epochs} lr={args.lr} "
         f"bb_scale={args.backbone_lr_scale} gru_scale={args.gru_lr_scale} "
         f"beta=({args.beta_sk},{args.beta_sw}) sw_pos_w={args.switch_gate_pos_weight} "
@@ -591,6 +906,7 @@ def train_distill(args) -> dict:
     best_dval = dict(init_dval)
     best_hval = dict(init_hval)
     best_epoch = 0
+    epoch_history: list[dict] = []
 
     for ep in range(1, args.epochs + 1):
         model.train()
@@ -673,6 +989,7 @@ def train_distill(args) -> dict:
             h_top1 = float(hval.get('human_top1', hval.get('top1_acc', 0.0))) if hval else 0.0
             score = -float(dval['val_distill_kl']) + 0.15 * float(free_recall) + 0.05 * float(auroc) + 0.10 * h_top1
         else:
+            h_top1 = float(hval.get('human_top1', hval.get('top1_acc', 0.0))) if hval else 0.0
             score = -ep_loss / max(1.0, ep_cnt)
         if score > best_score:
             best_score = score
@@ -680,6 +997,20 @@ def train_distill(args) -> dict:
             best_state = copy.deepcopy(model.state_dict())
             best_dval = dict(dval)
             best_hval = dict(hval)
+
+        ep_rec = {
+            'epoch': ep,
+            'loss': round(ep_loss / max(1, ep_cnt), 5),
+            'gate_kl': round(ep_gate / max(1, ep_cnt), 5),
+            'skill_kl': round(ep_sk / max(1, ep_cnt), 5),
+            'switch_kl': round(ep_sw / max(1, ep_cnt), 5),
+            'anchor_kl': round(ep_anc / max(1, ep_cnt), 5),
+            'opp_loss': round(ep_opp / max(1, ep_cnt), 5),
+            'score': round(float(score), 5),
+            'val': dval,
+            'human_val': {k: round(v, 4) if isinstance(v, float) else v for k, v in hval.items()},
+        }
+        epoch_history.append(ep_rec)
 
         h_txt = ''
         if hval:
@@ -695,17 +1026,46 @@ def train_distill(args) -> dict:
         )
 
     model.load_state_dict(best_state)
+    # 强制校验所有冻结参数逐张量不变
+    frozen_changed = []
+    for name, p in model.named_parameters():
+        if name in frozen_snapshot and not torch.equal(p.detach(), frozen_snapshot[name]):
+            frozen_changed.append(name)
+    if frozen_changed:
+        raise RuntimeError(f'冻结参数发生意外变化: {frozen_changed}')
+
     for p in model.parameters():
         p.requires_grad_(True)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     model.export_actor_bundle(out_path)
     after_hval = best_hval if best_hval else (evaluate_bc_metrics_v3(model, human_val) if human_val is not None else {})
-    print(f'\n[SAVED] best_epoch={best_epoch} -> {out_path}', flush=True)
+    result_summary = {
+        'config': {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+        'trainable_params': n_trainable,
+        'total_params': n_total,
+        'frozen_tensors_verified': len(frozen_snapshot),
+        'frozen_tensors_changed': frozen_changed,
+        'train_filter_stats': train_split.get('filter_stats'),
+        'val_filter_stats': val_split.get('filter_stats') if val_split is not None else None,
+        'best_epoch': best_epoch,
+        'best_score': round(float(best_score), 5),
+        'before_distill_val': init_dval,
+        'after_distill_val': best_dval,
+        'before_human_val': init_hval,
+        'after_human_val': after_hval,
+        'history': epoch_history,
+    }
+    metrics_out = getattr(args, 'metrics_out', '')
+    if metrics_out:
+        mp = Path(metrics_out)
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        mp.write_text(json.dumps(result_summary, ensure_ascii=False, indent=2), encoding='utf-8')
+    print(f'\n[SAVED] best_epoch={best_epoch} frozen_ok={len(frozen_snapshot)} -> {out_path}', flush=True)
     print('[AFTER] distill_val:', json.dumps(best_dval, ensure_ascii=False), flush=True)
     if after_hval:
         print('[AFTER] human_val_seq:', json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in after_hval.items()}, ensure_ascii=False), flush=True)
-    return {'best_epoch': best_epoch, 'before_distill_val': init_dval, 'after_distill_val': best_dval, 'before_human_val': init_hval, 'after_human_val': after_hval}
+    return result_summary
 
 
 def parse_args(argv=None):
@@ -714,6 +1074,10 @@ def parse_args(argv=None):
     p.add_argument('--init-checkpoint', type=str, default=str(Path(__file__).parent / 'checkpoints' / 'v3_2_u480.pt'))
     p.add_argument('--human-demos', type=str, default=str(Path(__file__).parent / 'human_demos_v3.npz'))
     p.add_argument('--out', type=str, default=str(Path(__file__).parent / 'checkpoints' / 'v3_5_r1_student.pt'))
+    p.add_argument('--metrics-out', type=str, default='')
+    p.add_argument('--scene-tag-mode', choices=('orig', 'pre'), default='pre')
+    p.add_argument('--ev-source', choices=('prior', 'nash'), default='prior')
+    p.add_argument('--no-filter-invalid-supervision', action='store_true')
     p.add_argument('--epochs', type=int, default=12)
     p.add_argument('--batch-size', type=int, default=256)
     p.add_argument('--lr', type=float, default=2e-4)

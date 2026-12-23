@@ -142,6 +142,9 @@ def _run_episode(args: tuple[int, int]) -> dict:
             and bool(s_info.get('opp_action_ids'))
         )
 
+        # 在 env.step 执行前固化行动前公开局面标签（修复 Batch 92 时序错位）
+        pre_tags = detect_scene_tags(g, 0, s_info) if is_multi else ['non_supervise']
+
         # DAgger 执行策略：标注始终来自教师搜索，环境推进按概率混入学生动作
         if is_multi and not pending and rng.random() < cfg['student_exec_prob']:
             exec_a0 = _sample_with_temp(s_info['raw_policy_probs'], temp=0.85, rng=rng)
@@ -168,13 +171,17 @@ def _run_episode(args: tuple[int, int]) -> dict:
             if opp_actual >= 4:
                 opp_sw_cnt += 1
 
-        tags = detect_scene_tags(g, 0, s_info) if is_multi else ['non_supervise']
+        # 执行后的结果态标签单独存为 post_scene_tags，绝不混入本步 scene_tags
+        post_tags = detect_scene_tags(g, 0, s_info) if is_multi else ['non_supervise']
         rec = build_distill_record(
             pub0, ep_id, step_idx, s_info,
             final_outcome=None,
-            scene_tags=tags,
+            scene_tags=pre_tags,
+            pre_scene_tags=pre_tags,
+            post_scene_tags=post_tags,
             opp_actual_act=opp_actual,
             supervise_search=is_multi,
+            executed_action=int(exec_a0),
         )
         ep_recs.append(rec)
         if is_multi:
