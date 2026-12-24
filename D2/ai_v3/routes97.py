@@ -63,11 +63,15 @@ def changes_field_on_hit(events, side, current):
     return False
 
 
-def window(g, side):
+def window(g, side, *, pp_tactics: bool = False):
     """Never trade near-lethal or emergency decisions for speculative progress."""
     own, foe = g.battle.teams[side], g.battle.teams[1-side]
     if own.front.hp <= .4*own.front.maximum or foe.front.hp <= .3*foe.front.maximum:
         return 'urgent'
+    if pp_tactics:
+        from ai_v3.search_v3 import _front_pp_depletion_penalty
+        if _front_pp_depletion_penalty(g, side) > 0.0:
+            return 'urgent'
     if any(0 < p.hp < .15*p.maximum for p in own.members):
         return 'ally'
     key = milestones(g, side)[own.active]
@@ -115,7 +119,7 @@ def safe_leaf(g, side, actor, terminal, pending):
             and not terminal(g) and not pending(g))
 
 
-def project(agent, root, side, worlds, moves, replies, prior, deadline, field_hits, *, allow_probe=True):
+def project(agent, root, side, worlds, moves, replies, prior, deadline, field_hits, *, allow_probe=True, pp_tactics: bool = False):
     """Return aligned adjustments or discard the entire projection on timeout.
 
     Root effects use every world/column. When a field can unlock a counter, test
@@ -127,7 +131,7 @@ def project(agent, root, side, worlds, moves, replies, prior, deadline, field_hi
     probes = 0
     def skip(reason):
         return None, dict(reason=reason), probes, reason == 'budget'
-    why = window(root, side)
+    why = window(root, side, pp_tactics=pp_tactics)
     if why and why != 'ally':
         return skip(why)
     own, foe = root.battle.teams[side], root.battle.teams[1-side]

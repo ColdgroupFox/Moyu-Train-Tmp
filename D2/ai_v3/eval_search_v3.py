@@ -141,6 +141,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             smart_switch_candidates=bool(cfg.get('smart_switch_candidates', False)),
             opp_prior_smooth=bool(cfg.get('opp_prior_smooth', False)),
             opp_style_adapt=bool(cfg.get('opp_style_adapt', False)),
+            pp_tactics=bool(cfg.get('pp_tactics', False)),
             seed=subj_seed,
         )
         search_agent.reset()
@@ -174,6 +175,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             smart_switch_candidates=bool(cfg.get('opp_smart_switch_candidates', False)),
             opp_prior_smooth=bool(cfg.get('opp_opp_prior_smooth', False)),
             opp_style_adapt=bool(cfg.get('opp_opp_style_adapt', False)),
+            pp_tactics=bool(cfg.get('opp_pp_tactics', False)),
             seed=opp_seed,
         )
         opp_search_agent.reset()
@@ -634,6 +636,8 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'opp_opp_prior_smooth': bool(getattr(args, 'opp_opp_prior_smooth', False)),
         'opp_style_adapt': bool(getattr(args, 'opp_style_adapt', False)),
         'opp_opp_style_adapt': bool(getattr(args, 'opp_opp_style_adapt', False)),
+        'pp_tactics': bool(getattr(args, 'pp_tactics', False)),
+        'opp_pp_tactics': bool(getattr(args, 'opp_pp_tactics', False)),
         'record_log': record_log,
     }
 
@@ -653,6 +657,8 @@ def _ablation_suffix(cfg):
         + ('_opp_ops' if cfg.get('opp_opp_prior_smooth', False) else '')
         + ('_osa' if cfg.get('opp_style_adapt', False) else '')
         + ('_opp_osa' if cfg.get('opp_opp_style_adapt', False) else '')
+        + ('_ppt' if cfg.get('pp_tactics', False) else '')
+        + ('_opp_ppt' if cfg.get('opp_pp_tactics', False) else '')
         + ('_pvmid' if (float(cfg.get('public_value_weight', 0.0) or 0.0) > 0.0 and cfg.get('public_value_worlds', 'all') == 'mid') else '')
         + ('_opp_pvmid' if (float(cfg.get('opp_public_value_weight', 0.0) or 0.0) > 0.0 and cfg.get('opp_public_value_worlds', 'all') == 'mid') else '')
     )
@@ -820,6 +826,8 @@ def parse_args(argv=None):
     p.add_argument('--opp-opp-prior-smooth', action='store_true', default=False, help='对手方启用连续平滑对手换宠先验与补位融合（默认关闭）')
     p.add_argument('--opp-style-adapt', action='store_true', default=False, help='主方启用零泄漏局内对手风格自适应（默认关闭）')
     p.add_argument('--opp-opp-style-adapt', action='store_true', default=False, help='对手方启用零泄漏局内对手风格自适应（默认关闭）')
+    p.add_argument('--pp-tactics', action='store_true', default=False, help='主方启用 Batch 104 对称 PP 归零封锁价值与前排枯竭滞留惩罚（默认关闭）')
+    p.add_argument('--opp-pp-tactics', action='store_true', default=False, help='对手方启用 Batch 104 对称 PP 归零封锁价值与前排枯竭滞留惩罚（默认关闭）')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)
     p.add_argument('--max-turns', type=int, default=100)

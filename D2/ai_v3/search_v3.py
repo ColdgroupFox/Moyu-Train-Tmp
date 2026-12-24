@@ -25,7 +25,7 @@ from ai_v3.obs_v3 import (
 from ai_v3.panel_infer_v3 import PanelInferV3, _StatInterval
 from ai_v3.opp_style_v3 import OpponentStyleTracker
 from ai_v3.public_value_v3 import PUBLIC_VALUE_LEAF_SCALE
-from ai_v3.skill_meta_v3 import get_skill_semantic, is_clear_boost_skill, is_guard_skill
+from ai_v3.skill_meta_v3 import get_skill_semantic, is_clear_boost_skill, is_guard_skill, is_offense_skill
 from audit import Subject
 from lifecycle import Battle, Mark, Team
 from replay import Entry
@@ -457,10 +457,160 @@ def _core_danger_penalty(game, side: int) -> float:
     return 0.0
 
 
-def evaluate_state_v3(sim_game, side: int) -> float:
+_USABLE_SKILL_CURVE = (0.00, 0.28, 0.58, 0.80, 1.00)
+
+
+def _skill_public_importance(sk, *, is_sole_offense: bool = False) -> float:
+    """仅基于公开威力与 skill_meta_v3 静态语义的技能重要度权重。"""
+    sid = int(getattr(sk, 'sid', 0) or 0)
+    pw = int(getattr(sk, 'power', 0) or 0)
+    vec = get_skill_semantic(sid, sk)
+    imp = 1.0
+    if pw >= 90 or (len(vec) > 5 and vec[5] > 0.5):
+        imp += 0.35
+    if is_sole_offense:
+        imp += 0.25
+    func_bonus = 0.0
+    if is_guard_skill(sid):
+        func_bonus += 0.20
+    if is_clear_boost_skill(sid):
+        func_bonus += 0.20
+    if len(vec) > 16 and vec[16] > 0.5:
+        func_bonus += 0.20
+    if len(vec) > 11 and vec[11] > 0.5:
+        func_bonus += 0.20
+    imp += min(0.45, func_bonus)
+    return imp
+
+
+def _pp_lock_value(game, side: int) -> float:
+    """纯通用、零泄漏、镜像对称的非线性 PP 归零封锁健全度估值（缺口惩罚形式）。
+
+    核心特征：
+    - 缺口形式：-(1.0 - pp_health) * hp_gate，满 PP 时恒为 0.0，绝不对血量伤害重复计分；
+    - 归零断崖：0 PP -> 0.00；1 PP -> 0.45~0.60；2 PP -> 0.74~0.86；>=3 PP -> 0.92~1.00（高位斜率平缓）；
+    - 可用技能数凸封锁：4->3->2->1->0 边际损失递增 (0.20 / 0.22 / 0.30 / 0.28)；
+    - 前排权重 0.050、后排按固定分母 (len(members)-1) 权重 0.018，均按 hp_gate 门控。
+    """
+    team = game.battle.teams[side]
+    specs = game.spec[side]
+    active = team.active
+    front_def = 0.0
+    bench_def_sum = 0.0
+
+    for slot, unit in enumerate(team.members):
+        if unit.hp <= 0:
+            continue
+        pet = specs[slot]
+        skills = pet.skills[:4]
+        if not skills:
+            continue
+        pps = game.pp[side][slot]
+        off_count = sum(1 for sk in skills if is_offense_skill(int(getattr(sk, 'sid', 0) or 0), sk))
+        wf_sum = 0.0
+        w_sum = 0.0
+        usable = 0
+        for k, sk in enumerate(skills):
+            cur_pp = max(0, int(pps[k])) if k < len(pps) else 0
+            max_pp = max(1, int(getattr(sk, 'pp', 1) or 1))
+            r = min(1.0, cur_pp / max_pp)
+            if cur_pp <= 0:
+                f = 0.0
+            elif cur_pp == 1:
+                f = 0.45 + 0.15 * r
+            elif cur_pp == 2:
+                f = 0.74 + 0.12 * r
+            else:
+                f = 0.92 + 0.08 * r
+            if cur_pp > 0:
+                usable += 1
+            sid = int(getattr(sk, 'sid', 0) or 0)
+            imp = _skill_public_importance(sk, is_sole_offense=(off_count == 1 and is_offense_skill(sid, sk)))
+            wf_sum += imp * f
+            w_sum += imp
+        g = _USABLE_SKILL_CURVE[min(4, usable)]
+        pp_health = 0.65 * (wf_sum / max(1e-6, w_sum)) + 0.35 * g
+        hp_r = max(0.0, min(1.0, unit.hp / max(1, unit.maximum)))
+        hp_gate = 0.35 + 0.65 * hp_r
+        u_deficit = (1.0 - pp_health) * hp_gate
+        if slot == active:
+            front_def = u_deficit
+        else:
+            bench_def_sum += u_deficit
+
+    bench_denom = max(1, len(team.members) - 1)
+    bench_def_mean = bench_def_sum / bench_denom
+    return -(0.050 * front_def + 0.018 * bench_def_mean)
+
+
+def _front_pp_depletion_penalty(game, side: int) -> float:
+    """己/敌前排 PP 枯竭滞留惩罚（仅在存在健康且有 PP 的存活替补时生效，末宠自动失效）。"""
+    team = game.battle.teams[side]
+    front = team.front
+    if front.hp <= 0:
+        return 0.0
+
+    # 检查是否存在健康且有 PP 的存活替补（末宠或全队枯竭返回 0.0）
+    bench_ready = 0.0
+    for b_slot in team.bench():
+        bm = team.members[b_slot]
+        if bm.hp <= 0:
+            continue
+        bp = game.spec[side][b_slot]
+        b_skills = bp.skills[:4]
+        b_pps = game.pp[side][b_slot]
+        b_sum = 0
+        b_usable = 0
+        b_has_off = False
+        for k, sk in enumerate(b_skills):
+            cp = max(0, int(b_pps[k])) if k < len(b_pps) else 0
+            b_sum += cp
+            if cp > 0:
+                b_usable += 1
+                if is_offense_skill(int(getattr(sk, 'sid', 0) or 0), sk):
+                    b_has_off = True
+        if b_usable >= 2 or b_has_off:
+            hp_r = max(0.0, min(1.0, bm.hp / max(1, bm.maximum)))
+            cand = hp_r * min(1.0, b_sum / 6.0)
+            if cand > bench_ready:
+                bench_ready = cand
+
+    if bench_ready < 0.35:
+        return 0.0
+
+    f_pet = game.spec[side][team.active]
+    f_skills = f_pet.skills[:4]
+    f_pps = game.pp[side][team.active]
+    total_pp = 0
+    usable = 0
+    had_off_in_kit = False
+    usable_off = 0
+    for k, sk in enumerate(f_skills):
+        is_off = is_offense_skill(int(getattr(sk, 'sid', 0) or 0), sk)
+        if is_off:
+            had_off_in_kit = True
+        cp = max(0, int(f_pps[k])) if k < len(f_pps) else 0
+        total_pp += cp
+        if cp > 0:
+            usable += 1
+            if is_off:
+                usable_off += 1
+
+    scale = min(1.0, bench_ready / 0.60)
+    if total_pp <= 0 or usable == 0:
+        return 0.090 * scale
+    if had_off_in_kit and usable_off == 0 and total_pp <= 6:
+        return (0.032 + 0.023 * (1.0 - min(1.0, total_pp / 6.0))) * scale
+    if usable == 1 and total_pp <= 2:
+        return 0.025 * scale
+    return 0.0
+
+
+def evaluate_state_v3(sim_game, side: int, *, pp_tactics: bool = False) -> float:
     """评估信念世界状态（严格零泄露）：
     - 终局返回精确胜负（附微小回合偏好，让快斩杀优于慢斩杀）；
-    - 非终局返回 [-0.92, +0.92] 的综合战术势能值。
+    - 非终局返回 [-0.92, +0.92] 的综合战术势能值；
+    - pp_tactics=True 时启用对称非线性 PP 归零封锁价值与前排枯竭滞留惩罚。
     """
     opp = 1 - side
     if sim_game.outcome in (0, 1):
@@ -493,17 +643,32 @@ def evaluate_state_v3(sim_game, side: int) -> float:
     f_opp = t_opp.front
     own_hp_r = max(0.0, f_own.hp) / max(1, f_own.maximum)
     opp_hp_r = max(0.0, f_opp.hp) / max(1, f_opp.maximum)
-    score += _boost_threat(f_own.stages, own_hp_r) - _boost_threat(f_opp.stages, opp_hp_r)
+    own_front_eff = 1.0
+    opp_front_eff = 1.0
+    if pp_tactics:
+        if f_own.hp > 0 and sum(max(0, int(x)) for x in sim_game.pp[side][t_own.active][:4]) <= 0:
+            own_front_eff = 0.15
+        if f_opp.hp > 0 and sum(max(0, int(x)) for x in sim_game.pp[opp][t_opp.active][:4]) <= 0:
+            opp_front_eff = 0.15
+    score += (
+        own_front_eff * _boost_threat(f_own.stages, own_hp_r)
+        - opp_front_eff * _boost_threat(f_opp.stages, opp_hp_r)
+    )
 
     # 4) 前排异常控场差
     score += _status_penalty(f_opp) - _status_penalty(f_own)
 
     # 5) 护盾与静态免控/保护收益（不奖励重复刷已有免控）
-    sh_diff = (max(0, f_own.shield) - max(0, f_opp.shield)) / 1000.0
+    sh_own = own_front_eff * max(0, f_own.shield)
+    sh_opp = opp_front_eff * max(0, f_opp.shield)
+    sh_diff = (sh_own - sh_opp) / 1000.0
     score += max(-0.04, min(0.04, 0.04 * sh_diff))
     m_own = read_realtime_mechanisms(sim_game, side, t_own.active, 0)
     m_opp = read_realtime_mechanisms(sim_game, opp, t_opp.active, 0)
-    score += 0.018 * (float(m_own['is_immune_now']) - float(m_opp['is_immune_now']))
+    score += 0.018 * (
+        own_front_eff * float(m_own['is_immune_now'])
+        - opp_front_eff * float(m_opp['is_immune_now'])
+    )
 
     # 6) 公开克制对位差
     p_own = sim_game.spec[side][t_own.active]
@@ -516,6 +681,12 @@ def evaluate_state_v3(sim_game, side: int) -> float:
 
     # 7) 高费残血核心风险惩罚
     score += _core_danger_penalty(sim_game, opp) - _core_danger_penalty(sim_game, side)
+
+    # 8) 可选 Batch 104 镜像对称 PP 归零封锁价值 & 前排 PP 枯竭滞留惩罚
+    if pp_tactics:
+        pp_diff = _pp_lock_value(sim_game, side) - _pp_lock_value(sim_game, opp)
+        score += max(-0.075, min(0.075, pp_diff))
+        score += _front_pp_depletion_penalty(sim_game, opp) - _front_pp_depletion_penalty(sim_game, side)
 
     # 若己方前排已阵亡等待补位，扣轻微先手丢失分
     if f_own.hp <= 0:
@@ -686,6 +857,7 @@ def _select_own_candidates(
     forced_switches: int = 2,
     full_cover_threshold: int = 6,
     smart_switch_candidates: bool = False,
+    pp_tactics: bool = False,
 ) -> tuple[list[str], np.ndarray]:
     """裁剪己方候选动作：
     - 阵亡补位、关键残局（任一方存活 <=2）、或合法动作数 <= full_cover_threshold 时全量覆盖；
@@ -749,12 +921,19 @@ def _select_own_candidates(
     # 强制补入先验分数最高的 2 个合法主动换宠（若概率并列或极小，用公开对位分打破平局）
     sw_cmds = [c for c in legal_cmds if c.startswith('s')]
     if sw_cmds and forced_switches > 0:
+        def _bench_pp_ok(cmd: str) -> int:
+            if not pp_tactics:
+                return 0
+            sl = int(cmd[1:])
+            return 1 if sum(max(0, int(x)) for x in game.pp[side][sl][:4]) > 0 else 0
+
         if smart_switch_candidates:
             sw_ranked = sorted(
                 sw_cmds,
                 key=lambda c: (
+                    _bench_pp_ok(c),
                     float(own_probs[action_to_idx(c)]) * 6.0
-                    + _smart_switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types)
+                    + _smart_switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types),
                 ),
                 reverse=True,
             )
@@ -762,6 +941,7 @@ def _select_own_candidates(
             sw_ranked = sorted(
                 sw_cmds,
                 key=lambda c: (
+                    _bench_pp_ok(c),
                     round(float(own_probs[action_to_idx(c)]), 6),
                     _HELPER_BOT._switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types),
                 ),
@@ -996,6 +1176,7 @@ class SearchAgentV3:
         smart_switch_candidates: bool = False,
         opp_prior_smooth: bool = False,
         opp_style_adapt: bool = False,
+        pp_tactics: bool = False,
     ):
         self.model = model
         self.device = torch.device(device)
@@ -1058,6 +1239,7 @@ class SearchAgentV3:
         self.smart_switch_candidates = bool(smart_switch_candidates)
         self.opp_prior_smooth = bool(opp_prior_smooth)
         self.opp_style_adapt = bool(opp_style_adapt)
+        self.pp_tactics = bool(pp_tactics)
         self.opp_style_tracker = OpponentStyleTracker()
         self.store_leaf_components = bool(store_leaf_components)
         self.has_opp_head = hasattr(model, 'act_with_opp_preds')
@@ -1096,7 +1278,7 @@ class SearchAgentV3:
                 prior = _heuristic_opp_action_probs(root, 1-side, opp)
                 reply = max(opp, key=lambda c: prior[action_to_idx(c)])
                 before = dev96.pair(root, side)
-                base = evaluate_state_v3(root, side)
+                base = evaluate_state_v3(root, side, pp_tactics=self.pp_tactics)
                 best = None
                 for cmd in me:
                     if time.perf_counter() >= deadline:
@@ -1106,7 +1288,7 @@ class SearchAgentV3:
                     pair = (reply, cmd) if side else (cmd, reply)
                     _step_sim(child, *pair)
                     probes += 1
-                    tactical = evaluate_state_v3(child, side)
+                    tactical = evaluate_state_v3(child, side, pp_tactics=self.pp_tactics)
                     gain = (0. if self._is_terminal_leaf(child) else
                             dev96.adjustment(before, dev96.pair(child, side)))
                     # Include near-term danger. Clip single-reply tactical outliers.
@@ -1257,7 +1439,7 @@ class SearchAgentV3:
         for idx, sim_g in enumerate(leaves):
             if sim_g is None:
                 continue
-            tac = evaluate_state_v3(sim_g, side)
+            tac = evaluate_state_v3(sim_g, side, pp_tactics=self.pp_tactics)
             tac_arr[idx] = tac
             if self._is_terminal_leaf(sim_g):
                 out[idx] = tac
@@ -1527,6 +1709,7 @@ class SearchAgentV3:
             forced_switches=0 if pending else self.forced_switches,
             full_cover_threshold=self.full_cover_threshold,
             smart_switch_candidates=self.smart_switch_candidates,
+            pp_tactics=self.pp_tactics,
         )
         if self.cover_moves and not pending:
             # Append only. Common matrix rows must keep their original RNG streams.
@@ -1633,7 +1816,8 @@ class SearchAgentV3:
             if self.development == 'routes' and not timed_out and not sim_errs:
                 gains, route_info, probes, forecast_aborted = routes97.project(
                     self, game, side, world_leaves, a_me, a_opp, p_opp,
-                    t0 + self.time_budget_ms / 1000, field_hits)
+                    t0 + self.time_budget_ms / 1000, field_hits,
+                    pp_tactics=self.pp_tactics)
                 if gains is not None:
                     for ix, gain in enumerate(gains.flat):
                         if gain:
@@ -1668,7 +1852,7 @@ class SearchAgentV3:
         invalid_mask = np.isnan(payoff_raw)
         invalid_cells = int(invalid_mask.sum())
         if invalid_cells > 0:
-            root_fallback = float(np.nanmin(payoff_raw)) - 0.05 if not np.isnan(payoff_raw).all() else evaluate_state_v3(game, side)
+            root_fallback = float(np.nanmin(payoff_raw)) - 0.05 if not np.isnan(payoff_raw).all() else evaluate_state_v3(game, side, pp_tactics=self.pp_tactics)
             payoff_ply1 = np.where(invalid_mask, root_fallback, payoff_raw)
         else:
             payoff_ply1 = payoff_raw
