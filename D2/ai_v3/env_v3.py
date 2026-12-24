@@ -142,6 +142,8 @@ class LadderBattleEnvV3:
         exact_cost: bool = True,
         record_log: bool = False,
         obs_version: str = "legacy",
+        opp_obs_version: str | None = None,
+        extra_p0_obs_version: str | None = None,
         seed: int = 0,
     ):
         self.mode = mode
@@ -160,6 +162,16 @@ class LadderBattleEnvV3:
         if obs_version not in ('legacy', 'b95', 'b99'):
             raise ValueError(f'未知观测版本: {obs_version}')
         self.obs_version = obs_version
+        if opp_obs_version is None:
+            self.opp_obs_version = obs_version
+        elif opp_obs_version in ('legacy', 'b95', 'b99', 'skip'):
+            self.opp_obs_version = opp_obs_version
+        else:
+            raise ValueError(f'未知对手观测版本: {opp_obs_version}')
+        if extra_p0_obs_version is not None and extra_p0_obs_version not in ('legacy', 'b95', 'b99'):
+            raise ValueError(f'未知额外 p0 参考观测版本: {extra_p0_obs_version}')
+        self.extra_p0_obs_version = extra_p0_obs_version
+        self.last_pub0_ref: dict | None = None
         self.rng = random.Random(seed)
         self.game: ManualGame | None = None
         self.tracker = EventTrackerV3()
@@ -195,7 +207,17 @@ class LadderBattleEnvV3:
     def _obs_bundle(self):
         g = self.game
         pub0 = extract_public_obs_v3(g, 0, self.tracker, version=self.obs_version)
-        pub1 = extract_public_obs_v3(g, 1, self.tracker, version=self.obs_version)
+        if self.opp_obs_version == 'skip':
+            pub1 = None
+        else:
+            pub1 = extract_public_obs_v3(g, 1, self.tracker, version=self.opp_obs_version)
+        if self.extra_p0_obs_version is not None:
+            if self.extra_p0_obs_version == self.obs_version:
+                self.last_pub0_ref = pub0
+            else:
+                self.last_pub0_ref = extract_public_obs_v3(g, 0, self.tracker, version=self.extra_p0_obs_version)
+        else:
+            self.last_pub0_ref = None
         priv0 = extract_privileged_obs_v2(g, 0)
         priv1 = extract_privileged_obs_v2(g, 1)
         m0 = legal_mask(['wait'] if self.done else (self.legal_commands(0) or ['wait']))
@@ -437,6 +459,8 @@ class LadderBattleEnvV3:
             'opp_public_act': -1 if pending else int(self.tracker.last_opp_public_action[0]),
         }
         pub, priv, masks = self._obs_bundle()
+        if self.extra_p0_obs_version is not None:
+            info['pub0_ref'] = self.last_pub0_ref
         return pub, priv, masks, (rew0, rew1), self.done, info
 
     def export_battle_report(self) -> dict:
@@ -493,6 +517,8 @@ def _worker_loop_v3(conn, cfg: dict):
         shuffle_lead=cfg['shuffle_lead'],
         exact_cost=cfg['exact_cost'],
         obs_version=cfg.get('obs_version', 'legacy'),
+        opp_obs_version=cfg.get('opp_obs_version', None),
+        extra_p0_obs_version=cfg.get('extra_p0_obs_version', None),
         seed=cfg['seed'],
     )
     coach = HeuristicBotV2(seed=cfg['seed'] + 1009)
@@ -509,6 +535,17 @@ def _worker_loop_v3(conn, cfg: dict):
         elif cmd == 'set_mode':
             env.mode = str(payload)
             conn.send(True)
+        elif cmd == 'set_opp_obs_version':
+            new_ver = env.obs_version if payload is None else str(payload)
+            if new_ver not in ('legacy', 'b95', 'b99', 'skip'):
+                raise ValueError(f'未知对手观测版本: {new_ver}')
+            env.opp_obs_version = new_ver
+            if new_ver == 'skip' or env.game is None:
+                conn.send(None)
+            else:
+                conn.send(extract_public_obs_v3(env.game, 1, env.tracker, version=new_ver))
+        elif cmd == 'get_pub0_ref':
+            conn.send(env.last_pub0_ref)
         elif cmd == 'get_errors':
             conn.send(list(err_reports))
             err_reports.clear()
@@ -523,6 +560,8 @@ def _worker_loop_v3(conn, cfg: dict):
                 if done:
                     ep_info = dict(info)
                     pub, priv, masks = env.reset()
+                    if env.extra_p0_obs_version is not None:
+                        ep_info['pub0_ref'] = env.last_pub0_ref
                     conn.send((pub, priv, masks, rews, True, ep_info))
                 else:
                     conn.send((pub, priv, masks, rews, False, info))
@@ -538,7 +577,10 @@ def _worker_loop_v3(conn, cfg: dict):
                 }
                 err_reports.append(report)
                 pub, priv, masks = env.reset()
-                conn.send((pub, priv, masks, (0.0, 0.0), True, {'error': report['error'], 'seed': report['seed']}))
+                ep_info = {'error': report['error'], 'seed': report['seed']}
+                if env.extra_p0_obs_version is not None:
+                    ep_info['pub0_ref'] = env.last_pub0_ref
+                conn.send((pub, priv, masks, (0.0, 0.0), True, ep_info))
 
 
 class SubprocLadderVecEnvV3:
@@ -558,10 +600,19 @@ class SubprocLadderVecEnvV3:
         shuffle_lead: bool = False,
         exact_cost: bool = True,
         obs_version: str = 'legacy',
+        opp_obs_version: str | None = None,
+        extra_p0_obs_version: str | None = None,
     ):
         if obs_version not in ('legacy', 'b95', 'b99'):
             raise ValueError(f'未知观测版本: {obs_version}')
+        if opp_obs_version is not None and opp_obs_version not in ('legacy', 'b95', 'b99', 'skip'):
+            raise ValueError(f'未知对手观测版本: {opp_obs_version}')
+        if extra_p0_obs_version is not None and extra_p0_obs_version not in ('legacy', 'b95', 'b99'):
+            raise ValueError(f'未知额外 p0 参考观测版本: {extra_p0_obs_version}')
         self.num_envs = num_envs
+        self.obs_version = obs_version
+        self.opp_obs_version = obs_version if opp_obs_version is None else opp_obs_version
+        self.extra_p0_obs_version = extra_p0_obs_version
         ctx = mp.get_context('spawn')
         self._conns = []
         self._procs = []
@@ -577,6 +628,8 @@ class SubprocLadderVecEnvV3:
                 'shuffle_lead': shuffle_lead,
                 'exact_cost': exact_cost,
                 'obs_version': obs_version,
+                'opp_obs_version': self.opp_obs_version,
+                'extra_p0_obs_version': extra_p0_obs_version,
                 'seed': base_seed + i * 9973,
             }
             p = ctx.Process(target=_worker_loop_v3, args=(child_conn, cfg), daemon=True)
@@ -595,6 +648,26 @@ class SubprocLadderVecEnvV3:
             c.send(('set_mode', mode))
         for c in self._conns:
             c.recv()
+
+    def set_opp_obs_version(self, opp_obs_version: str | None, env_idx: int | list[int] | tuple[int, ...] | None = None) -> list[dict | None]:
+        """动态切换全局或指定 env 的对手观测版本，并返回刷新后的当前 pub1 列表。"""
+        if opp_obs_version is not None and opp_obs_version not in ('legacy', 'b95', 'b99', 'skip'):
+            raise ValueError(f'未知对手观测版本: {opp_obs_version}')
+        if env_idx is None:
+            targets = list(range(self.num_envs))
+            self.opp_obs_version = self.obs_version if opp_obs_version is None else opp_obs_version
+        elif isinstance(env_idx, int):
+            targets = [env_idx]
+        else:
+            targets = [int(i) for i in env_idx]
+        for i in targets:
+            self._conns[i].send(('set_opp_obs_version', opp_obs_version))
+        return [self._conns[i].recv() for i in targets]
+
+    def get_pub0_refs(self) -> list[dict | None]:
+        for c in self._conns:
+            c.send(('get_pub0_ref', None))
+        return [c.recv() for c in self._conns]
 
     def step_all(self, acts0: list[int], acts1: list[int]):
         for c, a0, a1 in zip(self._conns, acts0, acts1):

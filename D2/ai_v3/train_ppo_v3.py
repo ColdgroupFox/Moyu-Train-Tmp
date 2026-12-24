@@ -1,7 +1,9 @@
 """V3.1 通用明牌 6v6 PPO 训练器（固定种子考场 + 行为诊断 + V2 权重直接对抗）。"""
 import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import copy
 import json
+import math
 from pathlib import Path
 import random
 import sys
@@ -15,11 +17,14 @@ if str(D2_DIR) not in sys.path:
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+from torch.distributions import Categorical
 
 from ai_v2.bots_v2 import HeuristicBotV2, RandomBotV2
 from ai_v2.model_v2 import collate_public_obs, load_actor_bundle
 from ai_v2.obs_v2 import PublicBattleTracker, extract_public_obs_v2, summarize_turn_events_v2, zero_delta
 from ai_v3.env_v3 import LadderBattleEnvV3, SubprocLadderVecEnvV3
+from ai_v3.mechanisms99 import B99_SCHEMA_HASH, MECHANISM_VOCAB_HASH
 from ai_v3.model_v3 import (
     UniversalBattleACV3,
     UniversalBattleACV32,
@@ -30,6 +35,26 @@ from ai_v3.model_v3 import (
     stack_public_obs_seq_v3,
 )
 from ai_v3.obs_v3 import ACTION_DIM, PRIVILEGED_OBS_DIM
+
+ADAPTER_PREFIXES = ('mech_adapter.',)
+HEAD_PREFIXES = ('gate_head.', 'skill_scorer.', 'switch_scorer.', 'opp_switch_head.', 'opp_action_head.')
+CRITIC_PREFIXES = ('value_head.',)
+
+
+def _tensor_dtype_for_obs(name: str):
+    if name.endswith('_ids'):
+        return torch.long
+    if name.endswith(('_known', '_applicable', '_mask')):
+        return torch.bool
+    return torch.float32
+
+
+def _export_actor_compat(model, path: Path, obs_version: str = 'legacy') -> None:
+    arch = getattr(model, 'arch', 'v3_1')
+    if arch in ('v3_2', 'v4'):
+        model.export_actor_bundle(path, obs_version=obs_version)
+    else:
+        model.export_actor_bundle(path)
 
 
 def fixed_eval_seeds(games: int, base_seed: int = 10000) -> list[int]:
@@ -66,6 +91,7 @@ def evaluate_vs_bot_v3(
     max_turns: int = 100,
     device: str = 'cpu',
     eval_base_seed: int = 10000,
+    obs_version: str = 'legacy',
     loss_report_dir: Path | None = None,
     max_loss_reports: int = 0,
     tag: str = 'eval',
@@ -74,7 +100,10 @@ def evaluate_vs_bot_v3(
     """使用固定种子考场评估胜率与行为诊断（主动换宠率、重复无收益防控率）。"""
     actor.eval()
     record = bool(loss_report_dir is not None and max_loss_reports > 0)
-    env = LadderBattleEnvV3(mode=mode, max_turns=max_turns, use_pbrs=False, record_log=record, seed=eval_base_seed)
+    env = LadderBattleEnvV3(
+        mode=mode, max_turns=max_turns, use_pbrs=False, record_log=record,
+        obs_version=obs_version, opp_obs_version='skip', seed=eval_base_seed,
+    )
     seeds = fixed_eval_seeds(games, eval_base_seed)
     wins = draws = total_turns = completed = exported = 0
     free_sw_cnt = active_sw_cnt = noop_guard_cnt = action_steps = 0
@@ -150,11 +179,15 @@ def evaluate_vs_v2_baseline(
     max_turns: int = 100,
     device: str = 'cpu',
     eval_base_seed: int = 10000,
+    obs_version: str = 'legacy',
 ) -> dict:
-    """在相同固定种子考场让 V3.1 与冻结的 V2 权重（actor_best_heuristic.pt）直接对抗。"""
+    """在相同固定种子考场让 V3.1/V4 与冻结的 V2 权重（actor_best_heuristic.pt）直接对抗。"""
     v2_actor = load_actor_bundle(v2_bundle_path, device=device)
     actor_v3.eval()
-    env = LadderBattleEnvV3(mode=mode, max_turns=max_turns, use_pbrs=False, seed=eval_base_seed)
+    env = LadderBattleEnvV3(
+        mode=mode, max_turns=max_turns, use_pbrs=False,
+        obs_version=obs_version, opp_obs_version='skip', seed=eval_base_seed,
+    )
     seeds = fixed_eval_seeds(games, eval_base_seed)
     wins = draws = total_turns = completed = 0
 
@@ -213,6 +246,112 @@ def evaluate_vs_v2_baseline(
     return {'win_rate': wins / completed, 'draw_rate': draws / completed, 'avg_turns': total_turns / completed}
 
 
+_V3_EVAL_WORKER: dict = {}
+
+
+def _init_v3_eval_worker(cfg: dict):
+    torch.set_num_threads(1)
+    d2_dir = str(Path(__file__).resolve().parent.parent)
+    if d2_dir not in sys.path:
+        sys.path.insert(0, d2_dir)
+    _V3_EVAL_WORKER['cfg'] = cfg
+    _V3_EVAL_WORKER['actor'] = build_model_v3(cfg['arch'], **cfg['actor_cfg']).to('cpu')
+    _V3_EVAL_WORKER['actor'].load_state_dict(cfg['actor_sd'])
+    _V3_EVAL_WORKER['actor'].eval()
+    _V3_EVAL_WORKER['base'] = load_actor_bundle_v3(cfg['baseline_path'], device='cpu')
+    _V3_EVAL_WORKER['base'].eval()
+
+
+def _run_one_v3_eval_game(task: tuple[int, int]) -> dict:
+    g_seed, subject_side = task
+    cfg = _V3_EVAL_WORKER['cfg']
+    return _eval_single_v3_game(
+        _V3_EVAL_WORKER['actor'],
+        _V3_EVAL_WORKER['base'],
+        g_seed=g_seed,
+        subject_side=subject_side,
+        mode=cfg['mode'],
+        max_turns=cfg['max_turns'],
+        obs_version=cfg['obs_version'],
+        opp_obs_version=cfg['opp_obs_version'],
+        device='cpu',
+    )
+
+
+@torch.no_grad()
+def _eval_single_v3_game(
+    actor,
+    base_actor,
+    *,
+    g_seed: int,
+    subject_side: int,
+    mode: str,
+    max_turns: int,
+    obs_version: str,
+    opp_obs_version: str,
+    device: str,
+) -> dict:
+    opp_side = 1 - subject_side
+    env_obs0 = obs_version if subject_side == 0 else opp_obs_version
+    env_obs1 = opp_obs_version if subject_side == 0 else obs_version
+    env = LadderBattleEnvV3(
+        mode=mode, max_turns=max_turns, use_pbrs=False,
+        obs_version=env_obs0, opp_obs_version=env_obs1, seed=g_seed,
+    )
+    (pub0, pub1), _, (m0, m1) = env.reset(seed=g_seed)
+    h_subj = actor.init_hidden(1, device=device)
+    h_opp = base_actor.init_hidden(1, device=device)
+    done = False
+    info = {'turn': 0, 'winner': -1, 'guard_diagnostics': ('', '')}
+    free_sw = active_sw = noop_guard = action_steps = 0
+
+    while not done:
+        pending = env.pending_sides()
+        legal_subj = env.legal_commands(subject_side)
+        has_sk = any(c.startswith('m') for c in legal_subj)
+        has_sw = any(c.startswith('s') for c in legal_subj)
+        free_sw_now = (not pending) and has_sk and has_sw
+
+        pub_subj, mask_subj = (pub0, m0) if subject_side == 0 else (pub1, m1)
+        pub_opp, mask_opp = (pub1, m1) if subject_side == 0 else (pub0, m0)
+
+        o_s = collate_public_obs_v3([pub_subj], device=device)
+        mk_s = torch.tensor([mask_subj], dtype=torch.bool, device=device)
+        a_s, _, _, h_subj, _ = actor.act(o_s, None, mk_s, h_subj, deterministic=True)
+
+        o_o = collate_public_obs_v3([pub_opp], device=device)
+        mk_o = torch.tensor([mask_opp], dtype=torch.bool, device=device)
+        a_o, _, _, h_opp, _ = base_actor.act(o_o, None, mk_o, h_opp, deterministic=True)
+
+        act_subj = int(a_s.item())
+        act_opp = int(a_o.item())
+        cmd_subj = env._cmd_from_action(subject_side, act_subj)
+        a0, a1 = (act_subj, act_opp) if subject_side == 0 else (act_opp, act_subj)
+        (pub0, pub1), _, (m0, m1), _, done, info = env.step(a0, a1)
+
+        if not pending:
+            action_steps += 1
+        if free_sw_now:
+            free_sw += 1
+            if cmd_subj.startswith('s'):
+                active_sw += 1
+        if info['guard_diagnostics'][subject_side]:
+            noop_guard += 1
+
+    raw_w = int(info['winner'])
+    result = 1 if raw_w == subject_side else (-1 if raw_w == opp_side else 0)
+    return {
+        'seed': g_seed,
+        'subject_side': subject_side,
+        'result': result,
+        'turn': int(info['turn']),
+        'free_sw': free_sw,
+        'active_sw': active_sw,
+        'noop_guard': noop_guard,
+        'action_steps': action_steps,
+    }
+
+
 @torch.no_grad()
 def evaluate_vs_v3_baseline(
     actor,
@@ -223,83 +362,135 @@ def evaluate_vs_v3_baseline(
     max_turns: int = 100,
     device: str = 'cpu',
     eval_base_seed: int = 10000,
+    obs_version: str = 'legacy',
+    opp_obs_version: str | None = None,
+    swapped_sides: bool = False,
+    workers: int = 1,
 ) -> dict:
-    """在相同固定种子考场让当前模型与冻结的 V3.1 冠军权重直接正面对抗。"""
+    """固定种子考场对抗冻结 V3/V3.2 权重（支持双边异构观测、换边对称、并行与主动换宠率统计）。"""
     base_actor = load_actor_bundle_v3(baseline_path, device=device)
-    actor.eval()
-    env = LadderBattleEnvV3(mode=mode, max_turns=max_turns, use_pbrs=False, seed=eval_base_seed)
+    use_opp_ver = opp_obs_version or getattr(base_actor, 'obs_version', 'legacy')
     seeds = fixed_eval_seeds(games, eval_base_seed)
-    wins = draws = total_turns = completed = 0
+    sides = (0, 1) if swapped_sides else (0,)
+    tasks = [(sd, s) for sd in seeds for s in sides]
+
+    rows: list[dict] = []
+    was_training = actor.training
+    actor.eval()
     try:
-        for g_seed in seeds:
-            try:
-                (pub0, pub1), _, (m0, m1) = env.reset(seed=g_seed)
-                h0 = actor.init_hidden(1, device=device)
-                h1 = base_actor.init_hidden(1, device=device)
-                done = False
-                info = {'turn': 0, 'winner': -1}
-                while not done:
-                    o0 = collate_public_obs_v3([pub0], device=device)
-                    mk0 = torch.tensor([m0], dtype=torch.bool, device=device)
-                    a0, _, _, h0, _ = actor.act(o0, None, mk0, h0, deterministic=True)
-
-                    o1 = collate_public_obs_v3([pub1], device=device)
-                    mk1 = torch.tensor([m1], dtype=torch.bool, device=device)
-                    a1, _, _, h1, _ = base_actor.act(o1, None, mk1, h1, deterministic=True)
-
-                    (pub0, pub1), _, (m0, m1), _, done, info = env.step(int(a0.item()), int(a1.item()))
-                completed += 1
-                total_turns += info['turn']
-                if info['winner'] == 0:
-                    wins += 1
-                elif info['winner'] == -1:
-                    draws += 1
-            except Exception as exc:
-                print(f'[V31EvalWarn] seed={g_seed} skipped: {type(exc).__name__}: {exc}', flush=True)
+        if workers > 1 and len(tasks) > 1:
+            cpu_sd = {k: v.detach().cpu() for k, v in actor.state_dict().items()}
+            wcfg = {
+                'arch': getattr(actor, 'arch', 'v3_1'),
+                'actor_cfg': dict(getattr(actor, 'config', {})),
+                'actor_sd': cpu_sd,
+                'baseline_path': str(baseline_path),
+                'mode': mode,
+                'max_turns': max_turns,
+                'obs_version': obs_version,
+                'opp_obs_version': use_opp_ver,
+            }
+            with ProcessPoolExecutor(max_workers=workers, initializer=_init_v3_eval_worker, initargs=(wcfg,)) as ex:
+                futs = [ex.submit(_run_one_v3_eval_game, t) for t in tasks]
+                for f in as_completed(futs):
+                    try:
+                        rows.append(f.result())
+                    except Exception as exc:
+                        print(f'[V31EvalWarn] skipped: {type(exc).__name__}: {exc}', flush=True)
+        else:
+            for sd, s in tasks:
+                try:
+                    rows.append(_eval_single_v3_game(
+                        actor, base_actor, g_seed=sd, subject_side=s,
+                        mode=mode, max_turns=max_turns,
+                        obs_version=obs_version, opp_obs_version=use_opp_ver, device=device,
+                    ))
+                except Exception as exc:
+                    print(f'[V31EvalWarn] seed={sd} side={s} skipped: {type(exc).__name__}: {exc}', flush=True)
     finally:
-        actor.train()
-    if completed == 0:
-        return {'win_rate': 0.0, 'draw_rate': 0.0, 'avg_turns': 0.0}
-    return {'win_rate': wins / completed, 'draw_rate': draws / completed, 'avg_turns': total_turns / completed}
+        if was_training:
+            actor.train()
 
-
-def _load_bc_demos_v3(path: Path, device: torch.device) -> tuple[dict, dict | None, dict]:
-    data = np.load(str(path), allow_pickle=False)
-    meta = json.loads(str(data['meta_json'])) if 'meta_json' in data else {}
-
-    def _split(prefix: str) -> dict | None:
-        if f'{prefix}_action' not in data:
-            return None
-        obs = {}
-        for k in data.files:
-            if not k.startswith(f'{prefix}_'):
-                continue
-            name = k[len(prefix) + 1:]
-            if name in ('mask', 'action', 'opp_action', 'weight', 'episode_id', 'step_idx', 'supervise_mask'):
-                continue
-            arr = data[k]
-            dtype = torch.long if name.endswith('_ids') else torch.float32
-            obs[name] = torch.from_numpy(arr).to(device=device, dtype=dtype)
-        n = int(data[f'{prefix}_action'].shape[0])
-        opp_arr = data[f'{prefix}_opp_action'] if f'{prefix}_opp_action' in data else np.full((n,), -1, dtype=np.int64)
-        ep_arr = data[f'{prefix}_episode_id'] if f'{prefix}_episode_id' in data else np.arange(n, dtype=np.int64)
-        st_arr = data[f'{prefix}_step_idx'] if f'{prefix}_step_idx' in data else np.zeros((n,), dtype=np.int64)
-        sup_arr = data[f'{prefix}_supervise_mask'] if f'{prefix}_supervise_mask' in data else np.ones((n,), dtype=bool)
+    if not rows:
         return {
-            'obs': obs,
-            'mask': torch.from_numpy(data[f'{prefix}_mask']).to(device=device, dtype=torch.bool),
-            'action': torch.from_numpy(data[f'{prefix}_action']).to(device=device, dtype=torch.long),
-            'opp_action': torch.from_numpy(opp_arr).to(device=device, dtype=torch.long),
-            'weight': torch.from_numpy(data[f'{prefix}_weight']).to(device=device, dtype=torch.float32),
-            'episode_id': torch.from_numpy(ep_arr).to(device=device, dtype=torch.long),
-            'step_idx': torch.from_numpy(st_arr).to(device=device, dtype=torch.long),
-            'supervise_mask': torch.from_numpy(sup_arr).to(device=device, dtype=torch.bool),
+            'games': 0, 'wins': 0, 'draws': 0, 'losses': 0,
+            'win_rate': 0.0, 'score_rate': 0.0, 'draw_rate': 0.0,
+            'seat0_wr': 0.0, 'seat1_wr': None, 'avg_turns': 0.0,
+            'active_switch_rate': 0.0, 'repeat_noop_guard_rate': 0.0,
         }
+    n = len(rows)
+    wins = sum(1 for r in rows if r['result'] == 1)
+    draws = sum(1 for r in rows if r['result'] == 0)
+    losses = sum(1 for r in rows if r['result'] == -1)
+    s0 = [r for r in rows if r['subject_side'] == 0]
+    s1 = [r for r in rows if r['subject_side'] == 1]
+    free_sw = sum(r['free_sw'] for r in rows)
+    act_sw = sum(r['active_sw'] for r in rows)
+    noop_g = sum(r['noop_guard'] for r in rows)
+    act_steps = sum(r['action_steps'] for r in rows)
+    return {
+        'games': n,
+        'wins': wins,
+        'draws': draws,
+        'losses': losses,
+        'win_rate': wins / n,
+        'score_rate': (wins + 0.5 * draws) / n,
+        'draw_rate': draws / n,
+        'seat0_wr': (sum(1 for r in s0 if r['result'] == 1) / max(1, len(s0))),
+        'seat1_wr': (sum(1 for r in s1 if r['result'] == 1) / len(s1)) if s1 else None,
+        'avg_turns': sum(r['turn'] for r in rows) / n,
+        'active_switch_rate': act_sw / max(1, free_sw),
+        'repeat_noop_guard_rate': noop_g / max(1, act_steps),
+    }
 
-    tr = _split('train')
-    if tr is None:
-        raise ValueError(f'{path} 缺少 train_* 样本')
-    return tr, _split('val'), meta
+
+def _load_bc_demos_v3(
+    path: Path,
+    device: torch.device,
+    *,
+    expected_obs_version: str | None = None,
+) -> tuple[dict, dict | None, dict]:
+    with np.load(str(path), allow_pickle=False) as data:
+        meta = json.loads(str(data['meta_json'])) if 'meta_json' in data else {}
+        file_obs_ver = meta.get('obs_version', 'legacy')
+        if expected_obs_version is not None and file_obs_ver != expected_obs_version:
+            raise ValueError(
+                f'BC 演示文件 {path} 的 obs_version={file_obs_ver} 与训练 --obs-version={expected_obs_version} 不一致'
+            )
+
+        def _split(prefix: str) -> dict | None:
+            if f'{prefix}_action' not in data:
+                return None
+            obs = {}
+            for k in data.files:
+                if not k.startswith(f'{prefix}_'):
+                    continue
+                name = k[len(prefix) + 1:]
+                if name in ('mask', 'action', 'opp_action', 'weight', 'episode_id', 'step_idx', 'supervise_mask'):
+                    continue
+                arr = data[k]
+                dtype = _tensor_dtype_for_obs(name)
+                obs[name] = torch.from_numpy(arr).to(device=device, dtype=dtype)
+            n = int(data[f'{prefix}_action'].shape[0])
+            opp_arr = data[f'{prefix}_opp_action'] if f'{prefix}_opp_action' in data else np.full((n,), -1, dtype=np.int64)
+            ep_arr = data[f'{prefix}_episode_id'] if f'{prefix}_episode_id' in data else np.arange(n, dtype=np.int64)
+            st_arr = data[f'{prefix}_step_idx'] if f'{prefix}_step_idx' in data else np.zeros((n,), dtype=np.int64)
+            sup_arr = data[f'{prefix}_supervise_mask'] if f'{prefix}_supervise_mask' in data else np.ones((n,), dtype=bool)
+            return {
+                'obs': obs,
+                'mask': torch.from_numpy(data[f'{prefix}_mask']).to(device=device, dtype=torch.bool),
+                'action': torch.from_numpy(data[f'{prefix}_action']).to(device=device, dtype=torch.long),
+                'opp_action': torch.from_numpy(opp_arr).to(device=device, dtype=torch.long),
+                'weight': torch.from_numpy(data[f'{prefix}_weight']).to(device=device, dtype=torch.float32),
+                'episode_id': torch.from_numpy(ep_arr).to(device=device, dtype=torch.long),
+                'step_idx': torch.from_numpy(st_arr).to(device=device, dtype=torch.long),
+                'supervise_mask': torch.from_numpy(sup_arr).to(device=device, dtype=torch.bool),
+            }
+
+        tr = _split('train')
+        if tr is None:
+            raise ValueError(f'{path} 缺少 train_* 样本')
+        return tr, _split('val'), meta
 
 
 def _slice_bc_batch(split: dict, idx: torch.Tensor):
@@ -475,7 +666,7 @@ def run_bc_pretrain_v3(
 ) -> dict:
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     ep_rng = random.Random(seed)
-    is_v32 = getattr(model, 'arch', 'v3_1') == 'v3_2'
+    is_v32 = getattr(model, 'arch', 'v3_1') in ('v3_2', 'v4')
     last_loss = last_tr_acc = 0.0
     last_metrics = {
         'human_top1': None, 'human_switch_top1': None,
@@ -545,13 +736,183 @@ def _sample_pfsp_snapshot(pool_paths: list[Path], pool_stats: dict, rng: random.
     return rng.choices(cands, weights=weights, k=1)[0]
 
 
-def _save_best_ckpt(model, save_dir: Path, prefix: str, score_key: str, score: float, update: int) -> None:
-    torch.save({'arch': getattr(model, 'arch', 'v3_1'), 'model': model.state_dict(), 'update': update, score_key: score}, save_dir / f'{prefix}.pt')
-    model.export_actor_bundle(save_dir / f'actor_{prefix}.pt')
+def _save_best_ckpt(model, save_dir: Path, prefix: str, score_key: str, score: float, update: int, obs_version: str = 'legacy') -> None:
+    torch.save({
+        'arch': getattr(model, 'arch', 'v3_1'),
+        'obs_version': obs_version,
+        'schema_hash': B99_SCHEMA_HASH if obs_version == 'b99' else getattr(model, 'schema_hash', ''),
+        'mechanism_vocab_hash': MECHANISM_VOCAB_HASH if getattr(model, 'arch', '') == 'v4' else getattr(model, 'mechanism_vocab_hash', ''),
+        'model': model.state_dict(),
+        'update': update,
+        score_key: score,
+    }, save_dir / f'{prefix}.pt')
+    _export_actor_compat(model, save_dir / f'actor_{prefix}.pt', obs_version=obs_version)
 
 
-def _save_best_heuristic(model, save_dir: Path, score: float, update: int) -> None:
-    _save_best_ckpt(model, save_dir, 'best_heuristic', 'vs_heuristic', score, update)
+def _save_best_heuristic(model, save_dir: Path, score: float, update: int, obs_version: str = 'legacy') -> None:
+    _save_best_ckpt(model, save_dir, 'best_heuristic', 'vs_heuristic', score, update, obs_version=obs_version)
+
+
+def load_init_actor_into_model(model: nn.Module, path: str | Path, device: torch.device) -> dict:
+    """从 V3.2 Actor（如 run_g.pt）或已有 V4 权重热启动 Actor（保持 mech_adapter 零初始化）。"""
+    ckpt = torch.load(str(path), map_location=device, weights_only=False)
+    sd = ckpt.get('actor_state_dict')
+    if sd is None:
+        sd = ckpt.get('model', ckpt)
+    dst_arch = getattr(model, 'arch', 'v3_1')
+    src_arch = ckpt.get('arch') or (
+        'v4' if any(k.startswith('mech_adapter.') for k in sd)
+        else ('v3_2' if any('team_transformer' in k for k in sd) else 'v3_1')
+    )
+    filtered_sd = {
+        k: v for k, v in sd.items()
+        if not k.startswith('value_head.') and not k.startswith('public_value_head.')
+    }
+    res = model.load_state_dict(filtered_sd, strict=False)
+    allow_missing = ('value_head.', 'public_value_head.')
+    if src_arch == 'v3_2' and dst_arch == 'v4':
+        allow_missing = allow_missing + ADAPTER_PREFIXES
+    bad_missing = [k for k in res.missing_keys if not k.startswith(allow_missing)]
+    bad_unexpected = [k for k in res.unexpected_keys if not k.startswith(('public_value_head.',))]
+    if bad_missing or bad_unexpected:
+        raise RuntimeError(
+            f'init-actor 白名单校验失败 (src={src_arch}, dst={dst_arch}): '
+            f'bad_missing={bad_missing[:10]}, bad_unexpected={bad_unexpected[:10]}'
+        )
+    skipped_critic = [k for k in sd if k.startswith('value_head.')]
+    stats = {
+        'src_arch': src_arch,
+        'dst_arch': dst_arch,
+        'loaded_keys': len(filtered_sd),
+        'missing_allowed': len(res.missing_keys),
+        'skipped_critic_keys': len(skipped_critic),
+    }
+    print(f'[InitActor] {path}: {stats}', flush=True)
+    return stats
+
+
+def load_init_critic_into_model(model: nn.Module, path: str | Path, device: torch.device) -> dict:
+    """仅从含完整特权 Critic 的 checkpoint 加载 value_head.*，缺失或不匹配直接硬报错。"""
+    ckpt = torch.load(str(path), map_location=device, weights_only=False)
+    sd = ckpt.get('model') if isinstance(ckpt, dict) and 'model' in ckpt else ckpt
+    if not isinstance(sd, dict):
+        raise ValueError(f'init-critic 文件格式错误: {path}')
+    vh_sd = {k: v for k, v in sd.items() if k.startswith(CRITIC_PREFIXES)}
+    expected_vh = {k: v for k, v in model.state_dict().items() if k.startswith(CRITIC_PREFIXES)}
+    if not vh_sd:
+        raise ValueError(f'init-critic ({path}) 中未找到任何 value_head.* 权重，禁止静默随机初始化 Critic！')
+    missing = sorted(set(expected_vh.keys()) - set(vh_sd.keys()))
+    extra = sorted(set(vh_sd.keys()) - set(expected_vh.keys()))
+    if missing or extra:
+        raise ValueError(f'init-critic ({path}) 键集合不匹配: missing={missing}, extra={extra}')
+    for k in expected_vh:
+        if tuple(vh_sd[k].shape) != tuple(expected_vh[k].shape):
+            raise ValueError(
+                f'init-critic ({path}) 张量形状不匹配 {k}: src={tuple(vh_sd[k].shape)} vs dst={tuple(expected_vh[k].shape)}'
+            )
+    model.load_state_dict(vh_sd, strict=False)
+    stats = {'loaded_critic_keys': len(vh_sd), 'src_path': str(path)}
+    print(f'[InitCritic] {path}: {stats}', flush=True)
+    return stats
+
+
+def build_ppo_optimizer(model: nn.Module, args):
+    """未指定分组 LR 时保持单组 Adam(args.lr)；指定任意分组 LR 时按 4 组构建 Adam。"""
+    has_grouped = any(
+        getattr(args, k, None) is not None
+        for k in ('adapter_lr', 'critic_lr', 'heads_lr', 'backbone_lr')
+    )
+    if not has_grouped:
+        return torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5), False
+
+    base_lr = float(args.lr)
+    ad_lr = float(args.adapter_lr) if args.adapter_lr is not None else base_lr
+    cr_lr = float(args.critic_lr) if args.critic_lr is not None else base_lr
+    hd_lr = float(args.heads_lr) if args.heads_lr is not None else base_lr
+    bb_lr = float(args.backbone_lr) if args.backbone_lr is not None else base_lr
+
+    ad_p, cr_p, hd_p, bb_p = [], [], [], []
+    for name, p in model.named_parameters():
+        if name.startswith(ADAPTER_PREFIXES):
+            ad_p.append(p)
+        elif name.startswith(CRITIC_PREFIXES):
+            cr_p.append(p)
+        elif name.startswith(HEAD_PREFIXES):
+            hd_p.append(p)
+        else:
+            bb_p.append(p)
+    groups = []
+    if ad_p:
+        groups.append({'params': ad_p, 'lr': ad_lr, 'name': 'adapter'})
+    if cr_p:
+        groups.append({'params': cr_p, 'lr': cr_lr, 'name': 'critic'})
+    if hd_p:
+        groups.append({'params': hd_p, 'lr': hd_lr, 'name': 'heads'})
+    if bb_p:
+        groups.append({'params': bb_p, 'lr': bb_lr, 'name': 'backbone'})
+    return torch.optim.Adam(groups, eps=1e-5), True
+
+
+def _make_lr_scheduler(optimizer, lr_schedule: str, total_updates: int, critic_warmup_updates: int):
+    eff_total = max(1, total_updates - critic_warmup_updates)
+    if lr_schedule == 'constant':
+        return None
+    if lr_schedule == 'linear':
+        def _fn(step_idx: int) -> float:
+            prog = min(1.0, max(0.0, float(step_idx) / float(eff_total)))
+            return max(0.1, 1.0 - 0.9 * prog)
+        return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_fn)
+    if lr_schedule == 'cosine':
+        def _fn(step_idx: int) -> float:
+            prog = min(1.0, max(0.0, float(step_idx) / float(eff_total)))
+            return 0.1 + 0.45 * (1.0 + math.cos(math.pi * prog))
+        return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_fn)
+    raise ValueError(f'未知 lr_schedule: {lr_schedule}')
+
+
+def _evaluate_sequences_with_logp_all(
+    model,
+    obs_seq: dict[str, torch.Tensor],
+    priv_seq: torch.Tensor,
+    mask_seq: torch.Tensor,
+    act_seq: torch.Tensor,
+    done_seq: torch.Tensor,
+    h0: torch.Tensor,
+):
+    """单次序列前向返回 (log_probs, entropy, values, feat_seq, log_probs_all)，不改动 model_v3.py。"""
+    T, B = act_seq.shape
+    flat_obs = {k: v.reshape(T * B, *v.shape[2:]) for k, v in obs_seq.items()}
+    emb_flat, own_tok_flat = model.encode_public_with_tokens(flat_obs)
+    mech_ctx_flat = getattr(model, '_last_mech_ctx', None)
+    mech_ctx_seq = None
+    if mech_ctx_flat is not None:
+        uh, ah = mech_ctx_flat
+        mech_ctx_seq = (
+            uh.reshape(T, B, *uh.shape[1:]),
+            ah.reshape(T, B, *ah.shape[1:]),
+        )
+    emb_seq = emb_flat.reshape(T, B, model.hidden_dim)
+    own_tok_seq = own_tok_flat.reshape(T, B, 6, model.d_model)
+
+    feats = []
+    h = h0
+    for t in range(T):
+        out, h = model.gru(emb_seq[t : t + 1], h)
+        feats.append(out.squeeze(0))
+        if done_seq[t].any():
+            keep = (~done_seq[t]).float().view(1, B, 1)
+            h = h * keep
+
+    feat_seq = torch.stack(feats, dim=0)
+    log_probs_all = model._hierarchical_log_probs(
+        feat_seq, own_tok_seq, obs_seq['active_skill_ids'], obs_seq['active_skill_feats'], mask_seq,
+        mech_ctx=mech_ctx_seq,
+    )
+    dist = Categorical(logits=log_probs_all)
+    log_probs = dist.log_prob(act_seq)
+    entropy = dist.entropy()
+    values = model.value_head(torch.cat([feat_seq, priv_seq], dim=-1)).squeeze(-1)
+    return log_probs, entropy, values, feat_seq, log_probs_all
 
 
 def train(args):
@@ -562,17 +923,18 @@ def train(args):
     save_dir.mkdir(parents=True, exist_ok=True)
     pool_dir.mkdir(parents=True, exist_ok=True)
 
+    obs_version = args.obs_version or ('b99' if args.arch == 'v4' else 'legacy')
     model = build_model_v3(args.arch, hidden_dim=args.hidden_dim).to(device)
-    is_v32 = getattr(model, 'arch', 'v3_1') == 'v3_2'
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
+    model.obs_version = obs_version
+    is_v32 = getattr(model, 'arch', 'v3_1') in ('v3_2', 'v4')
 
     bc_train, bc_val, bc_meta = (None, None, {})
     if args.bc_demos:
         bc_path = Path(args.bc_demos)
         if not bc_path.exists():
             raise FileNotFoundError(f'找不到 V3 BC 演示文件: {bc_path}')
-        bc_train, bc_val, bc_meta = _load_bc_demos_v3(bc_path, device)
-        print(f'[BC-{args.arch}] Loaded {bc_path}: train={bc_train["action"].shape[0]} val={bc_val["action"].shape[0] if bc_val else 0} meta={bc_meta}', flush=True)
+        bc_train, bc_val, bc_meta = _load_bc_demos_v3(bc_path, device, expected_obs_version=obs_version)
+        print(f'[BC-{args.arch}] Loaded {bc_path}: train={bc_train["action"].shape[0]} val={bc_val["action"].shape[0] if bc_val else 0} obs={obs_version} meta={bc_meta}', flush=True)
 
     v2_path = Path(args.v2_baseline) if args.v2_baseline else None
     if v2_path is not None and not v2_path.exists():
@@ -582,22 +944,46 @@ def train(args):
     if v31_path is not None and not v31_path.exists():
         print(f'[Warn] v3_1_baseline 未找到，跳过对抗评估: {v31_path}', flush=True)
         v31_path = None
+    run_g_base_path = Path(args.run_g_baseline) if args.run_g_baseline else None
+    if run_g_base_path is not None and not run_g_base_path.exists():
+        print(f'[Warn] run_g_baseline 未找到，跳过对抗评估: {run_g_base_path}', flush=True)
+        run_g_base_path = None
+    u480_base_path = Path(args.u480_baseline) if args.u480_baseline else None
+    if u480_base_path is not None and not u480_base_path.exists():
+        print(f'[Warn] u480_baseline 未找到，跳过对抗评估: {u480_base_path}', flush=True)
+        u480_base_path = None
 
     start_update = 1
     best_heuristic = -1.0
     best_v3_1 = -1.0
+    best_run_g = -1.0
     pool_paths: list[Path] = sorted(pool_dir.glob('snap_*.pt'))
     pool_stats: dict[str, dict[str, float]] = {}
     latest_path = save_dir / 'latest.pt'
+    resumed = False
     if args.resume and latest_path.exists():
         ckpt = torch.load(latest_path, map_location=device, weights_only=False)
         model.load_state_dict(ckpt['model'])
-        optimizer.load_state_dict(ckpt['optimizer'])
         start_update = int(ckpt.get('update', 0)) + 1
         pool_stats = dict(ckpt.get('pool_stats', {}))
         best_heuristic = float(ckpt.get('best_heuristic', -1.0))
         best_v3_1 = float(ckpt.get('best_v3_1', -1.0))
-        print(f'[Resume-{args.arch}] Loaded {latest_path} at update {start_update - 1} (best_heur={best_heuristic:.3f}, best_v3_1={best_v3_1:.3f})', flush=True)
+        best_run_g = float(ckpt.get('best_run_g', -1.0))
+        resumed = True
+        print(f'[Resume-{args.arch}] Loaded {latest_path} at update {start_update - 1} (best_heur={best_heuristic:.3f}, best_v3_1={best_v3_1:.3f}, best_run_g={best_run_g:.3f})', flush=True)
+    else:
+        if args.init_actor:
+            load_init_actor_into_model(model, args.init_actor, device)
+        if args.init_critic:
+            load_init_critic_into_model(model, args.init_critic, device)
+
+    optimizer, use_grouped_lr = build_ppo_optimizer(model, args)
+    if resumed and 'optimizer' in ckpt:
+        try:
+            optimizer.load_state_dict(ckpt['optimizer'])
+        except Exception as exc:
+            print(f'[ResumeWarn] optimizer state 跳过: {exc}', flush=True)
+    lr_scheduler = _make_lr_scheduler(optimizer, args.lr_schedule, args.total_updates, args.critic_warmup_updates)
 
     if bc_train is not None and start_update == 1 and args.bc_pretrain_epochs > 0:
         bc_res = run_bc_pretrain_v3(
@@ -606,22 +992,22 @@ def train(args):
             lr=args.bc_lr, label_smoothing=args.bc_label_smoothing,
             weight_decay=args.bc_weight_decay, opp_pred_coef=args.opp_pred_coef, seed=args.seed,
         )
-        torch.save({'arch': args.arch, 'model': model.state_dict(), 'bc_meta': bc_meta, 'bc_res': bc_res}, save_dir / 'bc_init.pt')
+        torch.save({'arch': args.arch, 'obs_version': obs_version, 'model': model.state_dict(), 'bc_meta': bc_meta, 'bc_res': bc_res}, save_dir / 'bc_init.pt')
         if args.eval_games > 0:
             err_log = save_dir / 'ep_errs.log'
             r_rand = evaluate_vs_bot_v3(
                 model, RandomBotV2, games=args.eval_games, mode='meta_teams',
                 max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
-                tag='u000000_bc_rand', err_log_path=err_log,
+                obs_version=obs_version, tag='u000000_bc_rand', err_log_path=err_log,
             )
             r_heur = evaluate_vs_bot_v3(
                 model, HeuristicBotV2, games=args.eval_games, mode='meta_teams',
                 max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
-                loss_report_dir=loss_dir, max_loss_reports=args.export_loss_reports,
+                obs_version=obs_version, loss_report_dir=loss_dir, max_loss_reports=args.export_loss_reports,
                 tag='u000000_bc', err_log_path=err_log,
             )
             row = {
-                'update': 0, 'arch': args.arch, 'phase': 'bc_pretrain', **bc_res,
+                'update': 0, 'arch': args.arch, 'obs_version': obs_version, 'phase': 'bc_pretrain', **bc_res,
                 'vs_random': round(r_rand['win_rate'], 3),
                 'vs_heuristic': round(r_heur['win_rate'], 3),
                 'eval_turns': round(r_heur['avg_turns'], 1),
@@ -634,30 +1020,80 @@ def train(args):
                 rv2 = evaluate_vs_v2_baseline(
                     model, v2_path, games=args.eval_games, mode='meta_teams',
                     max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                    obs_version=obs_version,
                 )
                 row['vs_v2_baseline'] = round(rv2['win_rate'], 3)
             if v31_path is not None:
                 rv31 = evaluate_vs_v3_baseline(
                     model, v31_path, games=args.eval_games, mode='meta_teams',
                     max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                    obs_version=obs_version, swapped_sides=args.eval_swapped_sides, workers=args.eval_workers,
                 )
-                row['vs_v3_1'] = round(rv31['win_rate'], 3)
-                if rv31['win_rate'] > best_v3_1:
-                    best_v3_1 = rv31['win_rate']
-                    _save_best_ckpt(model, save_dir, 'best_v3_1', 'vs_v3_1', best_v3_1, 0)
+                row['vs_v3_1'] = round(rv31['score_rate'], 3)
+                if rv31['score_rate'] > best_v3_1:
+                    best_v3_1 = rv31['score_rate']
+                    _save_best_ckpt(model, save_dir, 'best_v3_1', 'vs_v3_1', best_v3_1, 0, obs_version=obs_version)
             if r_heur['win_rate'] > best_heuristic:
                 best_heuristic = r_heur['win_rate']
-                _save_best_heuristic(model, save_dir, best_heuristic, 0)
+                _save_best_heuristic(model, save_dir, best_heuristic, 0, obs_version=obs_version)
             with (save_dir / 'metrics.jsonl').open('a', encoding='utf-8') as fh:
                 fh.write(json.dumps(row, ensure_ascii=False) + '\n')
             print(row, flush=True)
-        optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
+        optimizer, use_grouped_lr = build_ppo_optimizer(model, args)
+        lr_scheduler = _make_lr_scheduler(optimizer, args.lr_schedule, args.total_updates, args.critic_warmup_updates)
 
     if args.total_updates <= 0:
         return
 
+    # 独立冻结参考模型（绝不与训练模型共享实例，防止 _last_mech_ctx 串扰）
+    ref_model = None
+    ref_obs_version = obs_version
+    extra_p0_obs_version = None
+    if args.anchor_kl_coef > 0.0:
+        if args.ref_model:
+            ref_model = load_actor_bundle_v3(args.ref_model, device=device)
+            ref_obs_version = args.ref_obs_version or getattr(ref_model, 'obs_version', 'legacy')
+        else:
+            ref_model = copy.deepcopy(model).to(device)
+            ref_obs_version = args.ref_obs_version or obs_version
+        ref_model.eval()
+        for p in ref_model.parameters():
+            p.requires_grad_(False)
+        if ref_obs_version != obs_version:
+            extra_p0_obs_version = ref_obs_version
+        print(f'[AnchorKL] coef={args.anchor_kl_coef} ref_arch={ref_model.arch} ref_obs={ref_obs_version} (separate_instance=True)', flush=True)
+
+    # 动态同构对手模型（专用于 pfsp / self，绝不与外部 legacy 固定对手混用）
     opp_model = copy.deepcopy(model).to(device)
     opp_model.eval()
+    for p in opp_model.parameters():
+        p.requires_grad_(False)
+
+    # 独立异构固定对手容器（各自保留独立 obs_version）
+    fixed_opps: dict[str, dict] = {}
+    if args.run_g_opp and args.run_g_opp_prob > 0.0:
+        m_rg = load_actor_bundle_v3(args.run_g_opp, device=device)
+        m_rg.eval()
+        for p in m_rg.parameters():
+            p.requires_grad_(False)
+        fixed_opps['fixed_run_g'] = {
+            'model': m_rg,
+            'obs_version': args.run_g_obs_version or getattr(m_rg, 'obs_version', 'legacy'),
+            'prob': float(args.run_g_opp_prob),
+        }
+        print(f"[FixedOpp] fixed_run_g prob={args.run_g_opp_prob} obs={fixed_opps['fixed_run_g']['obs_version']}", flush=True)
+    if args.u480_opp and args.u480_opp_prob > 0.0:
+        m_u = load_actor_bundle_v3(args.u480_opp, device=device)
+        m_u.eval()
+        for p in m_u.parameters():
+            p.requires_grad_(False)
+        fixed_opps['fixed_u480'] = {
+            'model': m_u,
+            'obs_version': args.u480_obs_version or getattr(m_u, 'obs_version', 'legacy'),
+            'prob': float(args.u480_opp_prob),
+        }
+        print(f"[FixedOpp] fixed_u480 prob={args.u480_opp_prob} obs={fixed_opps['fixed_u480']['obs_version']}", flush=True)
+
     rng = random.Random(args.seed)
     bc_n = int(bc_train['action'].shape[0]) if bc_train is not None else 0
     bc_aux_horizon = max(1, int(args.total_updates * 0.25))
@@ -672,6 +1108,9 @@ def train(args):
         pbrs_gamma=args.gamma,
         jitter_pct=args.jitter_pct,
         shuffle_lead=args.shuffle_lead,
+        obs_version=obs_version,
+        opp_obs_version=obs_version,
+        extra_p0_obs_version=extra_p0_obs_version,
     )
 
     try:
@@ -681,32 +1120,69 @@ def train(args):
         mask0 = np.array([b[2][0] for b in batch], dtype=bool)
         pub1_list = [b[0][1] for b in batch]
         mask1 = np.array([b[2][1] for b in batch], dtype=bool)
+        pub0_ref_list = vec.get_pub0_refs() if extra_p0_obs_version is not None else list(pub0_list)
 
         h0 = model.init_hidden(args.num_envs, device=device)
         h1 = opp_model.init_hidden(args.num_envs, device=device)
+        h_ref = ref_model.init_hidden(args.num_envs, device=device) if ref_model is not None else None
+        cur_opp_obs_ver = obs_version
+        prev_warmup = None
 
         for update in range(start_update, args.total_updates + 1):
             t_start = time.perf_counter()
+            is_warmup = (update <= args.critic_warmup_updates)
+            if is_warmup != prev_warmup:
+                for name, p in model.named_parameters():
+                    p.requires_grad_(name.startswith(CRITIC_PREFIXES) if is_warmup else True)
+                prev_warmup = is_warmup
+
             frac = 1.0 - (update - 1) / max(1, args.total_updates)
             ent_coef = args.ent_end + (args.ent_start - args.ent_end) * max(0.0, frac)
             cur_mode = _pick_mode(args.pool_mode, rng, args.meta_pool_ratio)
             vec.set_mode(cur_mode)
 
+            # 对手采样（支持 coach / tactical / fixed_run_g / fixed_u480 / pfsp / self）
             r_opp = rng.random()
+            cum = 0.0
             selected_snap: Path | None = None
-            if r_opp < args.coach_prob:
+            active_opp_model = None
+            desired_opp_obs_ver = obs_version
+            opp_kind = 'self'
+
+            if r_opp < (cum := cum + args.coach_prob):
                 opp_kind = 'coach'
-            elif r_opp < args.coach_prob + args.tactical_prob:
+                desired_opp_obs_ver = 'skip'
+            elif r_opp < (cum := cum + args.tactical_prob):
                 opp_kind = 'tactical'
-            elif pool_paths and r_opp < args.coach_prob + args.tactical_prob + args.pfsp_prob:
-                opp_kind = 'pfsp'
-                selected_snap = _sample_pfsp_snapshot(pool_paths, pool_stats, rng)
-                opp_model.load_state_dict(torch.load(selected_snap, map_location=device, weights_only=False))
-                opp_model.eval()
+                desired_opp_obs_ver = 'skip'
             else:
-                opp_kind = 'self'
-                opp_model.load_state_dict(model.state_dict())
-                opp_model.eval()
+                picked_fixed = False
+                for fk, fobj in fixed_opps.items():
+                    if r_opp < (cum := cum + fobj['prob']):
+                        opp_kind = fk
+                        active_opp_model = fobj['model']
+                        desired_opp_obs_ver = fobj['obs_version']
+                        picked_fixed = True
+                        break
+                if not picked_fixed:
+                    if pool_paths and r_opp < cum + args.pfsp_prob:
+                        opp_kind = 'pfsp'
+                        selected_snap = _sample_pfsp_snapshot(pool_paths, pool_stats, rng)
+                        opp_model.load_state_dict(torch.load(selected_snap, map_location=device, weights_only=False))
+                        opp_model.eval()
+                    else:
+                        opp_kind = 'self'
+                        opp_model.load_state_dict(model.state_dict())
+                        opp_model.eval()
+                    active_opp_model = opp_model
+                    desired_opp_obs_ver = obs_version
+
+            if desired_opp_obs_ver != cur_opp_obs_ver:
+                pub1_list = vec.set_opp_obs_version(desired_opp_obs_ver)
+                cur_opp_obs_ver = desired_opp_obs_ver
+                h1 = active_opp_model.init_hidden(args.num_envs, device=device) if active_opp_model is not None else opp_model.init_hidden(args.num_envs, device=device)
+            elif active_opp_model is not None and h1.shape[-1] != getattr(active_opp_model, 'hidden_dim', h1.shape[-1]):
+                h1 = active_opp_model.init_hidden(args.num_envs, device=device)
 
             T, B = args.rollout_steps, args.num_envs
             obs_seq_steps: list[dict[str, torch.Tensor]] = []
@@ -718,15 +1194,24 @@ def train(args):
             val_buf = torch.zeros((T, B), dtype=torch.float32, device=device)
             rew_buf = torch.zeros((T, B), dtype=torch.float32, device=device)
             done_buf = torch.zeros((T, B), dtype=torch.float32, device=device)
+            ref_probs_buf = torch.zeros((T, B, ACTION_DIM), dtype=torch.float32, device=device) if (ref_model is not None and not is_warmup) else None
 
             h0_start = h0.detach().clone()
             ep_wins = ep_cnt = ep_turns = ep_errs = 0
+            tr_free_sw = tr_act_sw = 0
 
             for t in range(T):
                 o0_t = collate_public_obs_v3(pub0_list, device=device)
                 p0_t = torch.from_numpy(priv0).to(device)
                 m0_t = torch.from_numpy(mask0).to(device)
                 a0, lp0, v0, h0, _ = model.act(o0_t, p0_t, m0_t, h0)
+
+                if ref_model is not None and h_ref is not None:
+                    with torch.no_grad():
+                        o_ref_t = collate_public_obs_v3(pub0_ref_list, device=device) if extra_p0_obs_version is not None else o0_t
+                        _, _, _, h_ref, r_probs = ref_model.act(o_ref_t, None, m0_t, h_ref, deterministic=True)
+                        if ref_probs_buf is not None:
+                            ref_probs_buf[t] = r_probs
 
                 if opp_kind == 'coach':
                     a1_list = [-1] * B
@@ -735,7 +1220,7 @@ def train(args):
                 else:
                     o1_t = collate_public_obs_v3(pub1_list, device=device)
                     m1_t = torch.from_numpy(mask1).to(device)
-                    a1, _, _, h1, _ = opp_model.act(o1_t, None, m1_t, h1)
+                    a1, _, _, h1, _ = active_opp_model.act(o1_t, None, m1_t, h1)
                     a1_list = a1.cpu().numpy().tolist()
 
                 obs_seq_steps.append(o0_t)
@@ -751,14 +1236,22 @@ def train(args):
                     done_buf[t, i] = 1.0 if dn else 0.0
                     if ep_info and 'error' not in ep_info:
                         opp_act_buf[t, i] = int(ep_info.get('opp_public_act', -1))
+                        if ep_info.get('free_switch_opportunity'):
+                            tr_free_sw += 1
+                            if ep_info.get('active_switch'):
+                                tr_act_sw += 1
                     pub0_list[i] = pb[0]
                     priv0[i] = pv[0]
                     mask0[i] = ms[0]
                     pub1_list[i] = pb[1]
                     mask1[i] = ms[1]
+                    if extra_p0_obs_version is not None:
+                        pub0_ref_list[i] = ep_info.get('pub0_ref', pb[0]) if ep_info else pb[0]
                     if dn:
                         h0[:, i, :] = 0.0
                         h1[:, i, :] = 0.0
+                        if h_ref is not None:
+                            h_ref[:, i, :] = 0.0
                         if ep_info:
                             if 'error' in ep_info:
                                 ep_errs += 1
@@ -786,15 +1279,49 @@ def train(args):
             done_bool = done_buf > 0.5
             mb_size = max(1, B // args.num_minibatches)
             bc_aux_cur = 0.0
-            if bc_train is not None and args.bc_aux_coef > 0.0 and update <= bc_aux_horizon:
+            if (not is_warmup) and bc_train is not None and args.bc_aux_coef > 0.0 and update <= bc_aux_horizon:
                 bc_aux_cur = args.bc_aux_coef * max(0.0, 1.0 - (update - 1) / bc_aux_horizon)
 
-            pg_losses, vf_losses, ent_vals, bc_aux_vals, opp_losses = [], [], [], [], []
+            pg_losses, vf_losses, ent_vals, bc_aux_vals, opp_losses, anc_kl_vals = [], [], [], [], [], []
             for _ in range(args.ppo_epochs):
                 perm = torch.randperm(B, device=device)
                 for start in range(0, B, mb_size):
                     idx = perm[start : start + mb_size]
-                    if is_v32 and args.opp_pred_coef > 0.0:
+                    if is_warmup:
+                        # Critic-only warmup: 仅更新 value_head.*
+                        _, _, new_val = model.evaluate_sequences(
+                            slice_public_obs_v3(obs_seq, idx),
+                            priv_buf[:, idx],
+                            mask_buf[:, idx],
+                            act_buf[:, idx],
+                            done_bool[:, idx],
+                            h0_start[:, idx],
+                        )
+                        vf_loss = 0.5 * ((new_val - ret[:, idx]) ** 2).mean()
+                        loss = args.vf_coef * vf_loss
+                        optimizer.zero_grad(set_to_none=True)
+                        loss.backward()
+                        vh_params = [p for n, p in model.named_parameters() if n.startswith(CRITIC_PREFIXES) and p.grad is not None]
+                        nn.utils.clip_grad_norm_(vh_params, 0.5)
+                        optimizer.step()
+                        pg_losses.append(0.0)
+                        vf_losses.append(float(vf_loss.item()))
+                        ent_vals.append(0.0)
+                        continue
+
+                    if ref_probs_buf is not None and is_v32:
+                        new_lp, ent, new_val, feat_seq, log_probs_all = _evaluate_sequences_with_logp_all(
+                            model,
+                            slice_public_obs_v3(obs_seq, idx),
+                            priv_buf[:, idx],
+                            mask_buf[:, idx],
+                            act_buf[:, idx],
+                            done_bool[:, idx],
+                            h0_start[:, idx],
+                        )
+                        if args.opp_pred_coef <= 0.0:
+                            feat_seq = None
+                    elif is_v32 and args.opp_pred_coef > 0.0:
                         new_lp, ent, new_val, feat_seq = model.evaluate_sequences(
                             slice_public_obs_v3(obs_seq, idx),
                             priv_buf[:, idx],
@@ -804,6 +1331,7 @@ def train(args):
                             h0_start[:, idx],
                             return_opp_preds=True,
                         )
+                        log_probs_all = None
                     else:
                         new_lp, ent, new_val = model.evaluate_sequences(
                             slice_public_obs_v3(obs_seq, idx),
@@ -814,6 +1342,8 @@ def train(args):
                             h0_start[:, idx],
                         )
                         feat_seq = None
+                        log_probs_all = None
+
                     ratio = torch.exp(new_lp - logp_buf[:, idx])
                     mb_adv = adv[:, idx]
                     s1 = ratio * mb_adv
@@ -822,6 +1352,16 @@ def train(args):
                     vf_loss = 0.5 * ((new_val - ret[:, idx]) ** 2).mean()
                     ent_loss = ent.mean()
                     loss = pg_loss + args.vf_coef * vf_loss - ent_coef * ent_loss
+
+                    if ref_probs_buf is not None and log_probs_all is not None and args.anchor_kl_coef > 0.0:
+                        rp = ref_probs_buf[:, idx]
+                        valid_rp = (rp > 1e-8) & mask_buf[:, idx]
+                        safe_rp = torch.where(valid_rp, rp, torch.ones_like(rp))
+                        safe_lp = torch.where(valid_rp, log_probs_all, torch.zeros_like(log_probs_all))
+                        per_kl = torch.where(valid_rp, rp * (torch.log(safe_rp) - safe_lp), torch.zeros_like(rp)).sum(dim=-1)
+                        anc_kl = per_kl.mean()
+                        loss = loss + args.anchor_kl_coef * anc_kl
+                        anc_kl_vals.append(float(anc_kl.item()))
 
                     if feat_seq is not None:
                         op_loss = model.compute_opp_pred_loss(feat_seq, opp_act_buf[:, idx])
@@ -844,7 +1384,7 @@ def train(args):
                         loss = loss + bc_aux_cur * aux_loss
                         bc_aux_vals.append(float(aux_loss.item()))
 
-                    optimizer.zero_grad()
+                    optimizer.zero_grad(set_to_none=True)
                     loss.backward()
                     nn.utils.clip_grad_norm_(model.parameters(), 0.5)
                     optimizer.step()
@@ -852,19 +1392,27 @@ def train(args):
                     vf_losses.append(float(vf_loss.item()))
                     ent_vals.append(float(ent_loss.item()))
 
+            if lr_scheduler is not None and not is_warmup:
+                lr_scheduler.step()
+
             dt = time.perf_counter() - t_start
             sps = (T * B) / max(1e-6, dt)
             log_row = {
-                'update': update, 'arch': args.arch, 'mode': cur_mode, 'opp': opp_kind,
+                'update': update, 'arch': args.arch, 'obs_version': obs_version,
+                'phase': 'critic_warmup' if is_warmup else 'ppo',
+                'mode': cur_mode, 'opp': opp_kind,
                 'sps': round(sps, 1),
                 'pg_loss': round(float(np.mean(pg_losses)), 4),
                 'vf_loss': round(float(np.mean(vf_losses)), 4),
                 'entropy': round(float(np.mean(ent_vals)), 4),
                 'bc_aux_coef': round(bc_aux_cur, 4),
+                'train_active_switch_rate': round(tr_act_sw / max(1, tr_free_sw), 4),
                 'ep_win': round(ep_wins / max(1, ep_cnt), 3),
                 'ep_cnt': ep_cnt, 'ep_errs': ep_errs,
                 'avg_turn': round(ep_turns / max(1, ep_cnt), 1),
             }
+            if anc_kl_vals:
+                log_row['anchor_kl'] = round(float(np.mean(anc_kl_vals)), 5)
             if opp_losses:
                 log_row['opp_pred_loss'] = round(float(np.mean(opp_losses)), 4)
             if bc_aux_vals:
@@ -877,7 +1425,7 @@ def train(args):
                         for rep in err_reports:
                             efh.write(json.dumps({'update': update, **rep}, ensure_ascii=False) + '\n')
 
-            if update % args.pool_interval == 0:
+            if (not is_warmup) and update % args.pool_interval == 0:
                 snap_p = pool_dir / f'snap_{update:06d}.pt'
                 torch.save(model.state_dict(), snap_p)
                 pool_paths.append(snap_p)
@@ -887,12 +1435,12 @@ def train(args):
                 r_rand = evaluate_vs_bot_v3(
                     model, RandomBotV2, games=args.eval_games, mode='meta_teams',
                     max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
-                    tag=f'u{update:06d}_rand', err_log_path=err_log,
+                    obs_version=obs_version, tag=f'u{update:06d}_rand', err_log_path=err_log,
                 )
                 r_heur = evaluate_vs_bot_v3(
                     model, HeuristicBotV2, games=args.eval_games, mode='meta_teams',
                     max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
-                    loss_report_dir=loss_dir, max_loss_reports=args.export_loss_reports,
+                    obs_version=obs_version, loss_report_dir=loss_dir, max_loss_reports=args.export_loss_reports,
                     tag=f'u{update:06d}', err_log_path=err_log,
                 )
                 log_row['vs_random'] = round(r_rand['win_rate'], 3)
@@ -909,33 +1457,60 @@ def train(args):
                     rv2 = evaluate_vs_v2_baseline(
                         model, v2_path, games=args.eval_games, mode='meta_teams',
                         max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                        obs_version=obs_version,
                     )
                     log_row['vs_v2_baseline'] = round(rv2['win_rate'], 3)
                 if v31_path is not None:
                     rv31 = evaluate_vs_v3_baseline(
                         model, v31_path, games=args.eval_games, mode='meta_teams',
                         max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                        obs_version=obs_version, swapped_sides=args.eval_swapped_sides, workers=args.eval_workers,
                     )
-                    log_row['vs_v3_1'] = round(rv31['win_rate'], 3)
-                    if rv31['win_rate'] > best_v3_1:
-                        best_v3_1 = rv31['win_rate']
-                        _save_best_ckpt(model, save_dir, 'best_v3_1', 'vs_v3_1', best_v3_1, update)
+                    log_row['vs_v3_1'] = round(rv31['score_rate'], 3)
+                    if rv31['score_rate'] > best_v3_1:
+                        best_v3_1 = rv31['score_rate']
+                        _save_best_ckpt(model, save_dir, 'best_v3_1', 'vs_v3_1', best_v3_1, update, obs_version=obs_version)
+                if run_g_base_path is not None:
+                    rrg = evaluate_vs_v3_baseline(
+                        model, run_g_base_path, games=args.eval_games, mode='meta_teams',
+                        max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                        obs_version=obs_version, opp_obs_version=args.run_g_obs_version,
+                        swapped_sides=args.eval_swapped_sides, workers=args.eval_workers,
+                    )
+                    log_row['vs_run_g_raw'] = round(rrg['score_rate'], 4)
+                    log_row['vs_run_g_active_sw'] = round(rrg['active_switch_rate'], 4)
+                    if (not is_warmup) and rrg['score_rate'] > best_run_g:
+                        best_run_g = rrg['score_rate']
+                        _save_best_ckpt(model, save_dir, 'best_run_g', 'vs_run_g_raw', best_run_g, update, obs_version=obs_version)
+                if u480_base_path is not None:
+                    ru4 = evaluate_vs_v3_baseline(
+                        model, u480_base_path, games=args.eval_games, mode='meta_teams',
+                        max_turns=args.max_turns, device=str(device), eval_base_seed=args.eval_seed,
+                        obs_version=obs_version, opp_obs_version=args.u480_obs_version,
+                        swapped_sides=args.eval_swapped_sides, workers=args.eval_workers,
+                    )
+                    log_row['vs_u480_raw'] = round(ru4['score_rate'], 4)
+                    log_row['vs_u480_active_sw'] = round(ru4['active_switch_rate'], 4)
 
                 if r_heur['win_rate'] > best_heuristic:
                     best_heuristic = r_heur['win_rate']
-                    _save_best_heuristic(model, save_dir, best_heuristic, update)
+                    _save_best_heuristic(model, save_dir, best_heuristic, update, obs_version=obs_version)
 
                 torch.save({
                     'arch': args.arch,
+                    'obs_version': obs_version,
+                    'schema_hash': B99_SCHEMA_HASH if obs_version == 'b99' else '',
+                    'mechanism_vocab_hash': MECHANISM_VOCAB_HASH if args.arch == 'v4' else '',
                     'model': model.state_dict(),
                     'optimizer': optimizer.state_dict(),
                     'update': update,
                     'pool_stats': pool_stats,
                     'best_heuristic': best_heuristic,
                     'best_v3_1': best_v3_1,
+                    'best_run_g': best_run_g,
                     'args': vars(args),
                 }, latest_path)
-                model.export_actor_bundle(save_dir / 'actor_latest.pt')
+                _export_actor_compat(model, save_dir / 'actor_latest.pt', obs_version=obs_version)
 
             with (save_dir / 'metrics.jsonl').open('a', encoding='utf-8') as fh:
                 fh.write(json.dumps(log_row, ensure_ascii=False) + '\n')
@@ -945,8 +1520,30 @@ def train(args):
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description='V3.2 明牌 6v6 通用多宠 PPO 训练器')
-    p.add_argument('--arch', choices=('v3_1', 'v3_2'), default='v3_2')
+    p = argparse.ArgumentParser(description='V3.2 / V4 明牌 6v6 通用多宠 PPO 训练器')
+    p.add_argument('--arch', choices=('v3_1', 'v3_2', 'v4'), default='v3_2')
+    p.add_argument('--obs-version', choices=('legacy', 'b95', 'b99'), default=None, help='默认 v4->b99，其余->legacy')
+    p.add_argument('--init-actor', type=str, default='', help='热启动 Actor 权重路径（如 run_g.pt）')
+    p.add_argument('--init-critic', type=str, default='', help='热启动 Critic 权重路径（如 best_v3_1.pt，须含 value_head.*）')
+    p.add_argument('--critic-warmup-updates', type=int, default=0, help='前 N 个 update 仅更新 value_head.*')
+    p.add_argument('--adapter-lr', type=float, default=None)
+    p.add_argument('--critic-lr', type=float, default=None)
+    p.add_argument('--heads-lr', type=float, default=None)
+    p.add_argument('--backbone-lr', type=float, default=None)
+    p.add_argument('--lr-schedule', choices=('constant', 'linear', 'cosine'), default='constant')
+    p.add_argument('--anchor-kl-coef', type=float, default=0.0)
+    p.add_argument('--ref-model', type=str, default='', help='独立冻结参考模型路径（留空则深拷贝热启动初始模型）')
+    p.add_argument('--ref-obs-version', choices=('', 'legacy', 'b95', 'b99'), default='')
+    p.add_argument('--run-g-opp', type=str, default='', help='固定 run_g 对手权重路径')
+    p.add_argument('--run-g-opp-prob', type=float, default=0.0)
+    p.add_argument('--run-g-obs-version', choices=('legacy', 'b95', 'b99'), default='legacy')
+    p.add_argument('--u480-opp', type=str, default='', help='固定 u480 对手权重路径')
+    p.add_argument('--u480-opp-prob', type=float, default=0.0)
+    p.add_argument('--u480-obs-version', choices=('legacy', 'b95', 'b99'), default='legacy')
+    p.add_argument('--run-g-baseline', type=str, default='')
+    p.add_argument('--u480-baseline', type=str, default='')
+    p.add_argument('--eval-swapped-sides', action='store_true')
+    p.add_argument('--eval-workers', type=int, default=1)
     p.add_argument('--pool-mode', choices=('meta_teams', 'meta_pool', 'full_pool', 'curriculum'), default='curriculum')
     p.add_argument('--meta-pool-ratio', type=float, default=0.20)
     p.add_argument('--coach-prob', type=float, default=0.15)
