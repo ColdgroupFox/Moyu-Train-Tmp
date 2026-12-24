@@ -132,6 +132,10 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             cover_moves=bool(cfg.get('cover_moves', True)),
             development=cfg.get('development', 'routes'),
             obs_version=cfg.get('obs_version', 'legacy'),
+            policy_prior_weight=float(cfg.get('policy_prior_weight', 0.0) or 0.0),
+            smart_switch_candidates=bool(cfg.get('smart_switch_candidates', False)),
+            opp_prior_smooth=bool(cfg.get('opp_prior_smooth', False)),
+            opp_style_adapt=bool(cfg.get('opp_style_adapt', False)),
             seed=subj_seed,
         )
         search_agent.reset()
@@ -160,6 +164,10 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             cover_moves=bool(cfg.get('opp_cover_moves', False)),
             development=cfg.get('opp_development', 'off'),
             obs_version=opp_obs_ver,
+            policy_prior_weight=float(cfg.get('opp_policy_prior_weight', 0.0) or 0.0),
+            smart_switch_candidates=bool(cfg.get('opp_smart_switch_candidates', False)),
+            opp_prior_smooth=bool(cfg.get('opp_opp_prior_smooth', False)),
+            opp_style_adapt=bool(cfg.get('opp_opp_style_adapt', False)),
             seed=opp_seed,
         )
         opp_search_agent.reset()
@@ -608,6 +616,14 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'solver': args.solver,
         'time_budget_ms': args.time_budget_ms,
         'value_nn_weight': args.value_nn_weight,
+        'policy_prior_weight': float(getattr(args, 'policy_prior_weight', 0.0) or 0.0),
+        'opp_policy_prior_weight': float(getattr(args, 'opp_policy_prior_weight', 0.0) or 0.0),
+        'smart_switch_candidates': bool(getattr(args, 'smart_switch_candidates', False)),
+        'opp_smart_switch_candidates': bool(getattr(args, 'opp_smart_switch_candidates', False)),
+        'opp_prior_smooth': bool(getattr(args, 'opp_prior_smooth', False)),
+        'opp_opp_prior_smooth': bool(getattr(args, 'opp_opp_prior_smooth', False)),
+        'opp_style_adapt': bool(getattr(args, 'opp_style_adapt', False)),
+        'opp_opp_style_adapt': bool(getattr(args, 'opp_opp_style_adapt', False)),
         'record_log': record_log,
     }
 
@@ -616,11 +632,24 @@ def _ablation_suffix(cfg):
     mode = cfg.get('development', 'off')
     ov = cfg.get('obs_version', 'legacy')
     oov = cfg.get('opp_obs_version', 'legacy')
+    ppw = float(cfg.get('policy_prior_weight', 0.0) or 0.0)
+    oppw = float(cfg.get('opp_policy_prior_weight', 0.0) or 0.0)
+    b102 = (
+        (f"_ppw{ppw:g}".replace('.', 'p') if ppw > 0.0 else '')
+        + (f"_opp_ppw{oppw:g}".replace('.', 'p') if oppw > 0.0 else '')
+        + ('_ssw' if cfg.get('smart_switch_candidates', False) else '')
+        + ('_opp_ssw' if cfg.get('opp_smart_switch_candidates', False) else '')
+        + ('_ops' if cfg.get('opp_prior_smooth', False) else '')
+        + ('_opp_ops' if cfg.get('opp_opp_prior_smooth', False) else '')
+        + ('_osa' if cfg.get('opp_style_adapt', False) else '')
+        + ('_opp_osa' if cfg.get('opp_opp_style_adapt', False) else '')
+    )
     return (('_allmoves' if cfg['cover_moves'] else '')
             + ('_' + ov if ov != 'legacy' else '')
             + ('_opp_' + oov if oov != 'legacy' else '')
             + ('_' + mode if mode != 'off' else '')
-            + ('_coupled' if cfg.get('coupled_seeds', False) else ''))
+            + ('_coupled' if cfg.get('coupled_seeds', False) else '')
+            + b102)
 
 
 def run_seed_review(args):
@@ -769,6 +798,14 @@ def parse_args(argv=None):
                    help='同种子 S0/S1 换边局使用镜像耦合的战斗与信念随机流，降低评估方差')
     p.add_argument('--obs-version', choices=('legacy', 'b95', 'b99'), default='legacy', help='主方观测版本')
     p.add_argument('--opp-obs-version', choices=('legacy', 'b95', 'b99'), default='legacy', help='对手观测版本')
+    p.add_argument('--policy-prior-weight', type=float, default=0.0, help='主方留场策略先验软偏置权重（默认 0.0）')
+    p.add_argument('--opp-policy-prior-weight', type=float, default=0.0, help='对手方留场策略先验软偏置权重（默认 0.0）')
+    p.add_argument('--smart-switch-candidates', action='store_true', default=False, help='主方启用功能感知换宠准入（默认关闭）')
+    p.add_argument('--opp-smart-switch-candidates', action='store_true', default=False, help='对手方启用功能感知换宠准入（默认关闭）')
+    p.add_argument('--opp-prior-smooth', action='store_true', default=False, help='主方启用连续平滑对手换宠先验与补位融合（默认关闭）')
+    p.add_argument('--opp-opp-prior-smooth', action='store_true', default=False, help='对手方启用连续平滑对手换宠先验与补位融合（默认关闭）')
+    p.add_argument('--opp-style-adapt', action='store_true', default=False, help='主方启用零泄漏局内对手风格自适应（默认关闭）')
+    p.add_argument('--opp-opp-style-adapt', action='store_true', default=False, help='对手方启用零泄漏局内对手风格自适应（默认关闭）')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)
     p.add_argument('--max-turns', type=int, default=100)

@@ -23,7 +23,8 @@ from ai_v3.obs_v3 import (
     read_realtime_mechanisms,
 )
 from ai_v3.panel_infer_v3 import PanelInferV3, _StatInterval
-from ai_v3.skill_meta_v3 import is_clear_boost_skill
+from ai_v3.opp_style_v3 import OpponentStyleTracker
+from ai_v3.skill_meta_v3 import get_skill_semantic, is_clear_boost_skill, is_guard_skill
 from audit import Subject
 from lifecycle import Battle, Mark, Team
 from replay import Entry
@@ -584,6 +585,96 @@ def _is_critical_endgame(game, full_cover_threshold: int = 6) -> bool:
     return min(a0, a1) <= 2
 
 
+def _compute_stay_prior_bonus(
+    a_me: list[str],
+    own_probs: np.ndarray,
+    weight: float,
+    *,
+    max_abs: float = 0.045,
+) -> np.ndarray | None:
+    """解耦留场策略先验软偏置：仅对 m* 技能组内归一化计算中心化截断偏置，s* 换宠固定为 0.0。"""
+    w = float(weight)
+    if w <= 0.0:
+        return None
+    bonus = np.zeros(len(a_me), dtype=np.float64)
+    stay_idxs = [i for i, c in enumerate(a_me) if c.startswith('m')]
+    if len(stay_idxs) < 2:
+        return bonus
+    raw = np.array([max(0.0, float(own_probs[action_to_idx(a_me[i])])) for i in stay_idxs], dtype=np.float64)
+    raw_sum = float(raw.sum())
+    if raw_sum <= 1e-12:
+        p_stay = np.ones(len(stay_idxs), dtype=np.float64) / len(stay_idxs)
+    else:
+        p_stay = raw / raw_sum
+    lp = np.log(p_stay + 1e-4)
+    centered = lp - float(lp.mean())
+    b_stay = np.clip(w * np.clip(centered, -1.5, 1.5), -max_abs, max_abs)
+    for local_i, g_i in enumerate(stay_idxs):
+        bonus[g_i] = float(b_stay[local_i])
+    return bonus
+
+
+def _smart_switch_score(
+    game,
+    side: int,
+    slot: int,
+    opp_pet,
+    opp_pps,
+    opp_types: tuple[str, ...],
+) -> float:
+    """纯通用公开机制功能感知换宠初筛分（零隐藏属性、零单宠硬编码）。"""
+    score = _HELPER_BOT._switch_score(game, side, slot, opp_pet, opp_pps, opp_types)
+    own_team = game.battle.teams[side]
+    opp_team = game.battle.teams[1 - side]
+    own_front = own_team.front
+    opp_front = opp_team.front
+    m = own_team.members[slot]
+    bench_pet = game.spec[side][slot]
+    bench_pps = game.pp[side][slot]
+    hp_r = max(0.0, m.hp) / max(1, m.maximum)
+
+    cur_pet = game.spec[side][own_team.active]
+    cur_types = tuple(cur_pet.types[:2]) if cur_pet.types else ()
+    cur_opp_eff = _max_skill_eff(opp_pet, opp_pps, cur_types) * 4.0
+    bench_types = tuple(bench_pet.types[:2]) if bench_pet.types else ()
+    bench_opp_eff = _max_skill_eff(opp_pet, opp_pps, bench_types) * 4.0
+
+    opp_off_boost = max(
+        int(opp_front.stages.get('攻击', 0) or 0),
+        int(opp_front.stages.get('魔攻', 0) or 0),
+    )
+    opp_pos_total = sum(max(0, int(v or 0)) for v in opp_front.stages.values())
+
+    has_clear = any(
+        pp > 0 and is_clear_boost_skill(int(sk.sid))
+        for sk, pp in zip(bench_pet.skills, bench_pps)
+    )
+    if (opp_off_boost >= 3 or opp_pos_total >= 5) and has_clear and hp_r >= 0.25:
+        score += 1.25 * min(1.0, hp_r / 0.5)
+
+    opp_has_status = any(
+        pp > 0 and len(get_skill_semantic(int(sk.sid), sk)) > 14 and get_skill_semantic(int(sk.sid), sk)[14] > 0.5
+        for sk, pp in zip(opp_pet.skills, opp_pps)
+    )
+    has_guard = any(
+        pp > 0 and is_guard_skill(int(sk.sid))
+        for sk, pp in zip(bench_pet.skills, bench_pps)
+    )
+    if (bool(own_front.ticks) or opp_has_status or cur_opp_eff >= 2.0) and has_guard and hp_r >= 0.35:
+        score += 0.45 * hp_r
+
+    if (cur_opp_eff >= 2.0 or opp_off_boost >= 3) and bench_opp_eff <= 0.5 and hp_r >= 0.50:
+        score += 0.55 * hp_r
+
+    if m.ticks:
+        if any(st in m.ticks for st in _HARD_CC_STATUSES):
+            score -= 0.60
+        if any(st in m.ticks for st in _DOT_STATUSES):
+            score -= 0.20
+
+    return score
+
+
 def _select_own_candidates(
     game,
     side: int,
@@ -593,6 +684,7 @@ def _select_own_candidates(
     top_k_me: int = 5,
     forced_switches: int = 2,
     full_cover_threshold: int = 6,
+    smart_switch_candidates: bool = False,
 ) -> tuple[list[str], np.ndarray]:
     """裁剪己方候选动作：
     - 阵亡补位、关键残局（任一方存活 <=2）、或合法动作数 <= full_cover_threshold 时全量覆盖；
@@ -656,14 +748,24 @@ def _select_own_candidates(
     # 强制补入先验分数最高的 2 个合法主动换宠（若概率并列或极小，用公开对位分打破平局）
     sw_cmds = [c for c in legal_cmds if c.startswith('s')]
     if sw_cmds and forced_switches > 0:
-        sw_ranked = sorted(
-            sw_cmds,
-            key=lambda c: (
-                round(float(own_probs[action_to_idx(c)]), 6),
-                _HELPER_BOT._switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types),
-            ),
-            reverse=True,
-        )
+        if smart_switch_candidates:
+            sw_ranked = sorted(
+                sw_cmds,
+                key=lambda c: (
+                    float(own_probs[action_to_idx(c)]) * 6.0
+                    + _smart_switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types)
+                ),
+                reverse=True,
+            )
+        else:
+            sw_ranked = sorted(
+                sw_cmds,
+                key=lambda c: (
+                    round(float(own_probs[action_to_idx(c)]), 6),
+                    _HELPER_BOT._switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types),
+                ),
+                reverse=True,
+            )
         added_sw = sum(1 for c in selected if c.startswith('s'))
         for c in sw_ranked:
             if added_sw >= forced_switches:
@@ -693,6 +795,7 @@ def _select_opp_candidates(
     top_k_opp_moves: int = 3,
     top_k_opp_switches: int = 2,
     full_cover_threshold: int = 6,
+    opp_prior_smooth: bool = False,
 ) -> tuple[list[str], np.ndarray]:
     """裁剪对手候选动作：
     - 默认保留 Top-3 合法留场招式 + Top-2 合法换宠（不再只留 1 个换宠槽）；
@@ -720,7 +823,20 @@ def _select_opp_candidates(
             chosen = ranked
         else:
             chosen = ranked[:max(1, top_k_opp_moves + top_k_opp_switches)]
-        priors = np.ones(len(chosen), dtype=np.float64) / len(chosen)
+        if opp_prior_smooth and len(chosen) > 1:
+            sw_scores = np.array([
+                _HELPER_BOT._switch_score(game, opp_side, int(c[1:]), me_pet, me_pps, me_types) if c.startswith('s') else 0.0
+                for c in chosen
+            ], dtype=np.float64)
+            sw_scores = sw_scores - sw_scores.max()
+            sw_soft = np.exp(sw_scores)
+            sw_soft /= max(1e-12, sw_soft.sum())
+            act_raw = np.array([max(1e-5, float(opp_act_probs[action_to_idx(c)])) for c in chosen], dtype=np.float64)
+            act_norm = act_raw / max(1e-12, act_raw.sum())
+            priors = 0.5 * sw_soft + 0.5 * act_norm
+            priors /= max(1e-12, priors.sum())
+        else:
+            priors = np.ones(len(chosen), dtype=np.float64) / len(chosen)
         return chosen, priors
 
     sk_cmds = [c for c in opp_legal if c.startswith('m') or c == 'wait']
@@ -749,10 +865,10 @@ def _select_opp_candidates(
         sw_p = float(opp_sw_probs[1])
         sw_idxs = [chosen.index(c) for c in chosen_sw]
         stay_idxs = [i for i in range(len(chosen)) if i not in sw_idxs]
-        if sw_p > 0.05 and stay_idxs:
+        if (opp_prior_smooth or sw_p > 0.05) and stay_idxs:
             stay_sum = float(priors[stay_idxs].sum())
             if stay_sum > 0:
-                target_sw = max(0.05, min(0.65, sw_p))
+                target_sw = max(0.01, min(0.70, sw_p)) if opp_prior_smooth else max(0.05, min(0.65, sw_p))
                 raw_sw = np.array([float(opp_act_probs[action_to_idx(c)]) for c in chosen_sw], dtype=np.float64)
                 if raw_sw.max() - raw_sw.min() < 1e-4:
                     sw_scores = np.array([
@@ -782,29 +898,31 @@ def solve_simultaneous_game(
     iters: int = 25,
     alpha_me: float = 0.05,
     alpha_opp: float = 0.50,
+    prior_bonus: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """同时行动收益矩阵求解。
 
-    返回 (x_strategy, y_strategy, ev_me)，其中 ev_me = payoff @ y_strategy。
+    返回 (x_strategy, y_strategy, ev_me)，其中 ev_me = payoff @ y_strategy（若提供 prior_bonus 则叠加之）。
     """
     m, n = payoff.shape
     pm = np.asarray(p_me, dtype=np.float64)
     po = np.asarray(p_opp, dtype=np.float64)
     pm = pm / max(1e-12, pm.sum())
     po = po / max(1e-12, po.sum())
+    pb = np.asarray(prior_bonus, dtype=np.float64) if prior_bonus is not None else None
 
     if m == 1:
-        ev = payoff @ po
+        ev = payoff @ po if pb is None else (payoff @ po + pb)
         return np.array([1.0], dtype=np.float64), po, ev
     if n == 1:
-        ev = payoff[:, 0]
+        ev = payoff[:, 0] if pb is None else (payoff[:, 0] + pb)
         x = np.zeros(m, dtype=np.float64)
         best = int(np.argmax(ev + 1e-4 * pm))
         x[best] = 1.0
         return x, np.array([1.0], dtype=np.float64), ev
 
     if solver == 'expected':
-        ev = payoff @ po
+        ev = payoff @ po if pb is None else (payoff @ po + pb)
         x = np.zeros(m, dtype=np.float64)
         best = int(np.argmax(ev + 0.01 * pm))
         x[best] = 1.0
@@ -827,7 +945,7 @@ def solve_simultaneous_game(
         raw_y = (pos_opp / s_opp) if s_opp > 1e-12 else po
         y = (1.0 - alpha_opp) * raw_y + alpha_opp * po
 
-        u_me = payoff @ y
+        u_me = payoff @ y if pb is None else (payoff @ y + pb)
         v_me = float(x @ u_me)
         reg_me += u_me - v_me
 
@@ -841,7 +959,7 @@ def solve_simultaneous_game(
 
     x_avg = sum_x / max(1e-12, sum_x.sum())
     y_avg = sum_y / max(1e-12, sum_y.sum())
-    ev_me = payoff @ y_avg
+    ev_me = payoff @ y_avg if pb is None else (payoff @ y_avg + pb)
     return x_avg, y_avg, ev_me
 
 
@@ -872,6 +990,10 @@ class SearchAgentV3:
         cover_moves: bool = True,
         obs_version: str = 'legacy',
         development: str | None = None,
+        policy_prior_weight: float = 0.0,
+        smart_switch_candidates: bool = False,
+        opp_prior_smooth: bool = False,
+        opp_style_adapt: bool = False,
     ):
         self.model = model
         self.device = torch.device(device)
@@ -922,6 +1044,13 @@ class SearchAgentV3:
                 raise ValueError(f'public_value_head 输入维度 {in_dim} 与 model.hidden_dim {model.hidden_dim} 不匹配')
             pv_head.eval()
             self.public_value_head = pv_head
+        if not math.isfinite(float(policy_prior_weight)) or not (0.0 <= float(policy_prior_weight) <= 0.5):
+            raise ValueError(f'非法 policy_prior_weight: {policy_prior_weight}')
+        self.policy_prior_weight = float(policy_prior_weight)
+        self.smart_switch_candidates = bool(smart_switch_candidates)
+        self.opp_prior_smooth = bool(opp_prior_smooth)
+        self.opp_style_adapt = bool(opp_style_adapt)
+        self.opp_style_tracker = OpponentStyleTracker()
         self.store_leaf_components = bool(store_leaf_components)
         self.has_opp_head = hasattr(model, 'act_with_opp_preds')
         self.h: torch.Tensor | None = None
@@ -929,6 +1058,7 @@ class SearchAgentV3:
 
     def reset(self) -> None:
         self.h = self.model.init_hidden(1, device=self.device)
+        self.opp_style_tracker.reset()
         self.last_search_info = {}
 
     def _forecast96(self, leaves, side, columns, deadline):
@@ -1224,6 +1354,8 @@ class SearchAgentV3:
 
         # 统一 GRU 时钟：即使在对手补位或单一合法动作时也先推进隐状态 self.h
         pending = _pending_sides(game)
+        if self.opp_style_adapt:
+            self.opp_style_tracker.observe(game, side, tracker, is_pending=bool(pending))
         if pending and side not in pending:
             self._root_forward(game, side, tracker, ['wait'])
             self.last_search_info = {
@@ -1280,6 +1412,7 @@ class SearchAgentV3:
             top_k_me=self.top_k_me,
             forced_switches=0 if pending else self.forced_switches,
             full_cover_threshold=self.full_cover_threshold,
+            smart_switch_candidates=self.smart_switch_candidates,
         )
         if self.cover_moves and not pending:
             # Append only. Common matrix rows must keep their original RNG streams.
@@ -1294,7 +1427,12 @@ class SearchAgentV3:
             top_k_opp_moves=self.top_k_opp_moves,
             top_k_opp_switches=self.top_k_opp_switches,
             full_cover_threshold=self.full_cover_threshold,
+            opp_prior_smooth=self.opp_prior_smooth,
         )
+        opp_style_snap = None
+        if self.opp_style_adapt and not pending:
+            p_opp, opp_style_snap = self.opp_style_tracker.calibrate_opp_priors(game, 1 - side, a_opp, p_opp)
+        prior_bonus = None if pending else _compute_stay_prior_bonus(a_me, own_probs, self.policy_prior_weight)
 
         # 构造零泄露信念世界并执行 1-ply 推演
         profiles = self._world_profiles()
@@ -1423,7 +1561,10 @@ class SearchAgentV3:
         depth2_fallback = False
         if self.depth >= 2 and n_worlds_done > 0 and not timed_out and not pending:
             if (time.perf_counter() - t0) * 1000.0 < self.time_budget_ms * 0.85:
-                _, _, ev1 = solve_simultaneous_game(payoff_ply1, p_me, p_opp, solver=self.solver, iters=self.regret_iters)
+                _, _, ev1 = solve_simultaneous_game(
+                    payoff_ply1, p_me, p_opp, solver=self.solver, iters=self.regret_iters,
+                    prior_bonus=prior_bonus,
+                )
                 top_me_idx = list(np.argsort(-ev1)[:min(2, m)])
                 top_opp_idx = list(np.argsort(-p_opp)[:min(2, n)])
                 d2_updates: dict[tuple[int, int], float] = {}
@@ -1467,6 +1608,7 @@ class SearchAgentV3:
 
         x_strat, y_strat, ev_me = solve_simultaneous_game(
             payoff, p_me, p_opp, solver=self.solver, iters=self.regret_iters,
+            prior_bonus=prior_bonus,
         )
 
         def best_index(strategy, values):
@@ -1478,14 +1620,17 @@ class SearchAgentV3:
             base_worlds = base_flat.reshape(n_worlds_done, m, n)
             base_matrix = base_worlds.mean(axis=0)
             bx, by, bev = solve_simultaneous_game(
-                base_matrix, p_me, p_opp, solver=self.solver, iters=self.regret_iters)
+                base_matrix, p_me, p_opp, solver=self.solver, iters=self.regret_iters,
+                prior_bonus=prior_bonus,
+            )
             preferred = best_index(x_strat, ev_me)
             previous = best_index(bx, bev)
             margin = ev_me[preferred] - ev_me[previous]
             if (preferred != previous and route_info.get('reason') == 'evaluated'
                     and projected.any() and deterministic):
                 route_info['single_margin'] = float(margin)
-                margin = routes97.robust_margin(payoff, preferred, previous, by, y_strat)
+                rm_payoff = payoff if prior_bonus is None else (payoff + prior_bonus[:, None])
+                margin = routes97.robust_margin(rm_payoff, preferred, previous, by, y_strat)
                 route_info['paired_margin'] = margin
             if preferred != previous and margin < .007:
                 reverted = True
@@ -1625,6 +1770,8 @@ class SearchAgentV3:
             'opp_prior_probs': opp_prior_probs,
             'opp_nash_probs': opp_nash_probs,
             'me_evs': [float(v) for v in ev_me],
+            'prior_bonus': ([0.0] * m if prior_bonus is None else [float(v) for v in prior_bonus]),
+            'opp_style': opp_style_snap,
             'payoff_matrix': payoff_list,
             'world_payoff_matrices': world_payoff_list,
             't_world_matrices': t_world_mats,
