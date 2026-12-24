@@ -17,7 +17,7 @@ import torch
 from ai_v2.bots_v2 import HeuristicBotV2
 from ai_v3.env_v3 import LadderBattleEnvV3
 from ai_v3.model_v3 import collate_public_obs_v3, load_actor_bundle_v3
-from ai_v3.public_value_v3 import compute_file_sha256, load_public_value_head
+from ai_v3.public_value_v3 import compute_file_sha256, load_public_value_head, public_obs_version_for
 from ai_v3.search_v3 import SearchAgentV3
 from ai_v3.train_ppo_v3 import fixed_eval_seeds
 
@@ -50,7 +50,9 @@ def _init_worker(cfg: dict):
         if not pv_path:
             raise ValueError('public_value_weight > 0 但未提供 --public-value-checkpoint')
         pv_head, _ = load_public_value_head(
-            pv_path, expected_actor=model, expected_actor_path=cfg['checkpoint'], device='cpu',
+            pv_path, expected_actor=model, expected_actor_path=cfg['checkpoint'],
+            expected_obs_version=public_obs_version_for(cfg.get('obs_version', 'legacy')),
+            device='cpu',
         )
         _WORKER_STATE['pv_head'] = pv_head
         _WORKER_STATE['pv_sha'] = compute_file_sha256(pv_path)
@@ -79,7 +81,9 @@ def _init_worker(cfg: dict):
             if not opp_pv_path:
                 raise ValueError('opp_public_value_weight > 0 但未提供 --opp-public-value-checkpoint')
             opp_pv_head, _ = load_public_value_head(
-                opp_pv_path, expected_actor=opp_model, expected_actor_path=opp_p, device='cpu',
+                opp_pv_path, expected_actor=opp_model, expected_actor_path=opp_p,
+                expected_obs_version=public_obs_version_for(cfg.get('opp_obs_version', 'legacy')),
+                device='cpu',
             )
             _WORKER_STATE['opp_pv_head'] = opp_pv_head
             _WORKER_STATE['opp_pv_sha'] = compute_file_sha256(opp_pv_path)
@@ -129,6 +133,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             value_nn_weight=cfg['value_nn_weight'],
             public_value_weight=float(cfg.get('public_value_weight', 0.0) or 0.0),
             public_value_head=_WORKER_STATE.get('pv_head'),
+            public_value_worlds=cfg.get('public_value_worlds', 'all'),
             cover_moves=bool(cfg.get('cover_moves', True)),
             development=cfg.get('development', 'routes'),
             obs_version=cfg.get('obs_version', 'legacy'),
@@ -161,6 +166,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             value_nn_weight=cfg['value_nn_weight'],
             public_value_weight=float(cfg.get('opp_public_value_weight', 0.0) or 0.0),
             public_value_head=_WORKER_STATE.get('opp_pv_head'),
+            public_value_worlds=cfg.get('opp_public_value_worlds', 'all'),
             cover_moves=bool(cfg.get('opp_cover_moves', False)),
             development=cfg.get('opp_development', 'off'),
             obs_version=opp_obs_ver,
@@ -331,7 +337,9 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         'opp_checkpoint_sha256': _WORKER_STATE.get('opp_ckpt_sha', ''),
         'public_value_sha256': _WORKER_STATE.get('pv_sha', ''),
         'public_value_weight': float(cfg.get('public_value_weight', 0.0) or 0.0),
+        'public_value_worlds': cfg.get('public_value_worlds', 'all'),
         'opp_public_value_weight': float(cfg.get('opp_public_value_weight', 0.0) or 0.0),
+        'opp_public_value_worlds': cfg.get('opp_public_value_worlds', 'all'),
         'coupled_seeds': bool(cfg.get('coupled_seeds', False)),
         'use_search': use_search,
         'result': subj_result,
@@ -596,8 +604,10 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'expected_opp_sha256': args.expected_opp_sha256,
         'public_value_checkpoint': args.public_value_checkpoint,
         'public_value_weight': args.public_value_weight,
+        'public_value_worlds': getattr(args, 'public_value_worlds', 'all'),
         'opp_public_value_checkpoint': args.opp_public_value_checkpoint,
         'opp_public_value_weight': args.opp_public_value_weight,
+        'opp_public_value_worlds': getattr(args, 'opp_public_value_worlds', 'all'),
         'v3_1_checkpoint': args.v3_1_checkpoint,
         'mode': args.mode,
         'max_turns': args.max_turns,
@@ -643,6 +653,8 @@ def _ablation_suffix(cfg):
         + ('_opp_ops' if cfg.get('opp_opp_prior_smooth', False) else '')
         + ('_osa' if cfg.get('opp_style_adapt', False) else '')
         + ('_opp_osa' if cfg.get('opp_opp_style_adapt', False) else '')
+        + ('_pvmid' if (float(cfg.get('public_value_weight', 0.0) or 0.0) > 0.0 and cfg.get('public_value_worlds', 'all') == 'mid') else '')
+        + ('_opp_pvmid' if (float(cfg.get('opp_public_value_weight', 0.0) or 0.0) > 0.0 and cfg.get('opp_public_value_worlds', 'all') == 'mid') else '')
     )
     return (('_allmoves' if cfg['cover_moves'] else '')
             + ('_' + ov if ov != 'legacy' else '')
@@ -779,8 +791,10 @@ def parse_args(argv=None):
     p.add_argument('--value-nn-weight', type=float, default=0.0)
     p.add_argument('--public-value-checkpoint', type=str, default='')
     p.add_argument('--public-value-weight', type=float, default=0.0)
+    p.add_argument('--public-value-worlds', choices=('all', 'mid'), default='all', help='主方公开价值头估值世界范围（all/mid，默认 all）')
     p.add_argument('--opp-public-value-checkpoint', type=str, default='')
     p.add_argument('--opp-public-value-weight', type=float, default=0.0)
+    p.add_argument('--opp-public-value-worlds', choices=('all', 'mid'), default='all', help='对手方公开价值头估值世界范围（all/mid，默认 all）')
     p.add_argument('--expected-sha256', type=str, default='')
     p.add_argument('--expected-opp-sha256', type=str, default='')
     p.add_argument('--solver', choices=('regret', 'expected'), default='regret')

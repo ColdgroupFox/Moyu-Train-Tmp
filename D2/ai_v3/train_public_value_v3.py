@@ -3,6 +3,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import copy
 import json
+import math
 from pathlib import Path
 import random
 import sys
@@ -18,7 +19,7 @@ import torch
 import torch.nn as nn
 
 from ai_v3.env_v3 import LadderBattleEnvV3
-from ai_v3.model_v3 import collate_public_obs_v3, load_actor_bundle_v3
+from ai_v3.model_v3 import build_model_v3, collate_public_obs_v3, load_actor_bundle_v3
 from ai_v3.obs_v3 import extract_public_obs_v3
 from ai_v3.public_value_v3 import (
     PUBLIC_OBS_VERSION,
@@ -27,6 +28,7 @@ from ai_v3.public_value_v3 import (
     compute_actor_state_sha256,
     compute_file_sha256,
     load_public_value_head,
+    public_obs_version_for,
     save_public_value_head,
 )
 from ai_v3.search_v3 import SearchAgentV3, evaluate_state_v3, solve_simultaneous_game
@@ -931,3 +933,757 @@ def run_same_root_comparison(
     }
     (rd / '同根对照.json').write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding='utf-8')
     return out
+
+
+# =====================================================================
+# Batch 103: 通用 V4 b99 公开价值头采集、单调 Platt 校准、混合训练与 CLI
+# =====================================================================
+
+_GENERIC_STATE: dict = {}
+
+
+def _load_full_critic_model(path: str | Path, device: str = 'cpu') -> nn.Module:
+    """加载完整 PPO 检查点（含 value_head.*），仅限训练数据采集期记录 v_priv 软标签。"""
+    ckpt = torch.load(str(path), map_location=device, weights_only=False)
+    sd = ckpt.get('model') or ckpt.get('state_dict') or ckpt.get('actor_state_dict')
+    if not isinstance(sd, dict):
+        raise ValueError(f'无法从 {path} 解析完整模型 state_dict')
+    if not any(k.startswith('value_head.') for k in sd):
+        raise ValueError(f'critic checkpoint 不含 value_head.* 参数: {path}')
+    cfg = dict(ckpt.get('config') or {})
+    arch = ckpt.get('arch') or (
+        'v4' if any(k.startswith('mech_adapter.') for k in sd)
+        else ('v3_2' if ('d_model' in cfg or any('team_transformer' in k for k in sd)) else 'v3_1')
+    )
+    model = build_model_v3(arch, **cfg).to(device)
+    model.load_state_dict(sd, strict=False)
+    model.has_trained_value = True
+    model.eval()
+    for p in model.parameters():
+        p.requires_grad_(False)
+    return model
+
+
+def build_v4_seed_plan(
+    *,
+    raw_seed_groups: int = 240,
+    search_seed_groups: int = 48,
+    base_seed: int = 900000,
+    split_seed: int = 42,
+) -> dict[str, Any]:
+    """生成与全部历史训练/考场种子严格零交集的 V4 种子分组计划。"""
+    raw_seeds = [base_seed + i * 37 for i in range(int(raw_seed_groups))]
+    srch_base = base_seed + max(10000, int(raw_seed_groups) * 40 + 1000)
+    search_seeds = [srch_base + i * 37 for i in range(int(search_seed_groups))]
+
+    old_all = (
+        {10000 + i * 37 for i in range(128)}
+        | {50000 + i * 41 for i in range(200)}
+        | {200000 + i * 37 for i in range(128)}
+        | {300000 + i * 37 for i in range(128)}
+        | {400000 + i * 37 for i in range(256)}
+        | {500000 + i * 37 for i in range(128)}
+        | {600000 + i * 37 for i in range(64)}
+        | {700000 + i * 37 for i in range(128)}
+        | {800000 + i * 37 for i in range(128)}
+    )
+    cur_set = set(raw_seeds) | set(search_seeds)
+    if set(raw_seeds) & set(search_seeds):
+        raise ValueError('raw_seeds 与 search_seeds 存在重叠')
+    inter = cur_set & old_all
+    if inter:
+        raise ValueError(f'V4 种子与历史种子重叠: {sorted(inter)[:5]}')
+
+    def _assign(seeds: list[int], rng: random.Random) -> dict[str, str]:
+        shuf = list(seeds)
+        rng.shuffle(shuf)
+        n = len(shuf)
+        out: dict[str, str] = {}
+        if n == 0:
+            return out
+        if n == 1:
+            out[str(shuf[0])] = 'train'
+            return out
+        if n == 2:
+            out[str(shuf[0])] = 'train'
+            out[str(shuf[1])] = 'val'
+            return out
+        n_val = max(1, round(n * 0.125))
+        n_ho = max(1, round(n * 0.125))
+        n_tr = max(1, n - n_val - n_ho)
+        for s in shuf[:n_tr]:
+            out[str(s)] = 'train'
+        for s in shuf[n_tr:n_tr + n_val]:
+            out[str(s)] = 'val'
+        for s in shuf[n_tr + n_val:]:
+            out[str(s)] = 'holdout'
+        return out
+
+    rng = random.Random(split_seed)
+    seed_to_split = {}
+    seed_to_split.update(_assign(raw_seeds, rng))
+    seed_to_split.update(_assign(search_seeds, rng))
+    return {
+        'base_seed': base_seed,
+        'split_seed': split_seed,
+        'raw_seeds': raw_seeds,
+        'search_seeds': search_seeds,
+        'seed_to_split': seed_to_split,
+        'counts': {
+            'raw_seed_groups': len(raw_seeds),
+            'search_seed_groups': len(search_seeds),
+            'total_games': 2 * (len(raw_seeds) + len(search_seeds)),
+            'zero_overlap_verified': True,
+        },
+    }
+
+
+def _init_generic_worker(cfg: dict) -> None:
+    torch.set_num_threads(1)
+    d2_dir = str(Path(__file__).resolve().parent.parent)
+    if d2_dir not in sys.path:
+        sys.path.insert(0, d2_dir)
+    _GENERIC_STATE['cfg'] = cfg
+    _GENERIC_STATE['actor'] = load_actor_bundle_v3(cfg['actor_path'], device='cpu')
+    _GENERIC_STATE['opp'] = load_actor_bundle_v3(cfg['opp_path'], device='cpu')
+    if cfg.get('critic_path'):
+        _GENERIC_STATE['critic'] = _load_full_critic_model(cfg['critic_path'], device='cpu')
+    else:
+        _GENERIC_STATE['critic'] = None
+
+
+@torch.no_grad()
+def _collect_one_game_generic(task: tuple[str, int, int, str]) -> dict[str, Any]:
+    """双视角独立冻结 Actor GRU 采集；可选采集端特权 Critic 记录 v_priv（绝不流入公开特征）。"""
+    from ai_v2.obs_v2 import extract_privileged_obs_v2
+    source, g_seed, actor_side, split_name = task
+    opp_side = 1 - actor_side
+    cfg = _GENERIC_STATE['cfg']
+    actor = _GENERIC_STATE['actor']
+    opp = _GENERIC_STATE['opp']
+    critic = _GENERIC_STATE.get('critic')
+    obs_ver = cfg['obs_version']
+    opp_obs_ver = cfg['opp_obs_version']
+    actions = ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5', 'wait')
+
+    env = LadderBattleEnvV3(
+        mode='meta_teams', max_turns=cfg['max_turns'], use_pbrs=False, obs_version=obs_ver, seed=g_seed,
+    )
+    env.reset(seed=g_seed)
+
+    if source == 'search':
+        ag_a = SearchAgentV3(
+            actor, device='cpu', depth=1, num_worlds=3,
+            top_k_me=5, top_k_opp_moves=3, top_k_opp_switches=2,
+            solver='regret', time_budget_ms=1000.0, value_nn_weight=0.0,
+            public_value_weight=0.0, cover_moves=True, development='routes',
+            obs_version=obs_ver, seed=g_seed + 777 - actor_side * 131,
+        )
+        ag_o = SearchAgentV3(
+            opp, device='cpu', depth=1, num_worlds=3,
+            top_k_me=5, top_k_opp_moves=3, top_k_opp_switches=2,
+            solver='regret', time_budget_ms=1000.0, value_nn_weight=0.0,
+            public_value_weight=0.0, cover_moves=True, development='routes',
+            obs_version=opp_obs_ver, seed=g_seed + 1555 - opp_side * 131,
+        )
+        ag_a.reset()
+        ag_o.reset()
+    else:
+        ag_a = ag_o = None
+        h_pol_a = actor.init_hidden(1, device='cpu')
+        h_pol_o = opp.init_hidden(1, device='cpu')
+
+    h_feat = [actor.init_hidden(1, device='cpu'), actor.init_hidden(1, device='cpu')]
+    h_crit = [critic.init_hidden(1, device='cpu'), critic.init_hidden(1, device='cpu')] if critic is not None else None
+
+    feats_buf: list[list[np.ndarray]] = [[], []]
+    vpriv_buf: list[list[float]] = [[], []]
+    meta_buf: list[list[dict]] = [[], []]
+    done = False
+    info: dict[str, Any] = {'winner': -1, 'turn': 0}
+    step_idx = 0
+    sim_errs = 0
+
+    while not done:
+        g = env.game
+        pending = env.pending_sides()
+        legal_cmds = (env.legal_commands(0), env.legal_commands(1))
+        masks = (
+            [c in set(legal_cmds[0]) for c in actions],
+            [c in set(legal_cmds[1]) for c in actions],
+        )
+        for viewer in (0, 1):
+            pub_v = extract_public_obs_v3(g, viewer, env.tracker, version=obs_ver)
+            obs_t = collate_public_obs_v3([pub_v], device='cpu')
+            _, next_h, feat_t, _ = actor.evaluate_leaves_batch(obs_t, None, h_feat[viewer])
+            h_feat[viewer] = next_h
+            feats_buf[viewer].append(feat_t[0].cpu().numpy().astype(np.float32))
+            if critic is not None and h_crit is not None:
+                priv_v = torch.tensor([extract_privileged_obs_v2(g, viewer)], dtype=torch.float32, device='cpu')
+                vt, next_hc, _, _ = critic.evaluate_leaves_batch(obs_t, priv_v, h_crit[viewer])
+                h_crit[viewer] = next_hc
+                vpriv_buf[viewer].append(float(vt[0].item()) if vt is not None else float('nan'))
+            else:
+                vpriv_buf[viewer].append(float('nan'))
+            meta_buf[viewer].append({
+                'step_idx': step_idx,
+                'turn': int(g.turn),
+                'own_alive': int(sum(1 for m in g.battle.teams[viewer].members if m.hp > 0)),
+                'is_pending': int(bool(pending)),
+                'tac_score': float(evaluate_state_v3(g, viewer)),
+            })
+
+        if source == 'search':
+            a_a = ag_a.select_action(g, actor_side, env.tracker, legal_cmds[actor_side], deterministic=True)
+            a_o = ag_o.select_action(g, opp_side, env.tracker, legal_cmds[opp_side], deterministic=True)
+            sim_errs += int(ag_a.last_search_info.get('sim_errs', 0)) + int(ag_o.last_search_info.get('sim_errs', 0))
+        else:
+            pub_a = extract_public_obs_v3(g, actor_side, env.tracker, version=obs_ver)
+            o_a = collate_public_obs_v3([pub_a], device='cpu')
+            mk_a = torch.tensor([masks[actor_side]], dtype=torch.bool, device='cpu')
+            act_a, _, _, h_pol_a, _ = actor.act(o_a, None, mk_a, h_pol_a, deterministic=True)
+            a_a = int(act_a.item())
+
+            pub_o = extract_public_obs_v3(g, opp_side, env.tracker, version=opp_obs_ver)
+            o_o = collate_public_obs_v3([pub_o], device='cpu')
+            mk_o = torch.tensor([masks[opp_side]], dtype=torch.bool, device='cpu')
+            act_o, _, _, h_pol_o, _ = opp.act(o_o, None, mk_o, h_pol_o, deterministic=True)
+            a_o = int(act_o.item())
+
+        a0, a1 = (a_a, a_o) if actor_side == 0 else (a_o, a_a)
+        _, _, _, _, done, info = env.step(a0, a1)
+        step_idx += 1
+
+    winner = int(info['winner'])
+    term_reason = _term_reason_from_game(env.game, winner)
+    all_feats, all_labels, all_vpriv, all_weights = [], [], [], []
+    all_turns, all_steps, all_alive, all_pending, all_tac, all_side = [], [], [], [], [], []
+    for viewer in (0, 1):
+        lbl = _label_for_viewer(winner, viewer)
+        w_arr = compute_view_step_weights(len(feats_buf[viewer]), view_weight=0.5)
+        all_feats.extend(feats_buf[viewer])
+        all_labels.extend([lbl] * len(feats_buf[viewer]))
+        all_vpriv.extend(vpriv_buf[viewer])
+        all_weights.extend(w_arr.tolist())
+        all_side.extend([viewer] * len(feats_buf[viewer]))
+        for m in meta_buf[viewer]:
+            all_turns.append(m['turn'])
+            all_steps.append(m['step_idx'])
+            all_alive.append(m['own_alive'])
+            all_pending.append(m['is_pending'])
+            all_tac.append(m['tac_score'])
+
+    return {
+        'game_id': f'{source}_{g_seed}_s{actor_side}',
+        'source': source,
+        'seed': int(g_seed),
+        'actor_side': int(actor_side),
+        'split': split_name,
+        'winner': winner,
+        'term_reason': term_reason,
+        'turns': int(info['turn']),
+        'sim_errs': int(sim_errs),
+        'feats': np.stack(all_feats, axis=0).astype(np.float32),
+        'labels': np.asarray(all_labels, dtype=np.float32),
+        'v_priv': np.asarray(all_vpriv, dtype=np.float32),
+        'weights': np.asarray(all_weights, dtype=np.float32),
+        'turns_arr': np.asarray(all_turns, dtype=np.int16),
+        'steps_arr': np.asarray(all_steps, dtype=np.int16),
+        'alive_arr': np.asarray(all_alive, dtype=np.int8),
+        'pending_arr': np.asarray(all_pending, dtype=np.int8),
+        'tac_arr': np.asarray(all_tac, dtype=np.float32),
+        'side_arr': np.asarray(all_side, dtype=np.int8),
+    }
+
+
+def collect_public_value_dataset_generic(
+    *,
+    run_dir: str | Path,
+    actor_path: str | Path,
+    opp_path: str | Path,
+    critic_path: str | Path | None = None,
+    obs_version: str = 'b99',
+    opp_obs_version: str = 'legacy',
+    seed_plan: dict[str, Any],
+    max_turns: int = 100,
+    workers: int = 4,
+    batch_seeds: int = 16,
+) -> dict[str, Any]:
+    out_dir = Path(run_dir) / 'value_data'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pub_obs_ver = public_obs_version_for(obs_version)
+    actor_sha = compute_file_sha256(actor_path)
+    opp_sha = compute_file_sha256(opp_path)
+    critic_sha = compute_file_sha256(critic_path) if critic_path else ''
+    cfg = {
+        'actor_path': str(actor_path),
+        'opp_path': str(opp_path),
+        'critic_path': str(critic_path) if critic_path else '',
+        'obs_version': obs_version,
+        'opp_obs_version': opp_obs_version,
+        'public_obs_version': pub_obs_ver,
+        'max_turns': int(max_turns),
+    }
+    t0 = time.perf_counter()
+    total_games = total_steps = total_errs = 0
+    shards = []
+    for source, seeds in (('raw', seed_plan['raw_seeds']), ('search', seed_plan['search_seeds'])):
+        if not seeds:
+            continue
+        for b_start in range(0, len(seeds), batch_seeds):
+            b_seeds = seeds[b_start:b_start + batch_seeds]
+            shard_p = out_dir / f'{source}_b{b_start // batch_seeds:02d}.npz'
+            meta_p = out_dir / f'{source}_b{b_start // batch_seeds:02d}.json'
+            if shard_p.is_file() and meta_p.is_file():
+                m = json.loads(meta_p.read_text(encoding='utf-8'))
+                if (
+                    m.get('actor_sha256') == actor_sha
+                    and m.get('opp_sha256') == opp_sha
+                    and m.get('critic_sha256', '') == critic_sha
+                    and m.get('public_obs_version') == pub_obs_ver
+                    and m.get('seeds') == b_seeds
+                ):
+                    total_games += int(m['num_games'])
+                    total_steps += int(m['num_steps'])
+                    total_errs += int(m['sim_errs'])
+                    shards.append(shard_p.name)
+                    continue
+            tasks = [(source, sd, sd_side, seed_plan['seed_to_split'][str(sd)]) for sd in b_seeds for sd_side in (0, 1)]
+            if workers <= 1 or len(tasks) <= 1:
+                _init_generic_worker(cfg)
+                results = [_collect_one_game_generic(t) for t in tasks]
+            else:
+                results = []
+                with ProcessPoolExecutor(max_workers=workers, initializer=_init_generic_worker, initargs=(cfg,)) as ex:
+                    futs = [ex.submit(_collect_one_game_generic, t) for t in tasks]
+                    for f in as_completed(futs):
+                        results.append(f.result())
+            results.sort(key=lambda r: (r['seed'], r['actor_side']))
+            g_idx_list = []
+            game_rows = []
+            for gi, r in enumerate(results):
+                n_r = int(r['feats'].shape[0])
+                g_idx_list.append(np.full((n_r,), gi, dtype=np.int16))
+                game_rows.append({
+                    'game_id': r['game_id'], 'source': r['source'], 'seed': r['seed'],
+                    'actor_side': r['actor_side'], 'split': r['split'],
+                    'winner': r['winner'], 'term_reason': r['term_reason'],
+                    'turns': r['turns'], 'sim_errs': r['sim_errs'], 'num_view_steps': n_r,
+                })
+            np.savez_compressed(
+                str(shard_p),
+                feats=np.concatenate([r['feats'] for r in results], axis=0),
+                labels=np.concatenate([r['labels'] for r in results], axis=0),
+                v_priv=np.concatenate([r['v_priv'] for r in results], axis=0),
+                weights=np.concatenate([r['weights'] for r in results], axis=0),
+                turns=np.concatenate([r['turns_arr'] for r in results], axis=0),
+                steps=np.concatenate([r['steps_arr'] for r in results], axis=0),
+                alive=np.concatenate([r['alive_arr'] for r in results], axis=0),
+                pending=np.concatenate([r['pending_arr'] for r in results], axis=0),
+                tac=np.concatenate([r['tac_arr'] for r in results], axis=0),
+                side=np.concatenate([r['side_arr'] for r in results], axis=0),
+                game_idx=np.concatenate(g_idx_list, axis=0),
+                game_rows_json=np.array(json.dumps(game_rows, ensure_ascii=False)),
+            )
+            b_steps = sum(int(r['feats'].shape[0]) for r in results)
+            b_errs = sum(int(r['sim_errs']) for r in results)
+            meta = {
+                'shard': shard_p.name, 'source': source, 'seeds': b_seeds,
+                'num_games': len(results), 'num_steps': b_steps, 'sim_errs': b_errs,
+                'actor_sha256': actor_sha, 'opp_sha256': opp_sha, 'critic_sha256': critic_sha,
+                'obs_version': obs_version, 'public_obs_version': pub_obs_ver,
+            }
+            meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding='utf-8')
+            total_games += len(results)
+            total_steps += b_steps
+            total_errs += b_errs
+            shards.append(shard_p.name)
+            print(f'[CollectV4] {shard_p.name} games={len(results)} steps={b_steps} sim_errs={b_errs} elapsed={time.perf_counter()-t0:.1f}s', flush=True)
+    manifest = {
+        'obs_version': obs_version, 'public_obs_version': pub_obs_ver,
+        'actor_sha256': actor_sha, 'opp_sha256': opp_sha, 'critic_sha256': critic_sha,
+        'total_games': total_games, 'total_steps': total_steps, 'sim_errs': total_errs,
+        'shards': shards, 'elapsed_s': round(time.perf_counter() - t0, 1),
+    }
+    (out_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    return manifest
+
+
+def fit_monotonic_platt(v_priv: np.ndarray, y_true: np.ndarray, weights: np.ndarray, *, steps: int = 300, lr: float = 0.05) -> dict[str, float]:
+    """在有限 v_priv 上拟合严格单调递增 Platt 校准: p = sigmoid(softplus(raw_a) * v_priv + b)。"""
+    mask = np.isfinite(v_priv) & np.isfinite(y_true) & (weights > 0)
+    if int(mask.sum()) < 8:
+        return {'a': 1.0, 'b': 0.0, 'valid_steps': int(mask.sum()), 'fitted': False}
+    vx = torch.tensor(v_priv[mask], dtype=torch.float64)
+    yt = torch.tensor(y_true[mask], dtype=torch.float64)
+    wt = torch.tensor(weights[mask], dtype=torch.float64)
+    wt = wt / wt.sum().clamp(min=1e-12)
+    raw_a = torch.tensor(0.54, dtype=torch.float64, requires_grad=True)  # softplus(0.54) ~= 1.0
+    b = torch.tensor(0.0, dtype=torch.float64, requires_grad=True)
+    opt = torch.optim.Adam([raw_a, b], lr=lr)
+    for _ in range(steps):
+        a = torch.nn.functional.softplus(raw_a) + 1e-4
+        logits = a * vx + b
+        loss = (torch.nn.functional.binary_cross_entropy_with_logits(logits, yt, reduction='none') * wt).sum()
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    with torch.no_grad():
+        a_val = float((torch.nn.functional.softplus(raw_a) + 1e-4).item())
+        b_val = float(b.item())
+    return {'a': round(a_val, 6), 'b': round(b_val, 6), 'valid_steps': int(mask.sum()), 'fitted': True}
+
+
+def apply_platt(v_priv: np.ndarray, cal: dict[str, Any]) -> np.ndarray:
+    a = float(cal.get('a', 1.0))
+    b = float(cal.get('b', 0.0))
+    out = np.full(v_priv.shape, np.nan, dtype=np.float32)
+    m = np.isfinite(v_priv)
+    if m.any():
+        z = np.clip(a * v_priv[m].astype(np.float64) + b, -20.0, 20.0)
+        out[m] = (1.0 / (1.0 + np.exp(-z))).astype(np.float32)
+    return out
+
+
+@torch.no_grad()
+def load_extra_distill_b99_as_value_samples(
+    distill_dir: str | Path,
+    actor: nn.Module,
+    *,
+    obs_version: str = 'b99',
+    device: str = 'cpu',
+    split_seed: int = 42,
+) -> dict[str, dict[str, np.ndarray]]:
+    """兼容读取 v4_b99_1 蒸馏分片（如 data_320g），用冻结 Actor 按局推进抽取公开 GRU 特征。"""
+    from ai_v3.distill_schema_v3 import load_distill_shard
+    dd = Path(distill_dir)
+    shards = sorted(dd.glob('shard_*.npz'))
+    if not shards:
+        raise FileNotFoundError(f'{dd} 下未找到 shard_*.npz')
+    ep_groups: dict[Any, list[dict]] = {}
+    for sf in shards:
+        recs, _ = load_distill_shard(sf)
+        for r in recs:
+            fo = r.get('final_outcome')
+            if fo is None or not math.isfinite(float(fo)):
+                continue
+            ep_id = int(r.get('episode_id', -1))
+            ep_groups.setdefault(ep_id, []).append(r)
+    ep_ids = sorted(ep_groups.keys())
+    rng = random.Random(split_seed)
+    rng.shuffle(ep_ids)
+    n = len(ep_ids)
+    n_val = max(1, round(n * 0.125)) if n >= 3 else (1 if n == 2 else 0)
+    n_ho = max(1, round(n * 0.125)) if n >= 3 else 0
+    ep_split: dict[int, str] = {}
+    for eid in ep_ids[:max(1, n - n_val - n_ho)]:
+        ep_split[eid] = 'train'
+    for eid in ep_ids[max(1, n - n_val - n_ho):max(1, n - n_val - n_ho) + n_val]:
+        ep_split[eid] = 'val'
+    for eid in ep_ids[max(1, n - n_val - n_ho) + n_val:]:
+        ep_split[eid] = 'holdout'
+
+    buckets: dict[str, dict[str, list]] = {
+        sp: {'feats': [], 'labels': [], 'v_priv': [], 'weights': [], 'turns': [], 'alive': [], 'pending': [], 'tac': [], 'is_search': [], 'term_nat': [], 'term_cap': [], 'game_ids': []}
+        for sp in ('train', 'val', 'holdout')
+    }
+    for eid in sorted(ep_groups.keys()):
+        rows = sorted(ep_groups[eid], key=lambda x: int(x.get('step_idx', 0)))
+        obs_list = [(r.get('obs_views') or {}).get(obs_version, r['obs']) for r in rows]
+        obs_b = collate_public_obs_v3(obs_list, device=device)
+        emb, _ = actor.encode_public_with_tokens(obs_b)
+        feat_seq = actor._run_gru_by_episodes(emb, torch.zeros(len(rows), dtype=torch.long, device=device))
+        feat_np = feat_seq.cpu().numpy().astype(np.float32)
+        lbl = float(np.clip(0.5 * (float(rows[0]['final_outcome']) + 1.0), 0.0, 1.0))
+        trsn = str(rows[0].get('terminal_reason') or '')
+        b = buckets[ep_split[eid]]
+        n_r = len(rows)
+        b['feats'].append(feat_np)
+        b['labels'].append(np.full((n_r,), lbl, dtype=np.float32))
+        b['v_priv'].append(np.full((n_r,), np.nan, dtype=np.float32))
+        b['weights'].append(compute_view_step_weights(n_r, view_weight=1.0))
+        b['turns'].append(np.asarray([int(r.get('step_idx', i)) for i, r in enumerate(rows)], dtype=np.int16))
+        b['alive'].append(np.full((n_r,), 6, dtype=np.int8))
+        b['pending'].append(np.zeros((n_r,), dtype=np.int8))
+        b['tac'].append(np.zeros((n_r,), dtype=np.float32))
+        b['is_search'].append(np.ones((n_r,), dtype=np.int8))
+        b['term_nat'].append(np.full((n_r,), 1 if trsn in ('natural_ko', 'natural_draw') else 0, dtype=np.int8))
+        b['term_cap'].append(np.full((n_r,), 1 if trsn in ('max_turns_adjudication', 'max_turns_draw') else 0, dtype=np.int8))
+        b['game_ids'].append(np.full((n_r,), f'distill_{eid}', dtype=object))
+
+    out: dict[str, dict[str, np.ndarray]] = {}
+    for sp, b in buckets.items():
+        if b['feats']:
+            out[sp] = {k: np.concatenate(v, axis=0) for k, v in b.items()}
+    return out
+
+
+def _load_value_splits_generic(value_data_dir: str | Path) -> dict[str, dict[str, np.ndarray]]:
+    vd = Path(value_data_dir)
+    shards = sorted(vd.glob('*.npz'))
+    if not shards:
+        raise FileNotFoundError(f'{vd} 下未找到价值数据分片')
+    buckets: dict[str, dict[str, list]] = {
+        sp: {'feats': [], 'labels': [], 'v_priv': [], 'weights': [], 'turns': [], 'alive': [], 'pending': [], 'tac': [], 'is_search': [], 'term_nat': [], 'term_cap': [], 'game_ids': []}
+        for sp in ('train', 'val', 'holdout')
+    }
+    for sf in shards:
+        d = np.load(str(sf), allow_pickle=False)
+        game_rows = json.loads(str(d['game_rows_json']))
+        g_idx = d['game_idx']
+        has_vp = 'v_priv' in d.files
+        for gi, gr in enumerate(game_rows):
+            sp = gr['split']
+            if sp not in buckets:
+                continue
+            m = (g_idx == gi)
+            n_m = int(m.sum())
+            b = buckets[sp]
+            b['feats'].append(d['feats'][m])
+            b['labels'].append(d['labels'][m])
+            b['v_priv'].append(d['v_priv'][m] if has_vp else np.full((n_m,), np.nan, dtype=np.float32))
+            b['weights'].append(d['weights'][m])
+            b['turns'].append(d['turns'][m])
+            b['alive'].append(d['alive'][m])
+            b['pending'].append(d['pending'][m])
+            b['tac'].append(d['tac'][m])
+            b['is_search'].append(np.full((n_m,), 1 if gr['source'] == 'search' else 0, dtype=np.int8))
+            b['term_nat'].append(np.full((n_m,), 1 if gr['term_reason'] in ('natural_ko', 'natural_draw') else 0, dtype=np.int8))
+            b['term_cap'].append(np.full((n_m,), 1 if gr['term_reason'] in ('max_turns_adjudication', 'max_turns_draw') else 0, dtype=np.int8))
+            b['game_ids'].append(np.full((n_m,), gr['game_id'], dtype=object))
+    return {sp: {k: np.concatenate(v, axis=0) for k, v in b.items()} for sp, b in buckets.items() if b['feats']}
+
+
+def train_public_value_head_generic(
+    *,
+    run_dir: str | Path,
+    actor_path: str | Path,
+    obs_version: str = 'b99',
+    outcome_mix_lambda: float = 1.0,
+    extra_distill_dir: str | Path | None = None,
+    seed: int = 42,
+    lr: float = 1e-3,
+    weight_decay: float = 1e-4,
+    batch_size: int = 512,
+    max_epochs: int = 20,
+    patience: int = 4,
+    hidden_dim: int = 128,
+    device: str = 'cpu',
+) -> dict[str, Any]:
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    rng = np.random.default_rng(seed)
+    lam = float(outcome_mix_lambda)
+    if not (0.0 <= lam <= 1.0):
+        raise ValueError(f'outcome_mix_lambda 必须在 [0, 1]: {lam}')
+
+    rd = Path(run_dir)
+    pub_obs_ver = public_obs_version_for(obs_version)
+    actor = load_actor_bundle_v3(actor_path, device=device)
+    actor.eval()
+    for p in actor.parameters():
+        p.requires_grad_(False)
+    actor_state_sha = compute_actor_state_sha256(actor)
+    actor_file_sha = compute_file_sha256(actor_path)
+    actor_before = {k: v.detach().clone() for k, v in actor.state_dict().items()}
+
+    splits = _load_value_splits_generic(rd / 'value_data')
+    if extra_distill_dir:
+        extra = load_extra_distill_b99_as_value_samples(extra_distill_dir, actor, obs_version=obs_version, device=device, split_seed=seed)
+        for sp, ed in extra.items():
+            if sp in splits:
+                splits[sp] = {k: np.concatenate([splits[sp][k], ed[k]], axis=0) for k in splits[sp]}
+            else:
+                splits[sp] = ed
+
+    tr = splits['train']
+    va = splits.get('val', tr)
+    ho = splits.get('holdout', va)
+
+    # 仅在 train 集有限 v_priv 上拟合单调 Platt 校准
+    platt_cal = fit_monotonic_platt(tr['v_priv'], tr['labels'], tr['weights'])
+    p_priv_tr = apply_platt(tr['v_priv'], platt_cal)
+    use_mix = (lam < 1.0) and np.isfinite(p_priv_tr).any()
+    if use_mix:
+        y_target_tr = np.where(np.isfinite(p_priv_tr), lam * tr['labels'] + (1.0 - lam) * p_priv_tr, tr['labels']).astype(np.float32)
+    else:
+        y_target_tr = tr['labels'].astype(np.float32)
+
+    val_priv_metrics = None
+    if np.isfinite(va['v_priv']).any():
+        p_priv_va = apply_platt(va['v_priv'], platt_cal)
+        m_vp = np.isfinite(p_priv_va)
+        val_priv_metrics = _weighted_calibration_metrics(p_priv_va[m_vp], va['labels'][m_vp], va['weights'][m_vp])
+
+    in_dim = int(tr['feats'].shape[1])
+    assert in_dim == int(actor.hidden_dim), f'特征维度 {in_dim} != actor.hidden_dim {actor.hidden_dim}'
+    head = PublicValueHeadV3(in_dim=in_dim, hidden_dim=hidden_dim, obs_version=obs_version).to(device)
+    opt = torch.optim.AdamW(head.parameters(), lr=lr, weight_decay=weight_decay)
+    criterion = nn.BCEWithLogitsLoss(reduction='none')
+
+    x_tr = torch.from_numpy(tr['feats']).to(device)
+    y_tr = torch.from_numpy(y_target_tr).to(device)
+    w_tr = torch.from_numpy(tr['weights']).to(device)
+    x_va = torch.from_numpy(va['feats']).to(device)
+    train_mean = float((tr['weights'].astype(np.float64) * tr['labels'].astype(np.float64)).sum() / max(1e-12, float(tr['weights'].sum())))
+
+    best_brier = 1e9
+    best_epoch = 0
+    best_state = copy.deepcopy(head.state_dict())
+    no_imp = 0
+    history = []
+    for ep in range(1, max_epochs + 1):
+        head.train()
+        order = rng.permutation(len(x_tr))
+        ep_loss = ep_w = 0.0
+        for st in range(0, len(order), batch_size):
+            idx = torch.from_numpy(order[st:st + batch_size]).to(device)
+            xb, yb, wb = x_tr[idx], y_tr[idx], w_tr[idx]
+            logits = head(xb)
+            loss = (criterion(logits, yb) * wb).sum() / wb.sum().clamp(min=1e-12)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            bw = float(wb.sum().item())
+            ep_loss += float(loss.item()) * bw
+            ep_w += bw
+        head.eval()
+        with torch.no_grad():
+            p_va = torch.sigmoid(head(x_va)).cpu().numpy()
+        m_va = _weighted_calibration_metrics(p_va, va['labels'], va['weights'])
+        cur_brier = float(m_va['brier'])
+        history.append({'epoch': ep, 'train_bce': round(ep_loss / max(1e-12, ep_w), 5), 'val_brier': cur_brier, 'val_bce': m_va['bce'], 'val_ece': m_va['ece_10bin']})
+        print(f"[PubValV4 Ep {ep:02d}/{max_epochs:02d}] train_bce={ep_loss/max(1e-12,ep_w):.5f} val_brier={cur_brier:.5f} val_bce={m_va['bce']:.5f} val_ece={m_va['ece_10bin']:.5f}", flush=True)
+        if cur_brier < best_brier:
+            best_brier = cur_brier
+            best_epoch = ep
+            best_state = copy.deepcopy(head.state_dict())
+            no_imp = 0
+        else:
+            no_imp += 1
+            if no_imp >= patience:
+                break
+
+    head.load_state_dict(best_state)
+    head.eval()
+    for k, v in actor.state_dict().items():
+        if not torch.equal(v, actor_before[k]):
+            raise RuntimeError(f'冻结 Actor 参数意外改变: {k}')
+    assert compute_actor_state_sha256(actor) == actor_state_sha
+
+    with torch.no_grad():
+        p_tr = torch.sigmoid(head(x_tr)).cpu().numpy()
+        p_va = torch.sigmoid(head(x_va)).cpu().numpy()
+        p_ho = torch.sigmoid(head(torch.from_numpy(ho['feats']).to(device))).cpu().numpy()
+
+    offline = {
+        'best_epoch': best_epoch,
+        'best_val_brier': best_brier,
+        'obs_version': obs_version,
+        'public_obs_version': pub_obs_ver,
+        'outcome_mix_lambda': lam,
+        'platt_calibrator': platt_cal,
+        'val_calibrated_v_priv': val_priv_metrics,
+        'actor_file_sha256': actor_file_sha,
+        'actor_state_sha256': actor_state_sha,
+        'train_mean_label': round(train_mean, 4),
+        'train_overall': _weighted_calibration_metrics(p_tr, tr['labels'], tr['weights']),
+        'val': _evaluate_split_slices(va, p_va, train_mean),
+        'holdout': _evaluate_split_slices(ho, p_ho, train_mean),
+        'history': history,
+    }
+    head_path = rd / 'public_value_head.pt'
+    save_public_value_head(
+        head_path, head,
+        meta={
+            'actor_arch': actor.arch,
+            'actor_file_sha256': actor_file_sha,
+            'actor_state_sha256': actor_state_sha,
+            'obs_version': obs_version,
+            'public_obs_version': pub_obs_ver,
+            'platt_calibrator': platt_cal,
+            'outcome_mix_lambda': lam,
+            'split_summary': {sp: {'steps': int(len(splits[sp]['labels'])), 'effective_games': round(float(splits[sp]['weights'].sum()), 2)} for sp in splits},
+            'train_config': {'seed': seed, 'lr': lr, 'weight_decay': weight_decay, 'batch_size': batch_size, 'max_epochs': max_epochs, 'patience': patience, 'hidden_dim': hidden_dim},
+            'metrics': {'best_epoch': best_epoch, 'val_brier': best_brier, 'holdout_brier': offline['holdout']['overall']['brier']},
+        },
+    )
+    reloaded, _ = load_public_value_head(
+        head_path, expected_actor=actor, expected_actor_path=actor_path,
+        expected_obs_version=pub_obs_ver, device=device,
+    )
+    with torch.no_grad():
+        sx = torch.from_numpy(ho['feats'][:min(32, len(ho['feats']))]).to(device)
+        diff = float((head(sx) - reloaded(sx)).abs().max().item())
+    if diff > 1e-6:
+        raise RuntimeError(f'公开价值头重载复现误差超限: {diff}')
+    offline['reload_max_abs_diff'] = diff
+    offline['public_value_head_sha256'] = compute_file_sha256(head_path)
+    (rd / '价值头离线指标.json').write_text(json.dumps(offline, ensure_ascii=False, indent=2), encoding='utf-8')
+    return offline
+
+
+def main(argv=None) -> None:
+    import argparse
+    p = argparse.ArgumentParser(description='Batch 103 通用 V4 b99 公开价值头采集与训练 CLI')
+    p.add_argument('--run-dir', required=True, type=str)
+    p.add_argument('--actor-checkpoint', required=True, type=str)
+    p.add_argument('--opp-checkpoint', type=str, default='')
+    p.add_argument('--critic-checkpoint', type=str, default='')
+    p.add_argument('--obs-version', choices=('legacy', 'b95', 'b99'), default='b99')
+    p.add_argument('--opp-obs-version', choices=('legacy', 'b95', 'b99'), default='legacy')
+    p.add_argument('--extra-distill-dir', type=str, default='')
+    p.add_argument('--outcome-mix-lambda', type=float, default=1.0)
+    p.add_argument('--raw-seed-groups', type=int, default=240)
+    p.add_argument('--search-seed-groups', type=int, default=48)
+    p.add_argument('--base-seed', type=int, default=900000)
+    p.add_argument('--max-turns', type=int, default=100)
+    p.add_argument('--workers', type=int, default=6)
+    p.add_argument('--epochs', type=int, default=20)
+    p.add_argument('--batch-size', type=int, default=512)
+    p.add_argument('--lr', type=float, default=1e-3)
+    p.add_argument('--hidden-dim', type=int, default=128)
+    p.add_argument('--seed', type=int, default=42)
+    p.add_argument('--device', type=str, default='cpu')
+    p.add_argument('--skip-collect', action='store_true', default=False)
+    args = p.parse_args(argv)
+
+    opp_ckpt = args.opp_checkpoint or args.actor_checkpoint
+    rd = Path(args.run_dir)
+    rd.mkdir(parents=True, exist_ok=True)
+    if not args.skip_collect:
+        plan = build_v4_seed_plan(
+            raw_seed_groups=args.raw_seed_groups,
+            search_seed_groups=args.search_seed_groups,
+            base_seed=args.base_seed,
+            split_seed=args.seed,
+        )
+        (rd / 'seed_plan.json').write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
+        collect_public_value_dataset_generic(
+            run_dir=rd,
+            actor_path=args.actor_checkpoint,
+            opp_path=opp_ckpt,
+            critic_path=(args.critic_checkpoint or None),
+            obs_version=args.obs_version,
+            opp_obs_version=args.opp_obs_version,
+            seed_plan=plan,
+            max_turns=args.max_turns,
+            workers=args.workers,
+        )
+    train_public_value_head_generic(
+        run_dir=rd,
+        actor_path=args.actor_checkpoint,
+        obs_version=args.obs_version,
+        outcome_mix_lambda=args.outcome_mix_lambda,
+        extra_distill_dir=(args.extra_distill_dir or None),
+        seed=args.seed,
+        lr=args.lr,
+        batch_size=args.batch_size,
+        max_epochs=args.epochs,
+        hidden_dim=args.hidden_dim,
+        device=args.device,
+    )
+
+
+if __name__ == '__main__':
+    main()

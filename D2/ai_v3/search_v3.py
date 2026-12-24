@@ -24,6 +24,7 @@ from ai_v3.obs_v3 import (
 )
 from ai_v3.panel_infer_v3 import PanelInferV3, _StatInterval
 from ai_v3.opp_style_v3 import OpponentStyleTracker
+from ai_v3.public_value_v3 import PUBLIC_VALUE_LEAF_SCALE
 from ai_v3.skill_meta_v3 import get_skill_semantic, is_clear_boost_skill, is_guard_skill
 from audit import Subject
 from lifecycle import Battle, Mark, Team
@@ -986,6 +987,7 @@ class SearchAgentV3:
         value_nn_weight: float = 0.0,
         public_value_weight: float = 0.0,
         public_value_head: torch.nn.Module | None = None,
+        public_value_worlds: str = 'all',
         store_leaf_components: bool = False,
         cover_moves: bool = True,
         obs_version: str = 'legacy',
@@ -1005,15 +1007,18 @@ class SearchAgentV3:
             development = 'routes' if (self.depth == 1 and not public_value_weight and not value_nn_weight) else 'off'
         if development not in ('off', 'progress', 'forecast', 'routes'):
             raise ValueError(development)
-        if development != 'off' and (self.depth != 1 or public_value_weight or value_nn_weight):
-            raise ValueError('development requires depth=1 and tactical leaves')
+        if development != 'off' and (self.depth != 1 or value_nn_weight):
+            raise ValueError('development requires depth=1 and non-privileged leaves')
         self.development = development
         self.cover_moves = cover_moves
         if obs_version not in ('legacy', 'b95', 'b99'):
             raise ValueError(obs_version)
-        if obs_version != 'legacy' and (public_value_weight or value_nn_weight):
-            raise ValueError('旧价值头仅兼容 legacy 观测')
+        if obs_version != 'legacy' and value_nn_weight:
+            raise ValueError('旧特权价值头仅兼容 legacy 观测')
         self.obs_version = obs_version
+        if public_value_worlds not in ('all', 'mid'):
+            raise ValueError(f'非法 public_value_worlds: {public_value_worlds!r}，允许 ("all", "mid")')
+        self.public_value_worlds = str(public_value_worlds)
         if top_k_opp is not None:
             self.top_k_opp_moves = max(1, int(top_k_opp) - 1)
             self.top_k_opp_switches = max(0, min(1, int(top_k_opp) - self.top_k_opp_moves))
@@ -1042,6 +1047,9 @@ class SearchAgentV3:
             in_dim = int(getattr(pv_head, 'in_dim', getattr(model, 'hidden_dim', 0)))
             if hasattr(model, 'hidden_dim') and in_dim != int(model.hidden_dim):
                 raise ValueError(f'public_value_head 输入维度 {in_dim} 与 model.hidden_dim {model.hidden_dim} 不匹配')
+            head_obs_ver = str(getattr(pv_head, 'obs_version', 'legacy'))
+            if head_obs_ver != self.obs_version:
+                raise ValueError(f'公开价值头观测版本不匹配: head={head_obs_ver} search={self.obs_version}')
             pv_head.eval()
             self.public_value_head = pv_head
         if not math.isfinite(float(policy_prior_weight)) or not (0.0 <= float(policy_prior_weight) <= 0.5):
@@ -1152,6 +1160,68 @@ class SearchAgentV3:
         a1 = sum(1 for m in t1.members if m.hp > 0)
         return (a0 == 0) or (a1 == 0)
 
+    @staticmethod
+    def _public_scalar_sig(d: dict | None) -> tuple:
+        if not isinstance(d, dict):
+            return ()
+        items = []
+        for k in sorted(d.keys()):
+            v = d[k]
+            if isinstance(v, (bool, int, float, str)):
+                items.append((str(k), v))
+        return tuple(items)
+
+    @classmethod
+    def _public_leaf_signature(cls, sim_g, side: int, tracker: EventTrackerV3 | None) -> tuple:
+        """纯公开、零泄漏、镜像对称的叶子状态去重签名（严禁读取敌方隐藏五维与 rng）。"""
+        opp = 1 - side
+        auras = getattr(sim_g, 'team_auras', ({}, {}))
+        sides_sig = []
+        for s in (side, opp):
+            t = sim_g.battle.teams[s]
+            m_sigs = tuple(
+                (
+                    int(m.hp),
+                    int(m.shield),
+                    bool(m.locked),
+                    tuple(sorted((str(k), int(v) if isinstance(v, (int, float)) else str(v)) for k, v in (m.ticks or {}).items())),
+                    tuple(sorted((str(k), int(v)) for k, v in (m.stages or {}).items())),
+                    tuple(int(x) for x in sim_g.pp[s][sl]),
+                )
+                for sl, m in enumerate(t.members)
+            )
+            f_mem = sim_g.memory[s][t.active]
+            f_loc = f_mem.get('local', {})
+            sides_sig.append((
+                int(t.active),
+                m_sigs,
+                cls._public_scalar_sig(auras[s] if s < len(auras) else None),
+                cls._public_scalar_sig(f_mem),
+                cls._public_scalar_sig(f_loc),
+            ))
+        w = sim_g.fields.weather
+        e = sim_g.fields.environment
+        tr_sig = (
+            (
+                int(tracker.last_own_action[side]),
+                int(tracker.last_opp_public_action[side]),
+                int(tracker.turns_on_field[side]),
+                int(tracker.turns_on_field[opp]),
+                int(tracker.same_target_turns[side]),
+            )
+            if tracker is not None
+            else ()
+        )
+        return (
+            int(sim_g.turn),
+            str(sim_g.common_field() or ''),
+            (str(w.active or ''), int(getattr(w, 'rounds', 0) or 0)),
+            (str(e.active or ''), int(getattr(e, 'rounds', 0) or 0)),
+            sides_sig[0],
+            sides_sig[1],
+            tr_sig,
+        )
+
     @torch.no_grad()
     def _score_leaves_batch(
         self,
@@ -1162,9 +1232,11 @@ class SearchAgentV3:
         *,
         use_nn_value: bool,
         use_public_value: bool = False,
+        world_stride: int | None = None,
     ) -> tuple[np.ndarray, str, dict]:
         """批量评估叶子节点：异常格子记 NaN（绝不悄悄填 0.0）。
         - use_public_value=True: 纯公开路径，绝不调用 extract_privileged_obs_v2 或旧 value_head；
+          支持 public_value_worlds='all'（全量）与 'mid'（仅中心世界 w=0 去重推理并平移残差）；
         - use_nn_value=True: 旧特权 Critic 路径（仅向后兼容）；
         - 两者皆 False: 纯战术 evaluate_state_v3（H=0% 零额外开销）。
         """
@@ -1177,6 +1249,10 @@ class SearchAgentV3:
         priv_list: list[list[float]] = []
         term_cnt = 0
         pending_cnt = 0
+
+        use_mid_pv = bool(use_public_value and self.public_value_worlds == 'mid' and world_stride and world_stride > 0)
+        sig_to_obs_idx: dict[tuple, int] = {}
+        mid_cell_to_obs_idx: dict[int, int] = {}
 
         for idx, sim_g in enumerate(leaves):
             if sim_g is None:
@@ -1192,8 +1268,19 @@ class SearchAgentV3:
                 non_term_indices.append(idx)
                 tac_scores.append(tac)
                 if use_public_value:
-                    tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
-                    obs_list.append(extract_public_obs_v3(sim_g, side, tr_i, version=self.obs_version))
+                    if use_mid_pv:
+                        if idx < world_stride:
+                            tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
+                            sig = self._public_leaf_signature(sim_g, side, tr_i)
+                            oi = sig_to_obs_idx.get(sig)
+                            if oi is None:
+                                oi = len(obs_list)
+                                sig_to_obs_idx[sig] = oi
+                                obs_list.append(extract_public_obs_v3(sim_g, side, tr_i, version=self.obs_version))
+                            mid_cell_to_obs_idx[idx] = oi
+                    else:
+                        tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
+                        obs_list.append(extract_public_obs_v3(sim_g, side, tr_i, version=self.obs_version))
                 elif use_nn_value:
                     tr_i = leaf_trackers[idx] if (leaf_trackers is not None and idx < len(leaf_trackers)) else None
                     obs_list.append(extract_public_obs_v3(sim_g, side, tr_i, version=self.obs_version))
@@ -1204,6 +1291,7 @@ class SearchAgentV3:
             'nonterm_leaves': len(non_term_indices),
             'terminal_leaves': term_cnt,
             'pending_leaves': pending_cnt,
+            'unique_mid_leaves': len(obs_list) if use_mid_pv else len(non_term_indices),
             'unfused_reason': None,
             'tac_arr': tac_arr,
             'v_leaf_arr': v_leaf_arr,
@@ -1219,6 +1307,12 @@ class SearchAgentV3:
         if use_public_value:
             if self.public_value_head is None:
                 raise RuntimeError('public_value_weight > 0 但 public_value_head 为空')
+            if use_mid_pv and not obs_list:
+                # 中心世界全部为终局或异常时，其他世界退回战术分，不伪造融合
+                for local_i, g_idx in enumerate(non_term_indices):
+                    out[g_idx] = tac_scores[local_i]
+                meta['unfused_reason'] = 'mid_world_no_nonterm'
+                return out, 'pub_v_no_nonterm', meta
             obs_b = collate_public_obs_v3(obs_list, device=self.device)
             h_b = root_h.expand(1, len(obs_list), -1).contiguous()
             _, _, feat_b, _ = self.model.evaluate_leaves_batch(obs_b, None, h_b)
@@ -1226,15 +1320,35 @@ class SearchAgentV3:
             if not bool(torch.isfinite(logits_t).all().item()):
                 raise RuntimeError('public_value_head 推理输出包含 NaN/Inf，禁止静默回退')
             probs_t = torch.sigmoid(logits_t)
-            v_leaf_t = 0.92 * (2.0 * probs_t - 1.0)
+            v_leaf_t = PUBLIC_VALUE_LEAF_SCALE * (2.0 * probs_t - 1.0)
             v_leaf_np = v_leaf_t.cpu().numpy().astype(np.float64)
             if not np.isfinite(v_leaf_np).all():
                 raise RuntimeError('V_leaf 包含非有限值，禁止静默回退')
             w = self.public_value_weight
-            for local_i, g_idx in enumerate(non_term_indices):
-                vl = float(v_leaf_np[local_i])
-                v_leaf_arr[g_idx] = vl
-                out[g_idx] = (1.0 - w) * tac_scores[local_i] + w * vl
+            if use_mid_pv:
+                delta_pv: dict[int, float] = {}
+                cap = float(PUBLIC_VALUE_LEAF_SCALE)
+                for cell, oi in mid_cell_to_obs_idx.items():
+                    delta_pv[cell] = float(v_leaf_np[oi]) - float(tac_arr[cell])
+                for local_i, g_idx in enumerate(non_term_indices):
+                    tac_v = tac_scores[local_i]
+                    if g_idx < world_stride:
+                        vl = float(v_leaf_np[mid_cell_to_obs_idx[g_idx]])
+                        v_leaf_arr[g_idx] = vl
+                        out[g_idx] = (1.0 - w) * tac_v + w * vl
+                    else:
+                        cell = g_idx % world_stride
+                        if cell in delta_pv:
+                            v_est = max(-cap, min(cap, tac_v + delta_pv[cell]))
+                            v_leaf_arr[g_idx] = v_est
+                            out[g_idx] = max(-cap, min(cap, (1.0 - w) * tac_v + w * v_est))
+                        else:
+                            out[g_idx] = tac_v
+            else:
+                for local_i, g_idx in enumerate(non_term_indices):
+                    vl = float(v_leaf_np[local_i])
+                    v_leaf_arr[g_idx] = vl
+                    out[g_idx] = (1.0 - w) * tac_scores[local_i] + w * vl
             meta['fused_calls'] = 1
             return out, 'pub_v+tac', meta
 
@@ -1456,13 +1570,18 @@ class SearchAgentV3:
                 break
             sim_seed = self.seed + game.turn * 997 + side * 131 + w_idx * 4099
             base_world = build_belief_state(game, side, tracker, world_profile=prof, sim_seed=sim_seed)
+            need_trackers_w = (
+                (self.depth >= 2)
+                or use_nn_value
+                or (use_public_value and (self.public_value_worlds == 'all' or w_idx == 0))
+            )
             leaves_w = []
             trackers_w = []
             for i, cm in enumerate(a_me):
                 for j, co in enumerate(a_opp):
                     sim_g = _fast_copy_game_shell(base_world)
                     sim_g.rng = random.Random(sim_seed + (i + 1) * 37 + (j + 1) * 101)
-                    tr_w = _clone_tracker(tracker) if need_trackers else None
+                    tr_w = _clone_tracker(tracker) if need_trackers_w else None
                     c0, c1 = (cm, co) if side == 0 else (co, cm)
                     try:
                         events = _step_sim_with_tracker(sim_g, tr_w, c0, c1)
@@ -1485,6 +1604,7 @@ class SearchAgentV3:
             flat_leaves, flat_trackers, side, root_h,
             use_nn_value=use_nn_value,
             use_public_value=use_public_value,
+            world_stride=(m * n),
         )
         n_worlds_done = len(world_leaves)
         develop = self.development != 'off' and not pending
@@ -1748,12 +1868,17 @@ class SearchAgentV3:
             'sim_errs': sim_errs,
             'invalid_cells': invalid_cells,
             'solver': self.solver,
-            'value_source': ('tac+' + self.development if develop and not reverted else value_source_str),
+            'value_source': (
+                (f'{value_source_str}+{self.development}' if use_public_value else ('tac+' + self.development))
+                if develop and not reverted else value_source_str
+            ),
             'public_value_weight': self.public_value_weight,
+            'public_value_worlds': self.public_value_worlds,
             'public_value_fused_calls': int(leaf_meta['fused_calls']) if use_public_value else 0,
             'public_value_nonterm_leaves': int(leaf_meta['nonterm_leaves']),
             'public_value_terminal_leaves': int(leaf_meta['terminal_leaves']),
             'public_value_pending_leaves': int(leaf_meta['pending_leaves']),
+            'public_value_unique_mid_leaves': int(leaf_meta.get('unique_mid_leaves', 0)),
             'public_value_unfused_reason': leaf_meta['unfused_reason'],
             'elapsed_ms': round(elapsed_ms, 2),
             # 严格固定原始行列顺序的对齐数据
