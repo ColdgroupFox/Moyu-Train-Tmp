@@ -14,6 +14,7 @@ if str(D2_DIR) not in sys.path:
 
 import numpy as np
 
+from ai_v3.mechanisms99 import B99_SCHEMA_HASH, MECHANISM_VOCAB_HASH
 from ai_v3.obs_v3 import (
     EventTrackerV3,
     action_to_idx,
@@ -85,6 +86,33 @@ def _determine_self_won(d: dict, obs: dict[int, dict]) -> bool | None:
     return None
 
 
+def _obs_np_dtype(key: str):
+    if key.endswith('_ids'):
+        return np.int64
+    if key.endswith('_known') or key.endswith('_applicable'):
+        return np.bool_
+    return np.float32
+
+
+def _mask_unobservable_replay_b99(pub: dict) -> dict:
+    """单视角真人录像无法可靠还原的敌侧内部机制位：保留 applicable 不变，诚实标 known=False 且值写 0.0。"""
+    if 'unit_mechanisms' not in pub:
+        return pub
+    uv = pub['unit_mechanisms']
+    uk = pub['unit_mechanisms_known']
+    ua = pub['unit_mechanisms_applicable']
+    # 敌方 6 槽 (6..11) 的内部入场保护余次(12)、自动续段余次(17)、末段标志(18)、下一击增益(20)
+    for slot in range(6, 12):
+        for dim in (12, 17, 18, 20):
+            if ua[slot][dim]:
+                uk[slot][dim] = False
+                uv[slot][dim] = 0.0
+            else:
+                uk[slot][dim] = False
+                uv[slot][dim] = 0.0
+    return pub
+
+
 def _pack_samples(samples: list[dict]) -> dict[str, np.ndarray]:
     if not samples:
         raise ValueError('未提取到任何有效 V3.1 专家样本')
@@ -92,7 +120,7 @@ def _pack_samples(samples: list[dict]) -> dict[str, np.ndarray]:
     packed: dict[str, np.ndarray] = {}
     for k in obs_keys:
         arr = np.array([s['obs'][k] for s in samples])
-        packed[k] = arr.astype(np.int64 if k.endswith('_ids') else np.float32)
+        packed[k] = arr.astype(_obs_np_dtype(k))
     packed['mask'] = np.array([s['mask'] for s in samples], dtype=bool)
     packed['action'] = np.array([s['action'] for s in samples], dtype=np.int64)
     packed['opp_action'] = np.array([s.get('opp_action', -1) for s in samples], dtype=np.int64)
@@ -109,7 +137,10 @@ def extract_demos_v3(
     *,
     val_ratio: float = 0.15,
     seed: int = 42,
+    obs_version: str = 'legacy',
 ) -> dict:
+    if obs_version not in ('legacy', 'b95', 'b99'):
+        raise ValueError(f'未知 obs_version: {obs_version}')
     pairs = _collect_pairs(src_path)
     pets_cat = rda.q.p.source.catalog()[0]
     skills_cat = rda.q.catalog()
@@ -209,7 +240,9 @@ def extract_demos_v3(
                 legal_cmds0 = list(g.legal(0))
                 opp_legal_pre = list(g.legal(1))
                 mask0 = legal_mask(legal_cmds0 or ['wait'])
-                pub0 = extract_public_obs_v3(g, 0, tracker)
+                pub0 = extract_public_obs_v3(g, 0, tracker, version=obs_version)
+                if obs_version == 'b99':
+                    pub0 = _mask_unobservable_replay_b99(pub0)
 
                 act0_raw = action_to_idx(c0) if c0 in ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5') else -1
                 opp_act_raw = action_to_idx(c1) if c1 in ('m0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3', 's4', 's5') else -1
@@ -364,6 +397,9 @@ def extract_demos_v3(
         'avg_opp_visible_skills': round(stats['opp_skill_sum'] / max(1, sup_total), 2),
         'val_ratio': val_ratio,
         'seed': seed,
+        'obs_version': obs_version,
+        'schema_hash': B99_SCHEMA_HASH if obs_version == 'b99' else '',
+        'mechanism_vocab_hash': MECHANISM_VOCAB_HASH if obs_version == 'b99' else '',
         'source': str(src_path),
     }
     payload['meta_json'] = np.array(json.dumps(meta, ensure_ascii=False))
@@ -380,8 +416,9 @@ def main():
     p.add_argument('--out', type=str, default=str(Path(__file__).resolve().parent / 'human_demos_v3.npz'))
     p.add_argument('--val-ratio', type=float, default=0.15)
     p.add_argument('--seed', type=int, default=42)
+    p.add_argument('--obs-version', choices=('legacy', 'b95', 'b99'), default='legacy')
     args = p.parse_args()
-    meta = extract_demos_v3(Path(args.source), Path(args.out), val_ratio=args.val_ratio, seed=args.seed)
+    meta = extract_demos_v3(Path(args.source), Path(args.out), val_ratio=args.val_ratio, seed=args.seed, obs_version=args.obs_version)
     print(json.dumps(meta, ensure_ascii=False, indent=2))
 
 

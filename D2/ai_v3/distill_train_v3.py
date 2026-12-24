@@ -16,15 +16,56 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ai_v3.distill_schema_v3 import SCHEMA_VERSION_V4, VALID_OBS_VIEWS
 from ai_v3.model_v3 import load_actor_bundle_v3
+from ai_v3.public_value_v3 import compute_file_sha256
 from ai_v3.train_ppo_v3 import (
     _binary_auroc,
     _group_episode_spans,
     _iter_episode_batches,
-    _load_bc_demos_v3,
     _slice_bc_batch,
     evaluate_bc_metrics_v3,
 )
+
+
+def _tensor_dtype_for_obs(key: str):
+    if key.endswith('_ids'):
+        return torch.long
+    if key.endswith('_known') or key.endswith('_applicable'):
+        return torch.bool
+    return torch.float32
+
+
+def _load_bc_demos_compat(path: Path, device: torch.device, *, obs_version: str = 'legacy'):
+    """本地兼容加载真人 BC .npz，严格恢复 *_known / *_applicable 为 bool dtype（不改 train_ppo_v3.py）。"""
+    data = np.load(str(path), allow_pickle=False)
+    meta = json.loads(str(data['meta_json'])) if 'meta_json' in data else {}
+    file_obs_ver = meta.get('obs_version', 'legacy')
+    if file_obs_ver != obs_version:
+        raise ValueError(f'human_demos obs_version={file_obs_ver} 与训练 --obs-version={obs_version} 不匹配')
+
+    def _unpack(prefix: str):
+        mask_k = f'{prefix}mask'
+        if mask_k not in data:
+            return None
+        reserved = {f'{prefix}{x}' for x in ('mask', 'action', 'opp_action', 'weight', 'episode_id', 'step_idx', 'supervise_mask')}
+        obs = {}
+        for k in data.files:
+            if k.startswith(prefix) and k not in reserved:
+                short = k[len(prefix):]
+                obs[short] = torch.from_numpy(data[k]).to(device=device, dtype=_tensor_dtype_for_obs(short))
+        n = int(data[mask_k].shape[0])
+        return {
+            'obs': obs,
+            'mask': torch.from_numpy(data[mask_k]).to(device=device, dtype=torch.bool),
+            'action': torch.from_numpy(data[f'{prefix}action']).to(device=device, dtype=torch.long),
+            'opp_action': torch.from_numpy(data[f'{prefix}opp_action']).to(device=device, dtype=torch.long) if f'{prefix}opp_action' in data else torch.full((n,), -1, device=device, dtype=torch.long),
+            'weight': torch.from_numpy(data[f'{prefix}weight']).to(device=device, dtype=torch.float32) if f'{prefix}weight' in data else torch.ones((n,), device=device, dtype=torch.float32),
+            'episode_id': torch.from_numpy(data[f'{prefix}episode_id']).to(device=device, dtype=torch.long) if f'{prefix}episode_id' in data else torch.arange(n, device=device, dtype=torch.long),
+            'supervise_mask': torch.from_numpy(data[f'{prefix}supervise_mask']).to(device=device, dtype=torch.bool) if f'{prefix}supervise_mask' in data else torch.ones((n,), device=device, dtype=torch.bool),
+        }
+
+    return _unpack('train_'), _unpack('val_'), meta
 
 
 def compute_scene_weight(tags: list[str]) -> float:
@@ -310,6 +351,7 @@ def _load_distill_dir(
     data_dir: Path,
     device: torch.device,
     *,
+    obs_version: str = 'legacy',
     beta_sk: float = 20.0,
     eps_sk: float = 0.05,
     beta_sw: float = 25.0,
@@ -323,6 +365,8 @@ def _load_distill_dir(
         raise ValueError(f'未知 scene_tag_mode: {scene_tag_mode}')
     if ev_source not in ('prior', 'nash'):
         raise ValueError(f'未知 ev_source: {ev_source}')
+    if obs_version not in VALID_OBS_VIEWS:
+        raise ValueError(f'未知 obs_version: {obs_version}')
     from ai_v3.distill_schema_v3 import recompute_pre_action_scene_tags_from_obs, reconstruct_nash_from_record
 
     shard_files = sorted(data_dir.glob('shard_*.npz'))
@@ -330,23 +374,49 @@ def _load_distill_dir(
         raise FileNotFoundError(f'目录 {data_dir} 下未找到 shard_*.npz')
 
     obs_acc: dict[str, list[np.ndarray]] = {}
-    ep_acc, step_acc, lm_acc, sm_acc, sp_acc, tp_acc, rp_acc, opp_act_acc, sup_acc, w_acc, nat_acc = (
-        [], [], [], [], [], [], [], [], [], [], []
+    ep_acc, group_acc, step_acc, lm_acc, sm_acc, sp_acc, tp_acc, rp_acc, opp_act_acc, sup_acc, w_acc, nat_acc = (
+        [], [], [], [], [], [], [], [], [], [], [], []
     )
     orig_tags_all: list[list[str]] = []
     used_tags_all: list[list[str]] = []
     ev_gap_all: list[float] = []
-    tot_sup_before = tot_sup_after = tot_to_filtered = tot_err_filtered = tot_mat_filtered = 0
+    tot_sup_before = tot_sup_after = tot_to_filtered = tot_err_filtered = tot_mat_filtered = tot_sval_filtered = 0
+    max_my_err = 0.0
     ep_offset = 0
+    saw_v4 = False
     for sf in shard_files:
         data = np.load(str(sf), allow_pickle=False)
-        for k in data.files:
-            if k.startswith('obs_'):
-                obs_acc.setdefault(k[4:], []).append(data[k])
+        shard_meta = json.loads(str(data['meta_json'])) if 'meta_json' in data else {}
+        is_v4 = (shard_meta.get('schema_version') == SCHEMA_VERSION_V4) or any('__' in k for k in data.files if k.startswith('obs_'))
+        if is_v4:
+            saw_v4 = True
+            # 强锁 v4_b99_1 收益与标签口径
+            if scene_tag_mode != 'pre' or ev_source != 'nash':
+                raise ValueError(
+                    f'v4_b99_1 分片必须强制使用 --scene-tag-mode pre --ev-source nash '
+                    f'(当前: scene_tag_mode={scene_tag_mode}, ev_source={ev_source})'
+                )
+            v_prefix = f'obs_{obs_version}__'
+            v_keys = [k for k in data.files if k.startswith(v_prefix)]
+            if not v_keys:
+                raise ValueError(f'分片 {sf} 不含所需观测视图 {obs_version}')
+            for fk in v_keys:
+                obs_acc.setdefault(fk[len(v_prefix):], []).append(data[fk])
+            own_f_np = data[f'{v_prefix}own_slot_feats']
+            opp_f_np = data[f'{v_prefix}opp_slot_feats']
+        else:
+            for k in data.files:
+                if k.startswith('obs_'):
+                    obs_acc.setdefault(k[4:], []).append(data[k])
+            own_f_np = data['obs_own_slot_feats']
+            opp_f_np = data['obs_opp_slot_feats']
+
         raw_eps = data['episode_id'].astype(np.int64)
         uniq_map = {int(e): i + ep_offset for i, e in enumerate(sorted(set(raw_eps.tolist())))}
         mapped_eps = np.array([uniq_map[int(e)] for e in raw_eps], dtype=np.int64)
         ep_offset += len(uniq_map)
+
+        raw_groups = data['split_group'].astype(np.int64) if 'split_group' in data else mapped_eps
 
         n = int(raw_eps.shape[0])
         var_rows = json.loads(str(data['var_rows_json']))
@@ -355,12 +425,13 @@ def _load_distill_dir(
         op_np = data['opp_probs'].astype(np.float32)
         opp_actual = data['opp_actual_act'] if 'opp_actual_act' in data else np.full((n,), -1, dtype=np.int64)
         sup_raw = (data['supervise_search'] if 'supervise_search' in data else np.ones((n,), dtype=bool)).astype(bool)
+        sval_raw = (data['supervision_valid'] if 'supervision_valid' in data else sup_raw).astype(bool)
         timed_out_arr = (data['timed_out'] if 'timed_out' in data else np.zeros((n,), dtype=bool)).astype(bool)
+        budget_abort_arr = (data['budget_aborted'] if 'budget_aborted' in data else np.zeros((n,), dtype=bool)).astype(bool)
+        inv_cells_arr = (data['invalid_cells'] if 'invalid_cells' in data else np.zeros((n,), dtype=np.int64)).astype(np.int64)
         sim_errs_arr = (data['sim_errs'] if 'sim_errs' in data else np.zeros((n,), dtype=np.int64)).astype(np.int64)
         has_nash_arr = data['has_opp_nash_probs'].astype(bool) if 'has_opp_nash_probs' in data else None
         nash_np = data['opp_nash_probs'].astype(np.float32) if 'opp_nash_probs' in data else None
-        own_f_np = data['obs_own_slot_feats']
-        opp_f_np = data['obs_opp_slot_feats']
 
         tp_np = np.zeros_like(sp_np, dtype=np.float32)
         weights = np.ones((n,), dtype=np.float32)
@@ -369,7 +440,9 @@ def _load_distill_dir(
         for i, vr in enumerate(var_rows):
             orig_t = list(vr.get('orig_scene_tags') or vr['scene_tags'])
             if scene_tag_mode == 'pre':
-                if vr.get('pre_scene_tags') is not None:
+                if vr.get('scene_tags_pre') is not None:
+                    used_t = list(vr['scene_tags_pre'])
+                elif vr.get('pre_scene_tags') is not None:
                     used_t = list(vr['pre_scene_tags'])
                 elif sup_raw[i]:
                     used_t = recompute_pre_action_scene_tags_from_obs(own_f_np[i], opp_f_np[i], orig_t)
@@ -392,14 +465,17 @@ def _load_distill_dir(
                 and len(me_ids) > 0 and len(opp_ids) > 0 and bool(np.isfinite(pm).all())
             )
             if filter_invalid_supervision and is_sup_i:
-                if timed_out_arr[i]:
+                if timed_out_arr[i] or budget_abort_arr[i]:
                     tot_to_filtered += 1
                     is_sup_i = False
-                elif int(sim_errs_arr[i]) != 0:
+                elif int(sim_errs_arr[i]) != 0 or int(inv_cells_arr[i]) != 0:
                     tot_err_filtered += 1
                     is_sup_i = False
                 elif not valid_mat:
                     tot_mat_filtered += 1
+                    is_sup_i = False
+                elif is_v4 and not bool(sval_raw[i]):
+                    tot_sval_filtered += 1
                     is_sup_i = False
             eff_sup[i] = is_sup_i
             if is_sup_i:
@@ -412,6 +488,19 @@ def _load_distill_dir(
                 else:
                     rebuilt = reconstruct_nash_from_record(me_ids, opp_ids, pm, rp_np[i], op_np[i], sp_np[i])
                     nash_i = rebuilt['opp_nash_probs']
+                # 严格校验 M @ y 与已存 me_evs 误差 <= 1e-5
+                if is_v4 and vr.get('me_evs') is not None:
+                    y_vec = np.array([max(0.0, float(nash_i[a])) for a in opp_ids], dtype=np.float64)
+                    ys = float(y_vec.sum())
+                    if ys <= 1e-9:
+                        raise ValueError('v4_b99_1 opp_nash_probs 在候选集上全零')
+                    y_vec /= ys
+                    recomp_ev = pm @ y_vec
+                    stored_ev = np.asarray(vr['me_evs'], dtype=np.float64)
+                    err = float(np.max(np.abs(recomp_ev - stored_ev)))
+                    max_my_err = max(max_my_err, err)
+                    if err > 1e-5:
+                        raise ValueError(f'M @ y 重算误差超限: {err:.3e} > 1e-5')
 
             tgt_i, ev_gap = build_calibrated_distill_targets(
                 me_ids, opp_ids, pm,
@@ -427,6 +516,7 @@ def _load_distill_dir(
             weights[i] = compute_distill_sample_weight(used_t, q_sw=q_sw_orig, ev_gap=ev_gap)
 
         ep_acc.append(mapped_eps)
+        group_acc.append(raw_groups)
         step_acc.append(data['step_idx'].astype(np.int64))
         lm_acc.append(data['legal_mask'].astype(bool))
         sm_acc.append(data['searched_mask'].astype(bool))
@@ -439,20 +529,23 @@ def _load_distill_dir(
         nat_acc.append(pure_nat)
 
     ep_all = np.concatenate(ep_acc, axis=0)
-    all_eps = sorted(set(ep_all.tolist()))
+    group_all = np.concatenate(group_acc, axis=0)
+    all_groups = sorted(set(group_all.tolist()))
     rng = random.Random(42)
-    rng.shuffle(all_eps)
-    n_val = max(1, int(round(len(all_eps) * 0.10))) if len(all_eps) >= 2 else 0
-    val_set = set(all_eps[:n_val])
+    rng.shuffle(all_groups)
+    n_val = max(1, int(round(len(all_groups) * 0.15))) if len(all_groups) >= 2 else 0
+    val_groups = set(all_groups[:n_val])
+    train_groups = set(all_groups[n_val:])
+    assert train_groups.isdisjoint(val_groups), 'split_group 跨组重叠！'
 
     def _build_split(keep_val: bool) -> dict | None:
-        mask_np = np.array([int(e) in val_set for e in ep_all], dtype=bool) if keep_val else np.array([int(e) not in val_set for e in ep_all], dtype=bool)
+        mask_np = np.array([int(g) in val_groups for g in group_all], dtype=bool) if keep_val else np.array([int(g) not in val_groups for g in group_all], dtype=bool)
         if not mask_np.any():
             return None
         idxs = np.nonzero(mask_np)[0].tolist()
         obs = {
             k: torch.from_numpy(np.concatenate(v, axis=0)[mask_np]).to(
-                device=device, dtype=torch.long if k.endswith('_ids') else torch.float32
+                device=device, dtype=_tensor_dtype_for_obs(k)
             )
             for k, v in obs_acc.items()
         }
@@ -461,9 +554,11 @@ def _load_distill_dir(
         sp_t = torch.from_numpy(np.concatenate(sp_acc, axis=0)[mask_np]).to(device=device, dtype=torch.float32)
         free_t = sup_t & sm_t[:, :4].any(dim=-1) & sm_t[:, 4:10].any(dim=-1)
         hi_free_t = free_t & (sp_t[:, 4:10].sum(dim=-1) >= 0.5)
+        split_grps = sorted(set(group_all[mask_np].tolist()))
         return {
             'obs': obs,
             'episode_id': torch.from_numpy(ep_all[mask_np]).to(device=device, dtype=torch.long),
+            'split_groups': split_grps,
             'step_idx': torch.from_numpy(np.concatenate(step_acc, axis=0)[mask_np]).to(device=device, dtype=torch.long),
             'legal_mask': torch.from_numpy(np.concatenate(lm_acc, axis=0)[mask_np]).to(device=device, dtype=torch.bool),
             'searched_mask': sm_t,
@@ -478,14 +573,19 @@ def _load_distill_dir(
             'used_tags_list': [used_tags_all[i] for i in idxs],
             'ev_gaps': np.array([ev_gap_all[i] for i in idxs], dtype=np.float32),
             'filter_stats': {
+                'is_v4_schema': saw_v4,
+                'obs_version': obs_version,
                 'scene_tag_mode': scene_tag_mode,
                 'ev_source': ev_source,
                 'filter_invalid_supervision': filter_invalid_supervision,
+                'max_my_recompute_err': max_my_err,
                 'total_sup_before': tot_sup_before,
                 'total_sup_after': tot_sup_after,
                 'timed_out_filtered': tot_to_filtered,
                 'sim_err_filtered': tot_err_filtered,
                 'invalid_mat_filtered': tot_mat_filtered,
+                'supervision_valid_filtered': tot_sval_filtered,
+                'num_split_groups': len(split_grps),
                 'split_steps': len(idxs),
                 'split_sup_steps': int(sup_t.sum().item()),
                 'split_free_switch': int(free_t.sum().item()),
@@ -811,6 +911,50 @@ def evaluate_model_full_offline(
 
 HEAD_PREFIXES = ('gate_head.', 'skill_scorer.', 'switch_scorer.', 'opp_switch_head.', 'opp_action_head.')
 GRU_PREFIXES = ('gru.',)
+ADAPTER_PREFIXES = ('mech_adapter.',)
+
+
+def _resolve_stage_groups(model, stage: str, *, adapter_lr: float, head_lr: float, base_lr: float, gru_scale: float, bb_scale: float, epoch: int):
+    """按训练阶段 S1/S2/S3/S4 或旧版默认规则设置 requires_grad 与参数组。"""
+    adapter_p, head_p, gru_p, bb_p = [], [], [], []
+    for name, p in model.named_parameters():
+        is_ad = name.startswith(ADAPTER_PREFIXES)
+        is_hd = name.startswith(HEAD_PREFIXES)
+        is_gr = name.startswith(GRU_PREFIXES)
+        train_it = False
+        if stage == 'S1':
+            train_it = is_hd
+        elif stage == 'S2':
+            train_it = is_hd or is_gr
+        elif stage == 'S3':
+            train_it = is_ad if epoch <= 1 else (is_ad or is_hd)
+        elif stage == 'S4':
+            train_it = is_ad or is_hd or is_gr or (bb_scale > 0.0)
+        else:
+            train_it = is_hd or (is_gr and gru_scale > 0.0) or ((not is_hd and not is_gr) and bb_scale > 0.0)
+        p.requires_grad_(train_it)
+        if not train_it:
+            continue
+        if is_ad:
+            adapter_p.append(p)
+        elif is_hd:
+            head_p.append(p)
+        elif is_gr:
+            gru_p.append(p)
+        else:
+            bb_p.append(p)
+    groups = []
+    if adapter_p:
+        groups.append({'params': adapter_p, 'lr': adapter_lr, 'name': 'adapter'})
+    if head_p:
+        groups.append({'params': head_p, 'lr': (head_lr if stage else base_lr), 'name': 'heads'})
+    if gru_p:
+        g_lr = (head_lr * (gru_scale if gru_scale > 0 else 0.5)) if stage else (base_lr * gru_scale)
+        groups.append({'params': gru_p, 'lr': g_lr, 'name': 'gru'})
+    if bb_p:
+        b_lr = (head_lr * bb_scale) if stage else (base_lr * bb_scale)
+        groups.append({'params': bb_p, 'lr': b_lr, 'name': 'backbone'})
+    return groups
 
 
 def train_distill(args) -> dict:
@@ -818,7 +962,15 @@ def train_distill(args) -> dict:
     torch.manual_seed(args.seed)
     rng = random.Random(args.seed)
 
-    model = load_actor_bundle_v3(args.init_checkpoint, device=device)
+    obs_version = getattr(args, 'obs_version', 'legacy')
+    arch_arg = getattr(args, 'arch', '')
+    train_stage = getattr(args, 'train_stage', '')
+    adapter_lr = float(getattr(args, 'adapter_lr', 3e-4))
+    head_lr = float(getattr(args, 'head_lr', 1e-4))
+    target_arch = 'v4' if arch_arg == 'v4' else ('v3_2' if arch_arg == 'v32' else None)
+
+    base_sha = compute_file_sha256(args.init_checkpoint) if Path(args.init_checkpoint).is_file() else ''
+    model = load_actor_bundle_v3(args.init_checkpoint, device=device, target_arch=target_arch)
     model.train()
     filter_inv = not bool(getattr(args, 'no_filter_invalid_supervision', False))
     scene_tag_mode = getattr(args, 'scene_tag_mode', 'pre')
@@ -826,6 +978,7 @@ def train_distill(args) -> dict:
     train_split, val_split = _load_distill_dir(
         Path(args.data_dir),
         device,
+        obs_version=obs_version,
         beta_sk=args.beta_sk,
         eps_sk=args.eps_sk,
         beta_sw=args.beta_sw,
@@ -837,44 +990,40 @@ def train_distill(args) -> dict:
     )
     human_tr, human_val = (None, None)
     if args.human_demos and Path(args.human_demos).is_file():
-        human_tr, human_val, _ = _load_bc_demos_v3(Path(args.human_demos), device)
+        if args.human_bc_coef > 0.0 or args.human_opp_pred_coef > 0.0 or obs_version == 'legacy':
+            try:
+                human_tr, human_val, _ = _load_bc_demos_compat(Path(args.human_demos), device, obs_version=obs_version)
+            except ValueError:
+                if args.human_bc_coef > 0.0 or args.human_opp_pred_coef > 0.0:
+                    raise
+                human_tr, human_val = None, None
 
     anchor_all = not bool(args.no_anchor_all_supervised)
 
-    # 分层冻结 / 差分学习率分组 + 记录冻结参数初始快照
-    head_params, gru_params, backbone_params = [], [], []
-    frozen_snapshot: dict[str, torch.Tensor] = {}
-    for name, p in model.named_parameters():
-        if name.startswith(HEAD_PREFIXES):
-            p.requires_grad_(True)
-            head_params.append(p)
-        elif name.startswith(GRU_PREFIXES):
-            if args.gru_lr_scale > 0.0:
-                p.requires_grad_(True)
-                gru_params.append(p)
-            else:
-                p.requires_grad_(False)
-                frozen_snapshot[name] = p.detach().clone()
-        else:
-            if args.backbone_lr_scale > 0.0:
-                p.requires_grad_(True)
-                backbone_params.append(p)
-            else:
-                p.requires_grad_(False)
-                frozen_snapshot[name] = p.detach().clone()
+    # 记录初始参数快照（用于校验冻结骨干逐字节不变与 S3 首轮 5 头零变动）
+    init_param_snap: dict[str, torch.Tensor] = {
+        name: p.detach().clone() for name, p in model.named_parameters()
+    }
+    ever_frozen: set[str] = {
+        name for name, p in model.named_parameters()
+        if not name.startswith(ADAPTER_PREFIXES) and not name.startswith(HEAD_PREFIXES)
+        and (train_stage in ('', 'S1', 'S3'))
+    }
+    if train_stage in ('', 'S1') and args.gru_lr_scale > 0.0:
+        ever_frozen = {n for n in ever_frozen if not n.startswith(GRU_PREFIXES)}
+    if args.backbone_lr_scale > 0.0 and train_stage != 'S3':
+        ever_frozen = set()
 
-    param_groups = []
-    if head_params:
-        param_groups.append({'params': head_params, 'lr': args.lr})
-    if gru_params:
-        param_groups.append({'params': gru_params, 'lr': args.lr * args.gru_lr_scale})
-    if backbone_params:
-        param_groups.append({'params': backbone_params, 'lr': args.lr * args.backbone_lr_scale})
-
+    param_groups = _resolve_stage_groups(
+        model, train_stage,
+        adapter_lr=adapter_lr, head_lr=head_lr, base_lr=args.lr,
+        gru_scale=args.gru_lr_scale, bb_scale=args.backbone_lr_scale, epoch=1,
+    )
     n_trainable = sum(p.numel() for g in param_groups for p in g['params'])
     n_total = sum(p.numel() for p in model.parameters())
     print(
         f"[Distill-V3.5] device={device} init={args.init_checkpoint} "
+        f"arch={model.arch} obs={obs_version} stage={train_stage or 'legacy'} "
         f"tag_mode={scene_tag_mode} ev_source={ev_source} filter_inv={filter_inv} "
         f"train_steps={int(train_split['episode_id'].shape[0])}(sup={int(train_split['supervise_search'].sum().item())}) "
         f"val_steps={int(val_split['episode_id'].shape[0]) if val_split else 0}"
@@ -907,8 +1056,18 @@ def train_distill(args) -> dict:
     best_hval = dict(init_hval)
     best_epoch = 0
     epoch_history: list[dict] = []
+    s3_ep1_heads_unchanged: bool | None = None
 
     for ep in range(1, args.epochs + 1):
+        if train_stage == 'S3' and ep == 2:
+            # S3 第 2 epoch 起解冻 5 个轻头，V32 骨干与 GRU 持续冻结
+            param_groups = _resolve_stage_groups(
+                model, train_stage,
+                adapter_lr=adapter_lr, head_lr=head_lr, base_lr=args.lr,
+                gru_scale=args.gru_lr_scale, bb_scale=args.backbone_lr_scale, epoch=ep,
+            )
+            opt = torch.optim.AdamW(param_groups, weight_decay=args.weight_decay)
+            sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, args.epochs - 1), eta_min=head_lr * 0.1)
         model.train()
         batches = _iter_episode_batches(train_split['episode_id'], max_batch_steps=args.batch_size, rng=rng)
         human_batches = _iter_episode_batches(human_tr['episode_id'], max_batch_steps=args.batch_size, rng=rng) if human_tr is not None else []
@@ -976,6 +1135,14 @@ def train_distill(args) -> dict:
             ep_cnt += cnt
 
         sched.step()
+        if train_stage == 'S3' and ep == 1:
+            s3_ep1_heads_unchanged = all(
+                torch.equal(p.detach(), init_param_snap[name])
+                for name, p in model.named_parameters()
+                if name.startswith(HEAD_PREFIXES)
+            )
+            if not s3_ep1_heads_unchanged:
+                raise RuntimeError('S3 第 1 epoch 5 个轻头发生了意外更新！')
         dval = evaluate_distill_val(
             model, val_split,
             anchor_kl_coef=args.anchor_kl_coef,
@@ -1029,23 +1196,35 @@ def train_distill(args) -> dict:
     # 强制校验所有冻结参数逐张量不变
     frozen_changed = []
     for name, p in model.named_parameters():
-        if name in frozen_snapshot and not torch.equal(p.detach(), frozen_snapshot[name]):
+        if name in ever_frozen and not torch.equal(p.detach(), init_param_snap[name]):
             frozen_changed.append(name)
     if frozen_changed:
         raise RuntimeError(f'冻结参数发生意外变化: {frozen_changed}')
+
+    adapter_changed = any(
+        not torch.equal(p.detach(), init_param_snap[name])
+        for name, p in model.named_parameters()
+        if name.startswith(ADAPTER_PREFIXES)
+    )
 
     for p in model.parameters():
         p.requires_grad_(True)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    model.export_actor_bundle(out_path)
+    model.export_actor_bundle(out_path, obs_version=obs_version, base_checkpoint_sha256=base_sha)
     after_hval = best_hval if best_hval else (evaluate_bc_metrics_v3(model, human_val) if human_val is not None else {})
     result_summary = {
         'config': {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+        'arch': model.arch,
+        'obs_version': obs_version,
+        'train_stage': train_stage,
+        'base_checkpoint_sha256': base_sha,
         'trainable_params': n_trainable,
         'total_params': n_total,
-        'frozen_tensors_verified': len(frozen_snapshot),
+        'frozen_tensors_verified': len(ever_frozen),
         'frozen_tensors_changed': frozen_changed,
+        'adapter_changed': adapter_changed,
+        's3_ep1_heads_unchanged': s3_ep1_heads_unchanged,
         'train_filter_stats': train_split.get('filter_stats'),
         'val_filter_stats': val_split.get('filter_stats') if val_split is not None else None,
         'best_epoch': best_epoch,
@@ -1061,7 +1240,7 @@ def train_distill(args) -> dict:
         mp = Path(metrics_out)
         mp.parent.mkdir(parents=True, exist_ok=True)
         mp.write_text(json.dumps(result_summary, ensure_ascii=False, indent=2), encoding='utf-8')
-    print(f'\n[SAVED] best_epoch={best_epoch} frozen_ok={len(frozen_snapshot)} -> {out_path}', flush=True)
+    print(f'\n[SAVED] best_epoch={best_epoch} frozen_ok={len(ever_frozen)} adapter_changed={adapter_changed} -> {out_path}', flush=True)
     print('[AFTER] distill_val:', json.dumps(best_dval, ensure_ascii=False), flush=True)
     if after_hval:
         print('[AFTER] human_val_seq:', json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in after_hval.items()}, ensure_ascii=False), flush=True)
@@ -1077,6 +1256,11 @@ def parse_args(argv=None):
     p.add_argument('--metrics-out', type=str, default='')
     p.add_argument('--scene-tag-mode', choices=('orig', 'pre'), default='pre')
     p.add_argument('--ev-source', choices=('prior', 'nash'), default='prior')
+    p.add_argument('--obs-version', choices=VALID_OBS_VIEWS, default='legacy')
+    p.add_argument('--arch', choices=('', 'v32', 'v4'), default='')
+    p.add_argument('--train-stage', choices=('', 'S1', 'S2', 'S3', 'S4'), default='')
+    p.add_argument('--adapter-lr', type=float, default=3e-4)
+    p.add_argument('--head-lr', type=float, default=1e-4)
     p.add_argument('--no-filter-invalid-supervision', action='store_true')
     p.add_argument('--epochs', type=int, default=12)
     p.add_argument('--batch-size', type=int, default=256)

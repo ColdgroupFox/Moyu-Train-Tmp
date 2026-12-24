@@ -233,6 +233,9 @@ def _clone_tracker(tracker: EventTrackerV3 | None) -> EventTrackerV3 | None:
         return None
     out = object.__new__(EventTrackerV3)
     out.turns_on_field = tracker.turns_on_field.copy()
+    out.same_target_turns = getattr(tracker, 'same_target_turns', [0, 0]).copy()
+    pmt = getattr(tracker, 'pair_matchup_total', ({}, {}))
+    out.pair_matchup_total = [dict(pmt[0]), dict(pmt[1])]
     out.history = [deque((row.copy() for row in buf), maxlen=HISTORY_LEN) for buf in tracker.history]
     out.last_own_action = tracker.last_own_action.copy()
     out.last_opp_public_action = tracker.last_opp_public_action.copy()
@@ -329,6 +332,26 @@ def build_belief_state(
         trial.spec = (game.spec[0], tuple(new_opp_spec))
     else:
         trial.spec = (tuple(new_opp_spec), game.spec[1])
+
+    # 防泄露收紧：清理未公开瞬态选择与敌侧私有缓存键
+    if hasattr(trial, 'selected'):
+        trial.selected = [None, None]
+    if hasattr(trial, 'before'):
+        trial.before = [trial.battle.teams[0].active, trial.battle.teams[1].active]
+    for slot_mem in trial.memory[opp]:
+        if isinstance(slot_mem, dict):
+            for pk in [k for k in slot_mem if isinstance(k, str) and (
+                k in ('selected', 'selected_priority', 'cast_priority', 'previous_cast_priority')
+                or k.startswith(('private_', 'hidden_', 'secret_'))
+            )]:
+                slot_mem.pop(pk, None)
+            loc = slot_mem.get('local')
+            if isinstance(loc, dict):
+                for pk in [k for k in loc if isinstance(k, str) and (
+                    k in ('selected', 'selected_priority', 'cast_priority', 'previous_cast_priority')
+                    or k.startswith(('private_', 'hidden_', 'secret_'))
+                )]:
+                    loc.pop(pk, None)
 
     return trial
 
@@ -864,7 +887,7 @@ class SearchAgentV3:
             raise ValueError('development requires depth=1 and tactical leaves')
         self.development = development
         self.cover_moves = cover_moves
-        if obs_version not in ('legacy', 'b95'):
+        if obs_version not in ('legacy', 'b95', 'b99'):
             raise ValueError(obs_version)
         if obs_version != 'legacy' and (public_value_weight or value_nn_weight):
             raise ValueError('旧价值头仅兼容 legacy 观测')

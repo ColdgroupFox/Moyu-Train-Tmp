@@ -5,6 +5,16 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.distributions import Categorical
 
+from ai_v3.mechanisms99 import (
+    ACTION_COND_DIM,
+    B99_BOOL_KEYS,
+    B99_FLOAT_KEYS,
+    B99_SCHEMA_HASH,
+    MECHANISM_VOCAB_HASH,
+    RESOURCE_VOCAB_SIZE,
+    TARGET_REL_DIM,
+    UNIT_MECH_DIM,
+)
 from ai_v3.obs_v3 import (
     ACTION_DIM,
     ACTION_MEM_DIM_V3,
@@ -32,9 +42,9 @@ from ai_v3.obs_v3 import (
 
 
 def collate_public_obs_v3(obs_list: list[dict], device=None) -> dict[str, torch.Tensor]:
-    """将 B 个 obs_v3 dict 打包为张量字典（批维度 dim=0，兼容缺失 matchup_6x6 的旧数据）。"""
+    """将 B 个 obs_v3/b99 dict 打包为张量字典（批维度 dim=0，兼容缺失 matchup_6x6 的旧数据）。"""
     zero_mat = [[[0.0] * MATCHUP_FEAT_DIM for _ in range(6)] for _ in range(6)]
-    return {
+    out = {
         'global_ids': torch.tensor([o['global_ids'] for o in obs_list], dtype=torch.long, device=device),
         'global_feats': torch.tensor([o['global_feats'] for o in obs_list], dtype=torch.float32, device=device),
         'own_pet_ids': torch.tensor([o['own_pet_ids'] for o in obs_list], dtype=torch.long, device=device),
@@ -56,6 +66,12 @@ def collate_public_obs_v3(obs_list: list[dict], device=None) -> dict[str, torch.
         'turn_history': torch.tensor([o['turn_history'] for o in obs_list], dtype=torch.float32, device=device),
         'matchup_6x6': torch.tensor([o.get('matchup_6x6', zero_mat) for o in obs_list], dtype=torch.float32, device=device),
     }
+    if any(k in obs_list[0] for k in B99_FLOAT_KEYS):
+        for fk in B99_FLOAT_KEYS:
+            out[fk] = torch.tensor([o[fk] for o in obs_list], dtype=torch.float32, device=device)
+        for bk in B99_BOOL_KEYS:
+            out[bk] = torch.tensor([o[bk] for o in obs_list], dtype=torch.bool, device=device)
+    return out
 
 
 def stack_public_obs_seq_v3(seq_list: list[dict[str, torch.Tensor]]) -> dict[str, torch.Tensor]:
@@ -862,15 +878,35 @@ class UniversalBattleACV32(nn.Module):
         cat = torch.cat([w_e, e_e, obs_dict['global_feats'], am_inv, hist_h, flat_h, pool_h], dim=-1)
         return self.res_block(self.fusion(cat)), own_tok
 
-    def _hierarchical_log_probs(
+    def _policy_parts(
         self,
         feat: torch.Tensor,
         own_tok: torch.Tensor,
         active_skill_ids: torch.Tensor,
         active_skill_feats: torch.Tensor,
         mask: torch.Tensor,
-    ) -> torch.Tensor:
-        """分层门控：log P(a) = log P(cat(a)) + log P(a | cat(a))，严格保证非法概率为 0、合法和为 1。"""
+        *,
+        mech_ctx=None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """共享分层策略头：返回 (gate_logits, sk_logits, sw_logits, log_probs_legal)。
+        支持 V4 在 masked softmax 之前注入零初始化机制残差 delta。
+        """
+        gate_logits = self.gate_head(feat)
+
+        sk_emb = self.skill_emb(active_skill_ids)
+        feat_sk = feat.unsqueeze(-2).expand(*feat.shape[:-1], 4, self.hidden_dim)
+        sk_logits = self.skill_scorer(torch.cat([feat_sk, sk_emb, active_skill_feats], dim=-1)).squeeze(-1)
+
+        feat_sw = feat.unsqueeze(-2).expand(*feat.shape[:-1], 6, self.hidden_dim)
+        sw_logits = self.switch_scorer(torch.cat([feat_sw, own_tok], dim=-1)).squeeze(-1)
+
+        if mech_ctx is not None and hasattr(self, 'mech_adapter'):
+            unit_h_own, act_h = mech_ctx
+            g_d, sk_d, sw_d = self.mech_adapter.policy_deltas(unit_h_own, act_h)
+            gate_logits = gate_logits + g_d
+            sk_logits = sk_logits + sk_d
+            sw_logits = sw_logits + sw_d
+
         sk_mask = mask[..., :4]
         sw_mask = mask[..., 4:10]
         wt_mask = mask[..., 10:11]
@@ -880,21 +916,30 @@ class UniversalBattleACV32(nn.Module):
             wt_mask,
         ], dim=-1)  # (..., 3)
 
-        gate_lp = self._safe_masked_log_softmax(self.gate_head(feat), cat_mask)
-
-        sk_emb = self.skill_emb(active_skill_ids)
-        feat_sk = feat.unsqueeze(-2).expand(*feat.shape[:-1], 4, self.hidden_dim)
-        sk_logits = self.skill_scorer(torch.cat([feat_sk, sk_emb, active_skill_feats], dim=-1)).squeeze(-1)
+        gate_lp = self._safe_masked_log_softmax(gate_logits, cat_mask)
         sk_lp = self._safe_masked_log_softmax(sk_logits, sk_mask)
-
-        feat_sw = feat.unsqueeze(-2).expand(*feat.shape[:-1], 6, self.hidden_dim)
-        sw_logits = self.switch_scorer(torch.cat([feat_sw, own_tok], dim=-1)).squeeze(-1)
         sw_lp = self._safe_masked_log_softmax(sw_logits, sw_mask)
 
         joint_sk = torch.where(sk_mask, gate_lp[..., 0:1] + sk_lp, torch.full_like(sk_lp, -1e9))
         joint_sw = torch.where(sw_mask, gate_lp[..., 1:2] + sw_lp, torch.full_like(sw_lp, -1e9))
         joint_wt = torch.where(wt_mask, gate_lp[..., 2:3], torch.full_like(wt_mask, -1e9, dtype=gate_lp.dtype))
-        return torch.cat([joint_sk, joint_sw, joint_wt], dim=-1)
+        return gate_logits, sk_logits, sw_logits, torch.cat([joint_sk, joint_sw, joint_wt], dim=-1)
+
+    def _hierarchical_log_probs(
+        self,
+        feat: torch.Tensor,
+        own_tok: torch.Tensor,
+        active_skill_ids: torch.Tensor,
+        active_skill_feats: torch.Tensor,
+        mask: torch.Tensor,
+        *,
+        mech_ctx=None,
+    ) -> torch.Tensor:
+        """分层门控：log P(a) = log P(cat(a)) + log P(a | cat(a))，严格保证非法概率为 0、合法和为 1。"""
+        _, _, _, log_probs = self._policy_parts(
+            feat, own_tok, active_skill_ids, active_skill_feats, mask, mech_ctx=mech_ctx,
+        )
+        return log_probs
 
     def forward_policy_logits(
         self,
@@ -912,6 +957,7 @@ class UniversalBattleACV32(nn.Module):
         feat = gru_out.squeeze(0)
         log_probs = self._hierarchical_log_probs(
             feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+            mech_ctx=getattr(self, '_last_mech_ctx', None),
         )
         return log_probs, next_h
 
@@ -930,6 +976,7 @@ class UniversalBattleACV32(nn.Module):
         feat = gru_out.squeeze(0)
         log_probs_all = self._hierarchical_log_probs(
             feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+            mech_ctx=getattr(self, '_last_mech_ctx', None),
         )
         dist = Categorical(logits=log_probs_all)
         action = log_probs_all.argmax(dim=-1) if deterministic else dist.sample()
@@ -1027,32 +1074,12 @@ class UniversalBattleACV32(nn.Module):
     ) -> dict[str, torch.Tensor]:
         """带梯度的按局连续 GRU 前向（供 V3.5 掩码分层蒸馏直接取各头原始 logits）。"""
         emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        mech_ctx = getattr(self, '_last_mech_ctx', None)
         feat = self._run_gru_by_episodes(emb, episode_ids)
-
-        gate_logits = self.gate_head(feat)
-        sk_emb = self.skill_emb(obs_dict['active_skill_ids'])
-        feat_sk = feat.unsqueeze(-2).expand(*feat.shape[:-1], 4, self.hidden_dim)
-        sk_logits = self.skill_scorer(torch.cat([feat_sk, sk_emb, obs_dict['active_skill_feats']], dim=-1)).squeeze(-1)
-
-        feat_sw = feat.unsqueeze(-2).expand(*feat.shape[:-1], 6, self.hidden_dim)
-        sw_logits = self.switch_scorer(torch.cat([feat_sw, own_tok], dim=-1)).squeeze(-1)
-
-        sk_mask = mask[..., :4]
-        sw_mask = mask[..., 4:10]
-        wt_mask = mask[..., 10:11]
-        cat_mask = torch.cat([
-            sk_mask.any(dim=-1, keepdim=True),
-            sw_mask.any(dim=-1, keepdim=True),
-            wt_mask,
-        ], dim=-1)
-        gate_lp = self._safe_masked_log_softmax(gate_logits, cat_mask)
-        sk_lp = self._safe_masked_log_softmax(sk_logits, sk_mask)
-        sw_lp = self._safe_masked_log_softmax(sw_logits, sw_mask)
-        joint_sk = torch.where(sk_mask, gate_lp[..., 0:1] + sk_lp, torch.full_like(sk_lp, -1e9))
-        joint_sw = torch.where(sw_mask, gate_lp[..., 1:2] + sw_lp, torch.full_like(sw_lp, -1e9))
-        joint_wt = torch.where(wt_mask, gate_lp[..., 2:3], torch.full_like(wt_mask, -1e9, dtype=gate_lp.dtype))
-        log_probs_legal = torch.cat([joint_sk, joint_sw, joint_wt], dim=-1)
-
+        gate_logits, sk_logits, sw_logits, log_probs_legal = self._policy_parts(
+            feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+            mech_ctx=mech_ctx,
+        )
         return {
             'gate_logits': gate_logits,
             'sk_logits': sk_logits,
@@ -1072,9 +1099,11 @@ class UniversalBattleACV32(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """按对局连续传递 GRU 隐状态，返回 (policy_probs, opp_sw_probs, opp_act_probs)。"""
         emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        mech_ctx = getattr(self, '_last_mech_ctx', None)
         feat = self._run_gru_by_episodes(emb, episode_ids)
         log_probs = self._hierarchical_log_probs(
             feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+            mech_ctx=mech_ctx,
         )
         probs = log_probs.exp()
         sw_probs = F.softmax(self.opp_switch_head(feat), dim=-1)
@@ -1093,9 +1122,11 @@ class UniversalBattleACV32(nn.Module):
         episode_ids: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        mech_ctx = getattr(self, '_last_mech_ctx', None)
         feat = self._run_gru_by_episodes(emb, episode_ids)
         log_probs = self._hierarchical_log_probs(
             feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+            mech_ctx=mech_ctx,
         )
         if label_smoothing > 0.0:
             n_legal = mask.float().sum(dim=-1, keepdim=True).clamp(min=1.0)
@@ -1139,10 +1170,12 @@ class UniversalBattleACV32(nn.Module):
         deterministic: bool = False,
     ):
         emb, own_tok = self.encode_public_with_tokens(obs_dict)
+        mech_ctx = getattr(self, '_last_mech_ctx', None)
         gru_out, next_h = self.gru(emb.unsqueeze(0), h)
         feat = gru_out.squeeze(0)
         log_probs_all = self._hierarchical_log_probs(
             feat, own_tok, obs_dict['active_skill_ids'], obs_dict['active_skill_feats'], mask,
+            mech_ctx=mech_ctx,
         )
         dist = Categorical(logits=log_probs_all)
         action = log_probs_all.argmax(dim=-1) if deterministic else dist.sample()
@@ -1164,6 +1197,14 @@ class UniversalBattleACV32(nn.Module):
         T, B = act_seq.shape
         flat_obs = {k: v.reshape(T * B, *v.shape[2:]) for k, v in obs_seq.items()}
         emb_flat, own_tok_flat = self.encode_public_with_tokens(flat_obs)
+        mech_ctx_flat = getattr(self, '_last_mech_ctx', None)
+        mech_ctx_seq = None
+        if mech_ctx_flat is not None:
+            uh, ah = mech_ctx_flat
+            mech_ctx_seq = (
+                uh.reshape(T, B, *uh.shape[1:]),
+                ah.reshape(T, B, *ah.shape[1:]),
+            )
         emb_seq = emb_flat.reshape(T, B, self.hidden_dim)
         own_tok_seq = own_tok_flat.reshape(T, B, 6, self.d_model)
 
@@ -1179,6 +1220,7 @@ class UniversalBattleACV32(nn.Module):
         feat_seq = torch.stack(feats, dim=0)
         log_probs_all = self._hierarchical_log_probs(
             feat_seq, own_tok_seq, obs_seq['active_skill_ids'], obs_seq['active_skill_feats'], mask_seq,
+            mech_ctx=mech_ctx_seq,
         )
         dist = Categorical(logits=log_probs_all)
         log_probs = dist.log_prob(act_seq)
@@ -1188,13 +1230,203 @@ class UniversalBattleACV32(nn.Module):
             return log_probs, entropy, values, feat_seq
         return log_probs, entropy, values
 
-    def export_actor_bundle(self, path: str | Path) -> None:
+    def export_actor_bundle(
+        self,
+        path: str | Path,
+        *,
+        obs_version: str | None = None,
+        base_checkpoint_sha256: str = '',
+    ) -> None:
         state = {
             k: v.detach().cpu()
             for k, v in self.state_dict().items()
             if not k.startswith('value_head.') and not k.startswith('public_value_head.')
         }
-        torch.save({'arch': self.arch, 'actor_state_dict': state, 'config': dict(self.config)}, str(path))
+        use_obs_ver = obs_version or getattr(self, 'obs_version', ('b99' if self.arch == 'v4' else 'legacy'))
+        payload = {
+            'arch': self.arch,
+            'obs_version': use_obs_ver,
+            'schema_hash': B99_SCHEMA_HASH if use_obs_ver == 'b99' else getattr(self, 'schema_hash', ''),
+            'mechanism_vocab_hash': MECHANISM_VOCAB_HASH if self.arch == 'v4' else getattr(self, 'mechanism_vocab_hash', ''),
+            'base_checkpoint_sha256': base_checkpoint_sha256 or getattr(self, 'base_checkpoint_sha256', ''),
+            'actor_state_dict': state,
+            'config': dict(self.config),
+        }
+        torch.save(payload, str(path))
+
+
+class MechanismResidualAdapter(nn.Module):
+    """V4 零初始化机制残差适配器（内部宽 64，无额外零初始化乘法门控）。"""
+
+    def __init__(self, d_model: int = 160, width: int = 64, vocab_size: int = RESOURCE_VOCAB_SIZE):
+        super().__init__()
+        self.resource_emb = nn.Embedding(vocab_size, 8, padding_idx=0)
+        self.vocab_max_id = max(1, vocab_size - 1)
+
+        # unit: 24*3 + 8*2 (主/次资源类型 embedding) = 88
+        self.unit_encoder = nn.Sequential(
+            nn.Linear(UNIT_MECH_DIM * 3 + 16, width),
+            nn.LayerNorm(width),
+            nn.SiLU(),
+            nn.Linear(width, width),
+            nn.LayerNorm(width),
+            nn.SiLU(),
+        )
+        # relation: 8*3 + 8 (目标标记类型 embedding) = 32
+        self.relation_encoder = nn.Sequential(
+            nn.Linear(TARGET_REL_DIM * 3 + 8, width),
+            nn.LayerNorm(width),
+            nn.SiLU(),
+            nn.Linear(width, width),
+            nn.LayerNorm(width),
+            nn.SiLU(),
+        )
+        # action: 16*3 = 48
+        self.action_encoder = nn.Sequential(
+            nn.Linear(ACTION_COND_DIM * 3, width),
+            nn.LayerNorm(width),
+            nn.SiLU(),
+            nn.Linear(width, width),
+            nn.LayerNorm(width),
+            nn.SiLU(),
+        )
+
+        # 仅 5 个最终 Linear 输出层权重与偏置全零初始化，内层编码器保持正常初始化
+        self.unit_out = nn.Linear(width, d_model)
+        self.relation_out = nn.Linear(width, d_model)
+        self.skill_delta = nn.Linear(width, 1)
+        self.gate_delta = nn.Linear(width * 2, 3)
+        self.switch_delta = nn.Linear(width, 1)
+        for layer in (self.unit_out, self.relation_out, self.skill_delta, self.gate_delta, self.switch_delta):
+            nn.init.zeros_(layer.weight)
+            nn.init.zeros_(layer.bias)
+
+    def _to_res_id(self, norm_val: torch.Tensor, known: torch.Tensor) -> torch.Tensor:
+        raw = torch.round(norm_val * self.vocab_max_id).clamp(0, self.vocab_max_id).long()
+        return torch.where(known, raw, torch.zeros_like(raw))
+
+    def encode(
+        self,
+        obs_dict: dict[str, torch.Tensor],
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        u_v = obs_dict['unit_mechanisms']
+        u_k = obs_dict['unit_mechanisms_known']
+        u_a = obs_dict['unit_mechanisms_applicable']
+        r_v = obs_dict['target_relations']
+        r_k = obs_dict['target_relations_known']
+        r_a = obs_dict['target_relations_applicable']
+        a_v = obs_dict['action_conditions']
+        a_k = obs_dict['action_conditions_known']
+        a_a = obs_dict['action_conditions_applicable']
+
+        p_id = self._to_res_id(u_v[..., 0], u_k[..., 0])
+        s_id = self._to_res_id(u_v[..., 6], u_k[..., 6])
+        u_in = torch.cat([
+            u_v, u_k.to(u_v.dtype), u_a.to(u_v.dtype),
+            self.resource_emb(p_id), self.resource_emb(s_id),
+        ], dim=-1)
+        unit_h = self.unit_encoder(u_in)  # (N, 12, width)
+        unit_delta = self.unit_out(unit_h)  # (N, 12, d_model)
+
+        m_id = self._to_res_id(r_v[..., 2], r_k[..., 2])
+        r_in = torch.cat([
+            r_v, r_k.to(r_v.dtype), r_a.to(r_v.dtype),
+            self.resource_emb(m_id),
+        ], dim=-1)
+        rel_h = self.relation_encoder(r_in)  # (N, 2, 6, width)
+        rel_delta = self.relation_out(rel_h)  # (N, 2, 6, d_model)
+
+        a_in = torch.cat([a_v, a_k.to(a_v.dtype), a_a.to(a_v.dtype)], dim=-1)
+        act_h = self.action_encoder(a_in)  # (N, 4, width)
+
+        return (
+            unit_delta[:, :6, :],
+            unit_delta[:, 6:, :],
+            rel_delta[:, 0, :, :],  # 己方前排 → 敌方 6 槽
+            rel_delta[:, 1, :, :],  # 敌方前排 → 己方 6 槽
+            unit_h[:, :6, :],
+            act_h,
+        )
+
+    def policy_deltas(
+        self,
+        unit_h_own: torch.Tensor,
+        act_h: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        g_in = torch.cat([act_h.mean(dim=-2), unit_h_own.mean(dim=-2)], dim=-1)
+        return (
+            self.gate_delta(g_in),
+            self.skill_delta(act_h).squeeze(-1),
+            self.switch_delta(unit_h_own).squeeze(-1),
+        )
+
+
+class UniversalBattleACV4(UniversalBattleACV32):
+    """V4 架构：在 V3.2 骨干上挂接零初始化 MechanismResidualAdapter（保持 V3.2 原特征维度不变）。"""
+
+    arch = 'v4'
+
+    def __init__(self, *, mech_width: int = 64, resource_vocab_size: int = RESOURCE_VOCAB_SIZE, **kwargs):
+        super().__init__(**kwargs)
+        self.mech_adapter = MechanismResidualAdapter(
+            d_model=self.d_model, width=mech_width, vocab_size=resource_vocab_size,
+        )
+        self.config['mech_width'] = mech_width
+        self.config['resource_vocab_size'] = resource_vocab_size
+        self.obs_version = 'b99'
+        self.schema_hash = B99_SCHEMA_HASH
+        self.mechanism_vocab_hash = MECHANISM_VOCAB_HASH
+        self.base_checkpoint_sha256 = ''
+        self._last_mech_ctx = None
+
+    def encode_public_with_tokens(self, obs_dict: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+        g_ids = obs_dict['global_ids']
+        N = g_ids.shape[0]
+        dev = g_ids.device
+        w_e = self.weather_emb(g_ids[:, 0])
+        e_e = self.env_emb(g_ids[:, 1])
+
+        mat = obs_dict.get('matchup_6x6')
+        if mat is None:
+            mat = torch.zeros((N, 6, 6, self.matchup_feat_dim), dtype=obs_dict['own_slot_feats'].dtype, device=dev)
+        own_mat_sum = torch.cat([mat.mean(dim=2), mat.max(dim=2).values], dim=-1)
+        opp_mat_sum = torch.cat([mat.mean(dim=1), mat.max(dim=1).values], dim=-1)
+
+        zero_infer = torch.zeros((N, 6, PANEL_INFER_PER_SLOT_DIM), dtype=obs_dict['own_slot_feats'].dtype, device=dev)
+        own_in = self._build_side_tokens(
+            obs_dict['own_pet_ids'], obs_dict['own_talent_ids'], obs_dict['own_type_ids'],
+            obs_dict['own_skill_ids'], obs_dict['own_skill_sem'], obs_dict['own_slot_feats'],
+            zero_infer, own_mat_sum, side_idx=0,
+        )
+        opp_in = self._build_side_tokens(
+            obs_dict['opp_pet_ids'], obs_dict['opp_talent_ids'], obs_dict['opp_type_ids'],
+            obs_dict['opp_skill_ids'], obs_dict['opp_skill_sem'], obs_dict['opp_slot_feats'],
+            obs_dict['opp_panel_infer'], opp_mat_sum, side_idx=1,
+        )
+
+        # 进入 Transformer 前注入零初始化机制残差
+        if 'unit_mechanisms' in obs_dict:
+            u_own_d, u_opp_d, rel_to_opp, rel_to_own, unit_h_own, act_h = self.mech_adapter.encode(obs_dict)
+            own_in = own_in + u_own_d + rel_to_own
+            opp_in = opp_in + u_opp_d + rel_to_opp
+            self._last_mech_ctx = (unit_h_own, act_h)
+        else:
+            self._last_mech_ctx = None
+
+        tokens = self.token_norm(self.team_transformer(torch.cat([own_in, opp_in], dim=1)))
+        own_tok = tokens[:, :6, :]
+        opp_tok = tokens[:, 6:, :]
+        flat_h = self.team_flat_proj(tokens.reshape(N, -1))
+        pool_h = torch.cat([
+            own_tok.mean(dim=1), own_tok.max(dim=1).values,
+            opp_tok.mean(dim=1), opp_tok.max(dim=1).values,
+        ], dim=-1)
+
+        hist_h = self.hist_proj(self.hist_step_proj(obs_dict['turn_history']).reshape(N, -1))
+        am = obs_dict['action_mem']
+        am_inv = torch.cat([am[:, 0:4].sum(dim=-1, keepdim=True), am[:, 4:]], dim=-1)
+        cat = torch.cat([w_e, e_e, obs_dict['global_feats'], am_inv, hist_h, flat_h, pool_h], dim=-1)
+        return self.res_block(self.fusion(cat)), own_tok
 
 
 def build_model_v3(arch: str = 'v3_2', **kwargs) -> nn.Module:
@@ -1202,20 +1434,48 @@ def build_model_v3(arch: str = 'v3_2', **kwargs) -> nn.Module:
         return UniversalBattleACV3(**kwargs)
     if arch == 'v3_2':
         return UniversalBattleACV32(**kwargs)
-    raise ValueError(f'未知 V3 模型架构: {arch}')
+    if arch == 'v4':
+        return UniversalBattleACV4(**kwargs)
+    raise ValueError(f'未知 V3/V4 模型架构: {arch}')
 
 
-def load_actor_bundle_v3(path: str | Path, device: str | torch.device = 'cpu'):
+def load_actor_bundle_v3(
+    path: str | Path,
+    device: str | torch.device = 'cpu',
+    *,
+    target_arch: str | None = None,
+):
     ckpt = torch.load(str(path), map_location=device, weights_only=False)
     cfg = dict(ckpt.get('config', {}))
     sd = ckpt.get('actor_state_dict')
     if sd is None:
         sd = ckpt.get('model', ckpt)
-    arch = ckpt.get('arch') or ('v3_2' if ('d_model' in cfg or any('team_transformer' in k for k in sd)) else 'v3_1')
+    src_arch = ckpt.get('arch') or (
+        'v4' if any(k.startswith('mech_adapter.') for k in sd)
+        else ('v3_2' if ('d_model' in cfg or any('team_transformer' in k for k in sd)) else 'v3_1')
+    )
+    arch = target_arch or src_arch
     model = build_model_v3(arch, **cfg).to(device)
-    model.load_state_dict(sd, strict=False)
+    res = model.load_state_dict(sd, strict=False)
+
+    # 显式 missing / unexpected key 白名单校验（禁止盲目 strict=False 掩盖结构错误）
+    allow_missing_prefixes = ('value_head.', 'public_value_head.')
+    if src_arch == 'v3_2' and arch == 'v4':
+        allow_missing_prefixes = allow_missing_prefixes + ('mech_adapter.',)
+    bad_missing = [k for k in res.missing_keys if not k.startswith(allow_missing_prefixes)]
+    bad_unexpected = [k for k in res.unexpected_keys if not k.startswith(('public_value_head.',))]
+    if bad_missing or bad_unexpected:
+        raise RuntimeError(
+            f'权重加载白名单校验失败 (src={src_arch}, dst={arch}): '
+            f'bad_missing={bad_missing[:10]}, bad_unexpected={bad_unexpected[:10]}'
+        )
+
     model.has_trained_value = any(k.startswith('value_head.') for k in sd)
     model.public_value_head = None
     model.has_public_value = False
+    model.obs_version = ckpt.get('obs_version', 'b99' if arch == 'v4' else 'legacy')
+    model.schema_hash = ckpt.get('schema_hash', B99_SCHEMA_HASH if arch == 'v4' else '')
+    model.mechanism_vocab_hash = ckpt.get('mechanism_vocab_hash', MECHANISM_VOCAB_HASH if arch == 'v4' else '')
+    model.base_checkpoint_sha256 = ckpt.get('base_checkpoint_sha256', '')
     model.eval()
     return model

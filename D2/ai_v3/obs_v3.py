@@ -36,6 +36,7 @@ from ai_v3.panel_infer_v3 import (
     PanelInferV3,
     stage_multiplier,
 )
+from ai_v3.mechanisms99 import extract_b99_mechanisms as _EXTRACT_B99
 from ai_v3.skill_meta_v3 import SKILL_SEMANTIC_DIM, get_skill_semantic
 import ladder
 import pets
@@ -175,14 +176,15 @@ def read_realtime_mechanisms(game, side: int, slot: int, turns_on_field: int = 0
     # 4) 常见专属资源（归一化到 [0, 1]）
     douqi = min(1.0, max(0.0, float(mem.get('douqi', 0) or 0)) / 100.0)
     baiduo = min(1.0, max(0.0, float(mem.get('baiduo', 0) or 0)) / 5.0)
-    if version not in ('legacy', 'b95'):
+    if version not in ('legacy', 'b95', 'b99'):
         raise ValueError(version)
-    mana_cap = 4.0 if version == 'b95' else 10.0
+    base_ver = 'b95' if version == 'b99' else version
+    mana_cap = 4.0 if base_ver == 'b95' else 10.0
     mana = min(1.0, max(0.0, float(mem.get('mana', 0) or 0)) / mana_cap)
     gangqi = min(1.0, max(0.0, float(mem.get('gangqi', 0) or 0)) / 6.0)
     melody = min(1.0, max(0.0, float(mem.get('melody', 0) or 0)) / 6.0)
     gongming = min(1.0, max(0.0, float(mem.get('gongming', mem.get('resonance', 0)) or 0)) / 4.0)
-    hunt_mark = min(1.0, max(0.0, float((loc if version == 'b95' else mem).get('hunt_mark', 0) or 0)) / 8.0)
+    hunt_mark = min(1.0, max(0.0, float((loc if base_ver == 'b95' else mem).get('hunt_mark', 0) or 0)) / 8.0)
     generic_res = min(
         1.0,
         max(
@@ -219,11 +221,33 @@ def _opp_public_specs(game, opp_side: int) -> list[tuple[str, tuple[int, ...]] |
     return specs
 
 
+def _can_safely_infer_speed(game, slot0: int, slot1: int) -> bool:
+    """仅当无法通过血脉/技能/临时修正改写先手档位时，才允许按行动顺序收窄速度区间。"""
+    from pets.base import PetPlugin
+    base_pb = getattr(PetPlugin, 'priority_bonus', None)
+    base_fpb = getattr(PetPlugin, 'foe_priority_adjust', None)
+    for s, sl in ((0, slot0), (1, slot1)):
+        pet = game.spec[s][sl]
+        pl = pets.get_plugin(pet.name)
+        if pl is not None:
+            if getattr(type(pl), 'priority_bonus', None) is not base_pb:
+                return False
+            if getattr(type(pl), 'foe_priority_adjust', None) is not base_fpb:
+                return False
+        subj = game.battle.teams[s].members[sl]
+        mods = getattr(subj, 'modifiers', None) or {}
+        if mods.get('先手'):
+            return False
+    return True
+
+
 @dataclass
 class EventTrackerV3:
     """V3.1 公开事件追踪器：维护 8 回合历史（区分换出/换入血量）、在场回合数、动作记忆与双向 O(1) 面板反推。"""
 
     turns_on_field: list[int] = field(default_factory=lambda: [0, 0])
+    same_target_turns: list[int] = field(default_factory=lambda: [0, 0])
+    pair_matchup_total: list[dict[tuple[int, int], int]] = field(default_factory=lambda: [{}, {}])
     history: list[deque] = field(default_factory=lambda: [deque(maxlen=HISTORY_LEN), deque(maxlen=HISTORY_LEN)])
     last_own_action: list[int] = field(default_factory=lambda: [-1, -1])
     last_opp_public_action: list[int] = field(default_factory=lambda: [-1, -1])
@@ -236,6 +260,8 @@ class EventTrackerV3:
 
     def reset(self, game) -> None:
         self.turns_on_field = [0, 0]
+        self.same_target_turns = [0, 0]
+        self.pair_matchup_total = [{}, {}]
         self.history = [deque(maxlen=HISTORY_LEN), deque(maxlen=HISTORY_LEN)]
         self.last_own_action = [-1, -1]
         self.last_opp_public_action = [-1, -1]
@@ -291,6 +317,17 @@ class EventTrackerV3:
                 self.turns_on_field[s] = 0
             elif not is_replacement:
                 self.turns_on_field[s] += 1
+
+        # 可观察跨回合对位计数（任意一方换宠时重置同目标连续对位计数）
+        if switched[0] or switched[1]:
+            self.same_target_turns = [0, 0]
+        elif not is_replacement:
+            self.same_target_turns[0] += 1
+            self.same_target_turns[1] += 1
+            k01 = (active_before[0], active_before[1])
+            k10 = (active_before[1], active_before[0])
+            self.pair_matchup_total[0][k01] = self.pair_matchup_total[0].get(k01, 0) + 1
+            self.pair_matchup_total[1][k10] = self.pair_matchup_total[1].get(k10, 0) + 1
 
         # 从公开事件提取先后手、命中、暴击、克制、抵抗、公开动作
         first_side = None
@@ -436,7 +473,12 @@ class EventTrackerV3:
                     if k0 < len(own_skills_before[0]) and k1 < len(own_skills_before[1]):
                         p0 = int(getattr(own_skills_before[0][k0], 'priority', 8))
                         p1 = int(getattr(own_skills_before[1][k1], 'priority', 8))
-                        if p0 == p1 and not game.fields.weather.active and not game.fields.environment.active:
+                        if (
+                            p0 == p1
+                            and not game.fields.weather.active
+                            and not game.fields.environment.active
+                            and _can_safely_infer_speed(game, active_before[0], active_before[1])
+                        ):
                             s0_mult = stage_multiplier(own_stages_before[0].get('速度', 0))
                             s1_mult = stage_multiplier(own_stages_before[1].get('速度', 0))
                             spd0_eff = float(game.spec[0][active_before[0]].speed) * s0_mult
@@ -684,7 +726,10 @@ def compute_matchup_6x6(game, side: int) -> list[list[list[float]]]:
 
 
 def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None, *, version='legacy') -> dict:
-    """提取 V3.1 明牌 6v6 零泄露公开观测。"""
+    """提取 V3.1/V4 明牌 6v6 零泄露公开观测（支持 legacy / b95 / b99）。"""
+    if version not in ('legacy', 'b95', 'b99'):
+        raise ValueError(f'未知观测版本: {version}')
+    base_ver = 'b95' if version == 'b99' else version
     opp = 1 - side
     w = game.fields.weather
     e = game.fields.environment
@@ -735,7 +780,7 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
         tm = game.battle.teams[t_side]
         for idx in range(6):
             if idx < len(tm.members):
-                p_id, t_id, ty_id, sk_ids, sk_sem, sf = _encode_slot_v3(game, side, t_side, idx, t_turns, version=version)
+                p_id, t_id, ty_id, sk_ids, sk_sem, sf = _encode_slot_v3(game, side, t_side, idx, t_turns, version=base_ver)
             else:
                 p_id, t_id, ty_id = 0, 0, [0, 0]
                 sk_ids = [0, 0, 0, 0]
@@ -805,7 +850,7 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
                 type_mult_norm = 0.25
         used_last = 1.0 if (last_own_act == sk_idx and consec_key is not None and consec_key[0] == own_act_idx) else 0.0
         repeat_ge2 = 1.0 if (consec_key == (own_act_idx, sk_idx) and consec_cnt >= 2) else 0.0
-        sem = get_skill_semantic(int(sk.sid), sk, version=version)
+        sem = get_skill_semantic(int(sk.sid), sk, version=base_ver)
         active_skill_ids.append(SKILL_VOCAB.get(int(sk.sid), 0))
         active_skill_feats.append([
             is_phys, is_mag, is_status, power_norm, pp_ratio, pp_zero,
@@ -824,7 +869,7 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
 
     turn_history = tracker.get_history_matrix(side) if tracker is not None else zero_history()
 
-    return {
+    out = {
         'global_ids': global_ids,
         'global_feats': global_feats,
         'own_pet_ids': own_p,
@@ -846,3 +891,6 @@ def extract_public_obs_v3(game, side: int, tracker: EventTrackerV3 | None = None
         'turn_history': turn_history,
         'matchup_6x6': compute_matchup_6x6(game, side),
     }
+    if version == 'b99':
+        out.update(_EXTRACT_B99(game, side, tracker))
+    return out

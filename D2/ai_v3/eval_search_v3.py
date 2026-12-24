@@ -99,9 +99,12 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         max_turns=cfg['max_turns'],
         use_pbrs=False,
         record_log=cfg.get('record_log', False),
+        obs_version=cfg.get('obs_version', 'legacy'),
         seed=g_seed,
     )
     pubs, _, masks = env.reset(seed=g_seed)
+    opp_obs_ver = cfg.get('opp_obs_version', 'legacy')
+    subj_obs_ver = cfg.get('obs_version', 'legacy')
     team0_names = [p.name for p in env.game.spec[0]]
     team1_names = [p.name for p in env.game.spec[1]]
 
@@ -156,6 +159,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             public_value_head=_WORKER_STATE.get('opp_pv_head'),
             cover_moves=bool(cfg.get('opp_cover_moves', False)),
             development=cfg.get('opp_development', 'off'),
+            obs_version=opp_obs_ver,
             seed=opp_seed,
         )
         opp_search_agent.reset()
@@ -265,7 +269,9 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
                 if o_info.get('value_source'):
                     opp_val_sources[str(o_info['value_source'])] += 1
         else:
-            o_o = collate_public_obs_v3([pubs[opp_side]], device='cpu')
+            from ai_v3.obs_v3 import extract_public_obs_v3
+            o_o_raw = pubs[opp_side] if opp_obs_ver == subj_obs_ver else extract_public_obs_v3(g, opp_side, env.tracker, version=opp_obs_ver)
+            o_o = collate_public_obs_v3([o_o_raw], device='cpu')
             mk_o = torch.tensor([masks[opp_side]], dtype=torch.bool, device='cpu')
             act_o, _, _, h_opp, _ = opp_model.act(o_o, None, mk_o, h_opp, deterministic=True)
             a_opp = int(act_o.item())
@@ -595,6 +601,7 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'opp_cover_moves': bool(getattr(args, 'opp_cover_moves', False)),
         'coupled_seeds': bool(getattr(args, 'coupled_seeds', False)),
         'obs_version': getattr(args, 'obs_version', 'legacy'),
+        'opp_obs_version': getattr(args, 'opp_obs_version', 'legacy'),
         'top_k_me': args.top_k_me,
         'top_k_opp_moves': args.top_k_opp_moves,
         'top_k_opp_switches': args.top_k_opp_switches,
@@ -607,7 +614,11 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
 
 def _ablation_suffix(cfg):
     mode = cfg.get('development', 'off')
-    return (('_allmoves' if cfg['cover_moves'] else '') + ('_b95' if cfg['obs_version'] == 'b95' else '')
+    ov = cfg.get('obs_version', 'legacy')
+    oov = cfg.get('opp_obs_version', 'legacy')
+    return (('_allmoves' if cfg['cover_moves'] else '')
+            + ('_' + ov if ov != 'legacy' else '')
+            + ('_opp_' + oov if oov != 'legacy' else '')
             + ('_' + mode if mode != 'off' else '')
             + ('_coupled' if cfg.get('coupled_seeds', False) else ''))
 
@@ -656,8 +667,8 @@ def run_benchmark(args):
         print(f'[Warn] 未找到 v3_1 权重 ({args.v3_1_checkpoint})，跳过 v3_1 对抗')
         opps = [o for o in opps if o != 'v3_1']
 
-    if args.no_search and (args.obs_version != 'legacy' or getattr(args, 'development', None) not in (None, 'off')):
-        raise ValueError('观测和候选消融只适用于搜索')
+    if args.no_search and getattr(args, 'development', None) not in (None, 'off'):
+        raise ValueError('development 消融只适用于搜索')
     seeds = fixed_eval_seeds(args.games, args.eval_seed)
     sides = (0, 1) if args.swapped_sides else (0,)
     use_search = not args.no_search
@@ -756,7 +767,8 @@ def parse_args(argv=None):
                    help='对手方根搜索追加全部合法技能（默认关闭，保持历史基准口径）')
     p.add_argument('--coupled-seeds', action='store_true', default=False,
                    help='同种子 S0/S1 换边局使用镜像耦合的战斗与信念随机流，降低评估方差')
-    p.add_argument('--obs-version', choices=('legacy', 'b95'), default='legacy', help='仅主方搜索观测')
+    p.add_argument('--obs-version', choices=('legacy', 'b95', 'b99'), default='legacy', help='主方观测版本')
+    p.add_argument('--opp-obs-version', choices=('legacy', 'b95', 'b99'), default='legacy', help='对手观测版本')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)
     p.add_argument('--max-turns', type=int, default=100)

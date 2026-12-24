@@ -157,6 +157,8 @@ class LadderBattleEnvV3:
         self.randomize_skills = randomize_skills
         self.exact_cost = exact_cost
         self.record_log = record_log
+        if obs_version not in ('legacy', 'b95', 'b99'):
+            raise ValueError(f'未知观测版本: {obs_version}')
         self.obs_version = obs_version
         self.rng = random.Random(seed)
         self.game: ManualGame | None = None
@@ -490,6 +492,7 @@ def _worker_loop_v3(conn, cfg: dict):
         jitter_pct=cfg['jitter_pct'],
         shuffle_lead=cfg['shuffle_lead'],
         exact_cost=cfg['exact_cost'],
+        obs_version=cfg.get('obs_version', 'legacy'),
         seed=cfg['seed'],
     )
     coach = HeuristicBotV2(seed=cfg['seed'] + 1009)
@@ -554,7 +557,10 @@ class SubprocLadderVecEnvV3:
         jitter_pct: float = 0.0,
         shuffle_lead: bool = False,
         exact_cost: bool = True,
+        obs_version: str = 'legacy',
     ):
+        if obs_version not in ('legacy', 'b95', 'b99'):
+            raise ValueError(f'未知观测版本: {obs_version}')
         self.num_envs = num_envs
         ctx = mp.get_context('spawn')
         self._conns = []
@@ -570,6 +576,7 @@ class SubprocLadderVecEnvV3:
                 'jitter_pct': jitter_pct,
                 'shuffle_lead': shuffle_lead,
                 'exact_cost': exact_cost,
+                'obs_version': obs_version,
                 'seed': base_seed + i * 9973,
             }
             p = ctx.Process(target=_worker_loop_v3, args=(child_conn, cfg), daemon=True)

@@ -1,4 +1,5 @@
-"""V3.5 搜索蒸馏数据格式、自动场景打标与无损分片读写工具（纯 NumPy + JSON, allow_pickle=False）。"""
+"""V3.5/V4 搜索蒸馏数据格式、自动场景打标与无损分片读写工具（纯 NumPy + JSON, allow_pickle=False）。"""
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -7,10 +8,61 @@ import numpy as np
 
 from ai_v2.bots_v2 import HeuristicBotV2
 from ai_v3.env_v3 import LadderBattleEnvV3
+from ai_v3.mechanisms99 import B99_BOOL_KEYS, B99_FLOAT_KEYS, B99_SCHEMA_HASH, MECHANISM_VOCAB_HASH
 from ai_v3.obs_v3 import ACTION_DIM, extract_public_obs_v3
 from ai_v3.search_v3 import SearchAgentV3
 
 SCHEMA_VERSION = 'v3_5_distill_1'
+SCHEMA_VERSION_V4 = 'v4_b99_1'
+VALID_OBS_VIEWS = ('legacy', 'b95', 'b99')
+_ROOT_HASH_KEYS = (
+    'global_ids', 'global_feats', 'own_pet_ids', 'opp_pet_ids',
+    'own_slot_feats', 'opp_slot_feats', 'action_mem', 'turn_history',
+)
+
+
+def compute_public_root_hash(obs_dict: dict) -> str:
+    """对同一行动前公开根局面的版本无关核心字段做规范化 SHA-256（16 位 hex）。
+    注意：排除 slot_feats[52:60]（resources 段），因 legacy 与 b95/b99 对 mana_cap/hunt_mark 编码口径不同。
+    """
+    payload = {}
+    for k in _ROOT_HASH_KEYS:
+        if k not in obs_dict:
+            continue
+        if k in ('own_slot_feats', 'opp_slot_feats'):
+            # 保留 [0:52] (基础/五维/公开装备/异常/强化/实时保护) 与 [60:80] (4×5 技能动态)
+            payload[k] = [row[:52] + row[60:] for row in obs_dict[k]]
+        else:
+            payload[k] = obs_dict[k]
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]
+
+
+def _obs_field_dtype(obs_key: str):
+    if obs_key.endswith('_ids'):
+        return np.int64
+    if obs_key.endswith('_known') or obs_key.endswith('_applicable'):
+        return np.bool_
+    return np.float32
+
+
+def _validate_b99_masks_in_obs(obs_dict: dict, label: str = 'b99') -> None:
+    for fk in B99_FLOAT_KEYS:
+        if fk not in obs_dict:
+            continue
+        kk = fk + '_known'
+        ak = fk + '_applicable'
+        v = np.asarray(obs_dict[fk], dtype=np.float32)
+        k = np.asarray(obs_dict[kk], dtype=np.bool_)
+        a = np.asarray(obs_dict[ak], dtype=np.bool_)
+        if v.shape != k.shape or v.shape != a.shape:
+            raise ValueError(f'{label}.{fk} shape 不一致: {v.shape} vs {k.shape} vs {a.shape}')
+        if (~a & k).any():
+            raise ValueError(f'{label}.{fk} 出现非法 mask (applicable=0, known=1)')
+        if (a & ~k).any() and not bool((v[a & ~k] == 0.0).all()):
+            raise ValueError(f'{label}.{fk} 在 (applicable=1, known=0) 处存在非零值')
+        if (~a).any() and not bool((v[~a] == 0.0).all()):
+            raise ValueError(f'{label}.{fk} 在 (applicable=0, known=0) 处存在非零值')
 
 
 def detect_scene_tags(game, side: int, search_info: dict) -> list[str]:
@@ -69,8 +121,23 @@ def build_distill_record(
     orig_scene_tags: list[str] | None = None,
     pre_scene_tags: list[str] | None = None,
     nash_source: str | None = None,
+    obs_views: dict[str, dict] | None = None,
+    game_id: int | None = None,
+    pair_id: int | None = None,
+    split_group: int | None = None,
+    viewer_side: int = 0,
+    public_root_hash: str | None = None,
+    terminal_reason: str | None = None,
+    opp_legal_mask: list[bool] | None = None,
+    opp_searched_mask: list[bool] | None = None,
+    supervision_valid: bool | None = None,
+    forecast_aborted: bool = False,
+    budget_aborted: bool = False,
+    wall_over_budget: bool = False,
+    invalid_cells: int = 0,
+    development_reverted: bool = False,
 ) -> dict[str, Any]:
-    """构建单条严格对齐的 V3.5 搜索蒸馏样本记录（兼容非监督占位步以保持 GRU 时序连续）。"""
+    """构建单条严格对齐的 V3.5/V4 搜索蒸馏样本记录（兼容非监督占位步以保持 GRU 时序连续）。"""
     opp_nash_probs: list[float] | None = None
     me_evs: list[float] | None = None
     worlds_done: int | None = None
@@ -108,12 +175,56 @@ def build_distill_record(
         if search_info.get('worlds_done') is not None:
             worlds_done = int(search_info['worlds_done'])
 
+    if opp_searched_mask is None:
+        osm = [False] * ACTION_DIM
+        for oid in opp_ids:
+            if 0 <= oid < ACTION_DIM:
+                osm[oid] = True
+    else:
+        osm = [bool(x) for x in opp_searched_mask]
+
+    if opp_legal_mask is None:
+        olm = list(osm)
+    else:
+        olm = [bool(x) for x in opp_legal_mask]
+
+    eff_pre_tags = list(pre_scene_tags) if pre_scene_tags is not None else (list(scene_tags) if scene_tags is not None else ['natural'])
+    eff_root_hash = public_root_hash if public_root_hash is not None else compute_public_root_hash(obs)
+    eff_sim_errs = int(search_info.get('sim_errs', 0))
+    eff_timed_out = bool(search_info.get('timed_out', False))
+    eff_budget_aborted = bool(budget_aborted or search_info.get('budget_aborted', False))
+    eff_wall_over = bool(wall_over_budget or search_info.get('wall_over_budget', False))
+    eff_forecast_aborted = bool(forecast_aborted or search_info.get('forecast_aborted', False))
+    eff_invalid_cells = int(invalid_cells or search_info.get('invalid_cells', 0))
+    eff_dev_reverted = bool(development_reverted or search_info.get('development_reverted', False))
+
+    if supervision_valid is None:
+        eff_sup_valid = bool(
+            supervise_search
+            and eff_sim_errs == 0
+            and eff_invalid_cells == 0
+            and not eff_timed_out
+            and not eff_budget_aborted
+            and (worlds_done is None or worlds_done >= 1)
+            and opp_nash_probs is not None
+        )
+    else:
+        eff_sup_valid = bool(supervision_valid)
+
     rec = {
         'obs': obs,
         'episode_id': int(episode_id),
         'step_idx': int(step_idx),
+        'game_id': int(episode_id if game_id is None else game_id),
+        'pair_id': int(episode_id if pair_id is None else pair_id),
+        'split_group': int(episode_id if split_group is None else split_group),
+        'viewer_side': int(viewer_side),
+        'public_root_hash': eff_root_hash,
+        'terminal_reason': terminal_reason,
         'legal_mask': lm,
         'searched_mask': sm,
+        'opp_legal_mask': olm,
+        'opp_searched_mask': osm,
         'me_action_ids': me_ids,
         'opp_action_ids': opp_ids,
         'payoff_matrix': pm,
@@ -128,18 +239,27 @@ def build_distill_record(
         'executed_action': None if executed_action is None else int(executed_action),
         'opp_actual_act': int(opp_actual_act),
         'supervise_search': bool(supervise_search),
+        'supervision_valid': eff_sup_valid,
         'scene_tags': list(scene_tags) if scene_tags is not None else ['natural'],
+        'scene_tags_pre': eff_pre_tags,
         'post_scene_tags': None if post_scene_tags is None else list(post_scene_tags),
         'orig_scene_tags': None if orig_scene_tags is None else list(orig_scene_tags),
-        'pre_scene_tags': None if pre_scene_tags is None else list(pre_scene_tags),
+        'pre_scene_tags': list(eff_pre_tags),
         'nash_source': nash_source,
         'worlds_done': worlds_done,
         'world_payoff_matrices': world_payoff_matrices,
         'final_outcome': None if final_outcome is None else float(final_outcome),
-        'sim_errs': int(search_info.get('sim_errs', 0)),
-        'timed_out': bool(search_info.get('timed_out', False)),
+        'sim_errs': eff_sim_errs,
+        'timed_out': eff_timed_out,
+        'forecast_aborted': eff_forecast_aborted,
+        'budget_aborted': eff_budget_aborted,
+        'wall_over_budget': eff_wall_over,
+        'invalid_cells': eff_invalid_cells,
+        'development_reverted': eff_dev_reverted,
         'did_depth2': bool(search_info.get('did_depth2', False)),
     }
+    if obs_views is not None:
+        rec['obs_views'] = obs_views
     validate_distill_record(rec)
     return rec
 
@@ -160,9 +280,32 @@ def validate_distill_record(rec: dict[str, Any], *, tol: float = 1e-4) -> None:
         raise ValueError(f'mask 长度必须为 {ACTION_DIM}')
     if len(sp) != ACTION_DIM or len(rp) != ACTION_DIM or len(op) != ACTION_DIM:
         raise ValueError(f'probs 长度必须为 {ACTION_DIM}')
+    if 'opp_legal_mask' in rec and len(rec['opp_legal_mask']) != ACTION_DIM:
+        raise ValueError(f'opp_legal_mask 长度必须为 {ACTION_DIM}')
+    if 'opp_searched_mask' in rec and len(rec['opp_searched_mask']) != ACTION_DIM:
+        raise ValueError(f'opp_searched_mask 长度必须为 {ACTION_DIM}')
+
+    if 'obs_views' in rec and rec['obs_views'] is not None:
+        views = rec['obs_views']
+        for vn, vobs in views.items():
+            if vn not in VALID_OBS_VIEWS:
+                raise ValueError(f'未知观测视图名: {vn}')
+            if vn == 'b99':
+                _validate_b99_masks_in_obs(vobs, label=f'obs_views.{vn}')
+    elif 'unit_mechanisms' in rec.get('obs', {}):
+        _validate_b99_masks_in_obs(rec['obs'], label='obs')
 
     if not sup:
         return
+
+    if 'opp_searched_mask' in rec and rec['opp_searched_mask'] is not None:
+        expected_osm = [False] * ACTION_DIM
+        for oid in opp_ids:
+            if not (0 <= oid < ACTION_DIM):
+                raise ValueError(f'非法 opp_action_id: {oid}')
+            expected_osm[oid] = True
+        if rec['opp_searched_mask'] != expected_osm:
+            raise ValueError('opp_searched_mask 与 opp_action_ids 不一致')
 
     # searched_mask 与 me_action_ids 严格一致，且必然是 legal_mask 子集
     expected_sm = [False] * ACTION_DIM
@@ -199,8 +342,14 @@ def validate_distill_record(rec: dict[str, Any], *, tol: float = 1e-4) -> None:
             raise ValueError(f'opp_probs 概率和异常: {op_sum}')
 
 
-def save_distill_shard(path: str | Path, records: list[dict[str, Any]], meta: dict | None = None) -> Path:
-    """将蒸馏样本保存为纯 NumPy 压缩分片（变长字段存 JSON，allow_pickle=False）。"""
+def save_distill_shard(
+    path: str | Path,
+    records: list[dict[str, Any]],
+    meta: dict | None = None,
+    *,
+    schema_version: str | None = None,
+) -> Path:
+    """将蒸馏样本保存为纯 NumPy 压缩分片（支持 v3_5_distill_1 与 v4_b99_1 多视图，allow_pickle=False）。"""
     if not records:
         raise ValueError('records 不能为空')
     for rec in records:
@@ -208,11 +357,23 @@ def save_distill_shard(path: str | Path, records: list[dict[str, Any]], meta: di
 
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    obs_keys = list(records[0]['obs'].keys())
+    has_views = bool(records[0].get('obs_views'))
+    use_ver = schema_version or (SCHEMA_VERSION_V4 if has_views else SCHEMA_VERSION)
     payload: dict[str, np.ndarray] = {}
-    for k in obs_keys:
-        arr = np.array([r['obs'][k] for r in records])
-        payload[f'obs_{k}'] = arr.astype(np.int64 if k.endswith('_ids') else np.float32)
+
+    views_list: list[str] = []
+    if use_ver == SCHEMA_VERSION_V4 and has_views:
+        views_list = sorted(records[0]['obs_views'].keys())
+        for vn in views_list:
+            vkeys = list(records[0]['obs_views'][vn].keys())
+            for k in vkeys:
+                arr = np.array([r['obs_views'][vn][k] for r in records])
+                payload[f'obs_{vn}__{k}'] = arr.astype(_obs_field_dtype(k))
+    else:
+        obs_keys = list(records[0]['obs'].keys())
+        for k in obs_keys:
+            arr = np.array([r['obs'][k] for r in records])
+            payload[f'obs_{k}'] = arr.astype(_obs_field_dtype(k))
 
     payload['episode_id'] = np.array([r['episode_id'] for r in records], dtype=np.int64)
     payload['step_idx'] = np.array([r['step_idx'] for r in records], dtype=np.int64)
@@ -242,6 +403,20 @@ def save_distill_shard(path: str | Path, records: list[dict[str, Any]], meta: di
     payload['timed_out'] = np.array([r['timed_out'] for r in records], dtype=bool)
     payload['did_depth2'] = np.array([r['did_depth2'] for r in records], dtype=bool)
 
+    if use_ver == SCHEMA_VERSION_V4:
+        payload['game_id'] = np.array([r.get('game_id', r['episode_id']) for r in records], dtype=np.int64)
+        payload['pair_id'] = np.array([r.get('pair_id', r['episode_id']) for r in records], dtype=np.int64)
+        payload['split_group'] = np.array([r.get('split_group', r['episode_id']) for r in records], dtype=np.int64)
+        payload['viewer_side'] = np.array([r.get('viewer_side', 0) for r in records], dtype=np.int64)
+        payload['opp_legal_mask'] = np.array([r.get('opp_legal_mask', [False] * ACTION_DIM) for r in records], dtype=bool)
+        payload['opp_searched_mask'] = np.array([r.get('opp_searched_mask', [False] * ACTION_DIM) for r in records], dtype=bool)
+        payload['supervision_valid'] = np.array([r.get('supervision_valid', r.get('supervise_search', True)) for r in records], dtype=bool)
+        payload['forecast_aborted'] = np.array([r.get('forecast_aborted', False) for r in records], dtype=bool)
+        payload['budget_aborted'] = np.array([r.get('budget_aborted', False) for r in records], dtype=bool)
+        payload['wall_over_budget'] = np.array([r.get('wall_over_budget', False) for r in records], dtype=bool)
+        payload['invalid_cells'] = np.array([r.get('invalid_cells', 0) for r in records], dtype=np.int64)
+        payload['development_reverted'] = np.array([r.get('development_reverted', False) for r in records], dtype=bool)
+
     var_rows = []
     for r in records:
         row = {
@@ -251,23 +426,44 @@ def save_distill_shard(path: str | Path, records: list[dict[str, Any]], meta: di
             'scene_tags': r['scene_tags'],
             'final_outcome': r['final_outcome'],
         }
-        for opt_k in ('me_evs', 'post_scene_tags', 'orig_scene_tags', 'pre_scene_tags', 'nash_source', 'world_payoff_matrices'):
+        for opt_k in (
+            'me_evs', 'post_scene_tags', 'orig_scene_tags', 'pre_scene_tags',
+            'scene_tags_pre', 'nash_source', 'world_payoff_matrices',
+            'public_root_hash', 'terminal_reason',
+        ):
             if r.get(opt_k) is not None:
                 row[opt_k] = r[opt_k]
         var_rows.append(row)
     payload['var_rows_json'] = np.array(json.dumps(var_rows, ensure_ascii=False))
-    shard_meta = {'schema_version': SCHEMA_VERSION, 'num_records': len(records), **(meta or {})}
+    shard_meta = {'schema_version': use_ver, 'num_records': len(records), **(meta or {})}
+    if use_ver == SCHEMA_VERSION_V4:
+        shard_meta['views'] = views_list
+        shard_meta['b99_schema_hash'] = B99_SCHEMA_HASH
+        shard_meta['mechanism_vocab_hash'] = MECHANISM_VOCAB_HASH
     payload['meta_json'] = np.array(json.dumps(shard_meta, ensure_ascii=False))
     np.savez_compressed(str(out_path), **payload)
     return out_path
 
 
-def load_distill_shard(path: str | Path) -> tuple[list[dict[str, Any]], dict]:
-    """无损回读蒸馏分片（allow_pickle=False）并逐条校验对齐契约。"""
+def load_distill_shard(path: str | Path, *, obs_view: str | None = None) -> tuple[list[dict[str, Any]], dict]:
+    """无损回读蒸馏分片（allow_pickle=False，兼容 v3_5_distill_1 与 v4_b99_1）并逐条校验对齐契约。"""
     data = np.load(str(path), allow_pickle=False)
     meta = json.loads(str(data['meta_json']))
     var_rows = json.loads(str(data['var_rows_json']))
-    obs_keys = [k[4:] for k in data.files if k.startswith('obs_')]
+    is_v4 = (meta.get('schema_version') == SCHEMA_VERSION_V4) or any('__' in k for k in data.files if k.startswith('obs_'))
+    views_map: dict[str, list[str]] = {}
+    if is_v4:
+        for fk in data.files:
+            if fk.startswith('obs_') and '__' in fk:
+                vn, key = fk[4:].split('__', 1)
+                views_map.setdefault(vn, []).append(key)
+        default_view = obs_view or ('b99' if 'b99' in views_map else sorted(views_map.keys())[0])
+        if default_view not in views_map:
+            raise ValueError(f'分片 {path} 不含观测视图 {default_view}，可选: {sorted(views_map.keys())}')
+    else:
+        obs_keys = [k[4:] for k in data.files if k.startswith('obs_')]
+        default_view = None
+
     n = int(data['episode_id'].shape[0])
     opp_act_arr = data['opp_actual_act'] if 'opp_actual_act' in data else np.full((n,), -1, dtype=np.int64)
     sup_arr = data['supervise_search'] if 'supervise_search' in data else np.ones((n,), dtype=bool)
@@ -275,9 +471,30 @@ def load_distill_shard(path: str | Path) -> tuple[list[dict[str, Any]], dict]:
     wdone_arr = data['worlds_done'] if 'worlds_done' in data else None
     has_nash_arr = data['has_opp_nash_probs'] if 'has_opp_nash_probs' in data else None
     nash_arr = data['opp_nash_probs'] if 'opp_nash_probs' in data else None
+    game_arr = data['game_id'] if 'game_id' in data else None
+    pair_arr = data['pair_id'] if 'pair_id' in data else None
+    split_arr = data['split_group'] if 'split_group' in data else None
+    vside_arr = data['viewer_side'] if 'viewer_side' in data else None
+    olm_arr = data['opp_legal_mask'] if 'opp_legal_mask' in data else None
+    osm_arr = data['opp_searched_mask'] if 'opp_searched_mask' in data else None
+    sval_arr = data['supervision_valid'] if 'supervision_valid' in data else None
+    fab_arr = data['forecast_aborted'] if 'forecast_aborted' in data else None
+    bab_arr = data['budget_aborted'] if 'budget_aborted' in data else None
+    wob_arr = data['wall_over_budget'] if 'wall_over_budget' in data else None
+    inv_arr = data['invalid_cells'] if 'invalid_cells' in data else None
+    drv_arr = data['development_reverted'] if 'development_reverted' in data else None
+
     records: list[dict[str, Any]] = []
     for i in range(n):
-        obs = {k: data[f'obs_{k}'][i].tolist() for k in obs_keys}
+        if is_v4:
+            obs_views = {
+                vn: {k: data[f'obs_{vn}__{k}'][i].tolist() for k in keys}
+                for vn, keys in views_map.items()
+            }
+            obs = obs_views[default_view]
+        else:
+            obs_views = None
+            obs = {k: data[f'obs_{k}'][i].tolist() for k in obs_keys}
         vr = var_rows[i]
         op_list = [float(x) for x in data['opp_probs'][i].tolist()]
         exec_v = None if (exec_arr is None or int(exec_arr[i]) < 0) else int(exec_arr[i])
@@ -287,10 +504,17 @@ def load_distill_shard(path: str | Path) -> tuple[list[dict[str, Any]], dict]:
             if (has_nash_arr is not None and nash_arr is not None and bool(has_nash_arr[i]))
             else None
         )
+        ep_i = int(data['episode_id'][i])
         rec = {
             'obs': obs,
-            'episode_id': int(data['episode_id'][i]),
+            'episode_id': ep_i,
             'step_idx': int(data['step_idx'][i]),
+            'game_id': ep_i if game_arr is None else int(game_arr[i]),
+            'pair_id': ep_i if pair_arr is None else int(pair_arr[i]),
+            'split_group': ep_i if split_arr is None else int(split_arr[i]),
+            'viewer_side': 0 if vside_arr is None else int(vside_arr[i]),
+            'public_root_hash': vr.get('public_root_hash'),
+            'terminal_reason': vr.get('terminal_reason'),
             'legal_mask': [bool(x) for x in data['legal_mask'][i].tolist()],
             'searched_mask': [bool(x) for x in data['searched_mask'][i].tolist()],
             'me_action_ids': vr['me_action_ids'],
@@ -307,7 +531,9 @@ def load_distill_shard(path: str | Path) -> tuple[list[dict[str, Any]], dict]:
             'executed_action': exec_v,
             'opp_actual_act': int(opp_act_arr[i]),
             'supervise_search': bool(sup_arr[i]),
+            'supervision_valid': bool(sup_arr[i]) if sval_arr is None else bool(sval_arr[i]),
             'scene_tags': vr['scene_tags'],
+            'scene_tags_pre': vr.get('scene_tags_pre', vr.get('pre_scene_tags', vr['scene_tags'])),
             'post_scene_tags': vr.get('post_scene_tags'),
             'orig_scene_tags': vr.get('orig_scene_tags'),
             'pre_scene_tags': vr.get('pre_scene_tags'),
@@ -317,8 +543,19 @@ def load_distill_shard(path: str | Path) -> tuple[list[dict[str, Any]], dict]:
             'final_outcome': vr['final_outcome'],
             'sim_errs': int(data['sim_errs'][i]),
             'timed_out': bool(data['timed_out'][i]),
+            'forecast_aborted': False if fab_arr is None else bool(fab_arr[i]),
+            'budget_aborted': False if bab_arr is None else bool(bab_arr[i]),
+            'wall_over_budget': False if wob_arr is None else bool(wob_arr[i]),
+            'invalid_cells': 0 if inv_arr is None else int(inv_arr[i]),
+            'development_reverted': False if drv_arr is None else bool(drv_arr[i]),
             'did_depth2': bool(data['did_depth2'][i]),
         }
+        if olm_arr is not None:
+            rec['opp_legal_mask'] = [bool(x) for x in olm_arr[i].tolist()]
+        if osm_arr is not None:
+            rec['opp_searched_mask'] = [bool(x) for x in osm_arr[i].tolist()]
+        if obs_views is not None:
+            rec['obs_views'] = obs_views
         validate_distill_record(rec)
         records.append(rec)
     return records, meta
