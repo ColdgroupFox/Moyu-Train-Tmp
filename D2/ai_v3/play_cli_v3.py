@@ -102,6 +102,10 @@ def parse_args(argv=None):
     p.add_argument('--depth', type=int, default=1)
     p.add_argument('--worlds', type=int, default=3)
     p.add_argument('--solver', choices=('regret', 'expected'), default='regret')
+    p.add_argument('--cover-moves', dest='cover_moves', action='store_true', default=True, help='根搜索追加全部合法技能（默认开启）')
+    p.add_argument('--no-cover-moves', dest='cover_moves', action='store_false', help='关闭根搜索全技能覆盖')
+    p.add_argument('--development', choices=('off', 'progress', 'forecast', 'routes'), default=None,
+                   help='发育估值模式（depth=1 时默认 routes）')
     p.add_argument('--team0', type=str, default='0', help='meta_teams 索引或 random')
     p.add_argument('--team1', type=str, default='1', help='meta_teams 索引或 random')
     p.add_argument('--seed', type=int, default=10000)
@@ -121,9 +125,16 @@ def main(argv=None) -> int:
 
     model = _load_or_fallback_model(args.checkpoint)
     show_advisor = (args.mode == 'advisor') or args.advisor or (args.dry_run_turns > 0)
-    agent_side0 = SearchAgentV3(model, depth=args.depth, num_worlds=args.worlds, solver=args.solver, seed=args.seed + 11)
+    dev_mode = args.development if args.development is not None else ('routes' if args.depth == 1 else 'off')
+    agent_side0 = SearchAgentV3(
+        model, depth=args.depth, num_worlds=args.worlds, solver=args.solver,
+        cover_moves=args.cover_moves, development=dev_mode, seed=args.seed + 11,
+    )
     agent_side0.reset()
-    ai_opp = SearchAgentV3(model, depth=args.depth, num_worlds=args.worlds, solver=args.solver, seed=args.seed + 29)
+    ai_opp = SearchAgentV3(
+        model, depth=args.depth, num_worlds=args.worlds, solver=args.solver,
+        cover_moves=args.cover_moves, development=dev_mode, seed=args.seed + 29,
+    )
     ai_opp.reset()
     bot_opp = HeuristicBotV2(seed=args.seed + 37)
 

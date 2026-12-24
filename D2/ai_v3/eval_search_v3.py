@@ -105,6 +105,11 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
     team0_names = [p.name for p in env.game.spec[0]]
     team1_names = [p.name for p in env.game.spec[1]]
 
+    coupled = bool(cfg.get('coupled_seeds', False))
+    subj_seed = (g_seed + 777 - subject_side * 131) if coupled else (g_seed + 777 + subject_side * 101)
+    opp_seed = (g_seed + 1555 - opp_side * 131) if coupled else (g_seed + 1555 + opp_side * 103)
+    bot_seed = (g_seed + 1) if coupled else (g_seed + 1 + opp_side * 17)
+
     search_agent = None
     h_subj = None
     if use_search:
@@ -121,16 +126,16 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             value_nn_weight=cfg['value_nn_weight'],
             public_value_weight=float(cfg.get('public_value_weight', 0.0) or 0.0),
             public_value_head=_WORKER_STATE.get('pv_head'),
-            cover_moves=cfg.get('cover_moves', False),
-            development=cfg.get('development', 'off'),
+            cover_moves=bool(cfg.get('cover_moves', True)),
+            development=cfg.get('development', 'routes'),
             obs_version=cfg.get('obs_version', 'legacy'),
-            seed=g_seed + 777 + subject_side * 101,
+            seed=subj_seed,
         )
         search_agent.reset()
     else:
         h_subj = model.init_hidden(1, device='cpu')
 
-    bot = HeuristicBotV2(seed=g_seed + 1 + opp_side * 17) if opp_kind == 'heuristic' else None
+    bot = HeuristicBotV2(seed=bot_seed) if opp_kind == 'heuristic' else None
     opp_search_agent = None
     if opp_kind == 'opp_search':
         opp_base = _WORKER_STATE.get('opp_model')
@@ -149,7 +154,9 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             value_nn_weight=cfg['value_nn_weight'],
             public_value_weight=float(cfg.get('opp_public_value_weight', 0.0) or 0.0),
             public_value_head=_WORKER_STATE.get('opp_pv_head'),
-            seed=g_seed + 1555 + opp_side * 103,
+            cover_moves=bool(cfg.get('opp_cover_moves', False)),
+            development=cfg.get('opp_development', 'off'),
+            seed=opp_seed,
         )
         opp_search_agent.reset()
         opp_model = None
@@ -311,6 +318,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         'public_value_sha256': _WORKER_STATE.get('pv_sha', ''),
         'public_value_weight': float(cfg.get('public_value_weight', 0.0) or 0.0),
         'opp_public_value_weight': float(cfg.get('opp_public_value_weight', 0.0) or 0.0),
+        'coupled_seeds': bool(cfg.get('coupled_seeds', False)),
         'use_search': use_search,
         'result': subj_result,
         'winner': 0 if subj_result == 1 else (1 if subj_result == -1 else -1),
@@ -557,6 +565,16 @@ def _run_batch(cfg: dict, tasks: list[tuple[str, int, bool, int]], workers: int)
 
 
 def _base_cfg(args, *, record_log: bool = False) -> dict:
+    no_search = bool(getattr(args, 'no_search', False))
+    dev_arg = getattr(args, 'development', None)
+    if dev_arg is None:
+        if no_search or args.depth != 1 or args.public_value_weight > 0.0 or args.value_nn_weight > 0.0:
+            dev_resolved = 'off'
+        else:
+            dev_resolved = 'routes'
+    else:
+        dev_resolved = dev_arg
+    cover_resolved = False if no_search else bool(getattr(args, 'cover_moves', True))
     return {
         'checkpoint': args.checkpoint,
         'opp_checkpoint': args.opp_checkpoint,
@@ -571,8 +589,11 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'max_turns': args.max_turns,
         'depth': args.depth,
         'worlds': args.worlds,
-        'development': getattr(args, 'development', 'off'),
-        'cover_moves': getattr(args, 'cover_moves', False),
+        'development': dev_resolved,
+        'cover_moves': cover_resolved,
+        'opp_development': getattr(args, 'opp_development', 'off'),
+        'opp_cover_moves': bool(getattr(args, 'opp_cover_moves', False)),
+        'coupled_seeds': bool(getattr(args, 'coupled_seeds', False)),
         'obs_version': getattr(args, 'obs_version', 'legacy'),
         'top_k_me': args.top_k_me,
         'top_k_opp_moves': args.top_k_opp_moves,
@@ -587,7 +608,8 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
 def _ablation_suffix(cfg):
     mode = cfg.get('development', 'off')
     return (('_allmoves' if cfg['cover_moves'] else '') + ('_b95' if cfg['obs_version'] == 'b95' else '')
-            + ('_' + mode if mode != 'off' else ''))
+            + ('_' + mode if mode != 'off' else '')
+            + ('_coupled' if cfg.get('coupled_seeds', False) else ''))
 
 
 def run_seed_review(args):
@@ -634,7 +656,7 @@ def run_benchmark(args):
         print(f'[Warn] 未找到 v3_1 权重 ({args.v3_1_checkpoint})，跳过 v3_1 对抗')
         opps = [o for o in opps if o != 'v3_1']
 
-    if args.no_search and (args.cover_moves or args.obs_version != 'legacy' or getattr(args, 'development', 'off') != 'off'):
+    if args.no_search and (args.obs_version != 'legacy' or getattr(args, 'development', None) not in (None, 'off')):
         raise ValueError('观测和候选消融只适用于搜索')
     seeds = fixed_eval_seeds(args.games, args.eval_seed)
     sides = (0, 1) if args.swapped_sides else (0,)
@@ -722,9 +744,18 @@ def parse_args(argv=None):
     p.add_argument('--expected-sha256', type=str, default='')
     p.add_argument('--expected-opp-sha256', type=str, default='')
     p.add_argument('--solver', choices=('regret', 'expected'), default='regret')
-    p.add_argument('--development', choices=('off','progress','forecast','routes'), default='off',
-                   help='主方发育估值，仅支持 depth=1 且价值头关闭')
-    p.add_argument('--cover-moves', action='store_true', help='仅主方根搜索追加全部合法技能')
+    p.add_argument('--development', choices=('off', 'progress', 'forecast', 'routes'), default=None,
+                   help='主方发育估值（depth=1 且价值头关闭时默认 routes）')
+    p.add_argument('--opp-development', choices=('off', 'progress', 'forecast', 'routes'), default='off',
+                   help='对手方发育估值（默认 off，保持历史基准口径）')
+    p.add_argument('--cover-moves', dest='cover_moves', action='store_true', default=True,
+                   help='主方根搜索追加全部合法技能（默认开启）')
+    p.add_argument('--no-cover-moves', dest='cover_moves', action='store_false',
+                   help='关闭主方根搜索全技能覆盖，用于复现原版 H 组')
+    p.add_argument('--opp-cover-moves', dest='opp_cover_moves', action='store_true', default=False,
+                   help='对手方根搜索追加全部合法技能（默认关闭，保持历史基准口径）')
+    p.add_argument('--coupled-seeds', action='store_true', default=False,
+                   help='同种子 S0/S1 换边局使用镜像耦合的战斗与信念随机流，降低评估方差')
     p.add_argument('--obs-version', choices=('legacy', 'b95'), default='legacy', help='仅主方搜索观测')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)

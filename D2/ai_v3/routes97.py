@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from ai_v3.development96 import milestones
+from ai_v3.development96 import milestones, unit_weight
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ def advance(before, after, field_hit):
             or (before.marked and not before.locked and after.locked)):
         return 1.
     if before.marked and field_hit:
-        return .75
+        return .95
     if after.songs < 3 and after.melody > before.melody:
         return min(1., .8 + .2*(after.melody-before.melody-1))
     if not before.marked and after.half > before.half:
@@ -73,14 +73,40 @@ def window(g, side):
     key = milestones(g, side)[own.active]
     if not (key.get('to_song') is not None or 'to_pluck' in key or 'injected' in key):
         return 'no_track'
+    foe_off_boost = max(int(foe.front.stages.get('攻击', 0) or 0), int(foe.front.stages.get('魔攻', 0) or 0))
+    if foe_off_boost >= 3:
+        # 已有可锁强/兑现标记时保留路线评估（便于反制高强化核）；纯发育窗口则视为紧急
+        mem = g.memory[side][own.active]
+        foe_key = str(foe.active)
+        has_counter_mark = bool(
+            mem.get('foe_buds', {}).get(foe_key, {}).get('plucked')
+            or mem.get('gangqi_targets', {}).get(foe_key, 0) > 0
+        )
+        if not has_counter_mark:
+            return 'urgent'
     return ''
 
 
-def rescue(own, after):
+def rescue(own, after, *, weights=None):
     """Fraction restored to the same living bench units already at risk."""
-    return min(.04, .04*sum(max(0, after.members[k].hp - p.hp)/p.maximum
-                           for k,p in enumerate(own.members)
-                           if k != own.active and 0 < p.hp < .15*p.maximum))
+    total = 0.0
+    for k, p in enumerate(own.members):
+        if k == own.active or not (0 < p.hp < .15 * p.maximum):
+            continue
+        aft = after.members[k]
+        if aft.hp <= p.hp:
+            continue
+        gain = (aft.hp - p.hp) / max(1, p.maximum)
+        if weights is None:
+            total += gain
+        else:
+            w = float(weights[k])
+            aft_r = aft.hp / max(1, p.maximum)
+            safe_bonus = 0.50 if aft_r >= 0.60 else 0.0
+            urg = 1.40 if p.hp < 0.05 * p.maximum else 1.0
+            total += w * urg * (gain + safe_bonus)
+    cap = .04 if weights is None else .08
+    return min(cap, .04 * total)
 
 
 def safe_leaf(g, side, actor, terminal, pending):
@@ -110,6 +136,7 @@ def project(agent, root, side, worlds, moves, replies, prior, deadline, field_hi
     viable = np.zeros(shape, dtype=bool)
     credit = np.zeros(shape)
     board = root.common_field()
+    ally_weights = [unit_weight(root, side, k) for k in range(len(own.members))] if why == 'ally' else None
     paths = {}
     can_build = milestones(root, side)[actor].get('to_song') is not None
     for w, leaves in enumerate(worlds):
@@ -124,7 +151,7 @@ def project(agent, root, side, worlds, moves, replies, prior, deadline, field_hi
                 continue
             viable[w,i,j] = True
             if why == 'ally':
-                credit[w,i,j] = rescue(own, leaf.battle.teams[side])
+                credit[w,i,j] = rescue(own, leaf.battle.teams[side], weights=ally_weights)
                 continue
             target = other.active
             before = ledger(root, side, actor, target)

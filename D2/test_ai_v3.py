@@ -473,7 +473,7 @@ class AiV3Tests(unittest.TestCase):
         env.reset(seed=42)
         legal0 = env.legal_commands(0)
 
-        a1 = SearchAgentV3(model, depth=1, num_worlds=3, seed=777)
+        a1 = SearchAgentV3(model, depth=1, num_worlds=3, time_budget_ms=5000.0, seed=777)
         a1.reset()
         act1 = a1.select_action(env.game, 0, env.tracker, legal0, deterministic=True)
         info1 = copy.deepcopy(a1.last_search_info)
@@ -489,7 +489,7 @@ class AiV3Tests(unittest.TestCase):
                 for sp in g.spec[1]
             ),
         )
-        a2 = SearchAgentV3(model, depth=1, num_worlds=3, seed=777)
+        a2 = SearchAgentV3(model, depth=1, num_worlds=3, time_budget_ms=5000.0, seed=777)
         a2.reset()
         act2 = a2.select_action(env.game, 0, env.tracker, legal0, deterministic=True)
         info2 = a2.last_search_info

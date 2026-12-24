@@ -391,7 +391,7 @@ def _boost_threat(stages: dict, hp_ratio: float) -> float:
     """对存活前排正物攻/魔攻强化施加凸威胁惩罚（+3..+6 推队核权重陡升）。"""
     if hp_ratio <= 0.0:
         return 0.0
-    atk_s = max(0, int(stages.get('物攻', 0) or 0))
+    atk_s = max(0, int(stages.get('攻击', 0) or 0))
     mag_s = max(0, int(stages.get('魔攻', 0) or 0))
     spd_s = max(0, int(stages.get('速度', 0) or 0))
     top_off = max(atk_s, mag_s)
@@ -846,9 +846,9 @@ class SearchAgentV3:
         public_value_weight: float = 0.0,
         public_value_head: torch.nn.Module | None = None,
         store_leaf_components: bool = False,
-        cover_moves: bool = False,
+        cover_moves: bool = True,
         obs_version: str = 'legacy',
-        development: str = 'off',
+        development: str | None = None,
     ):
         self.model = model
         self.device = torch.device(device)
@@ -856,9 +856,11 @@ class SearchAgentV3:
         self.depth = max(1, min(2, int(depth)))
         self.num_worlds = max(1, int(num_worlds))
         self.top_k_me = max(1, int(top_k_me))
+        if development is None:
+            development = 'routes' if (self.depth == 1 and not public_value_weight and not value_nn_weight) else 'off'
         if development not in ('off', 'progress', 'forecast', 'routes'):
             raise ValueError(development)
-        if development != 'off' and (depth != 1 or public_value_weight or value_nn_weight):
+        if development != 'off' and (self.depth != 1 or public_value_weight or value_nn_weight):
             raise ValueError('development requires depth=1 and tactical leaves')
         self.development = development
         self.cover_moves = cover_moves

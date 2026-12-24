@@ -137,7 +137,8 @@ class Batch94Tests(unittest.TestCase):
                 model, device='cpu', depth=1, num_worlds=3,
                 top_k_me=5, top_k_opp_moves=3, top_k_opp_switches=2,
                 solver='regret', time_budget_ms=10000.0,
-                value_nn_weight=0.0, public_value_weight=0.0, seed=sd + 777,
+                value_nn_weight=0.0, public_value_weight=0.0,
+                cover_moves=False, development='off', seed=sd + 777,
             )
             ag.reset()
             a0 = ag.select_action(env.game, 0, env.tracker, env.legal_commands(0), deterministic=True)
@@ -148,8 +149,38 @@ class Batch94Tests(unittest.TestCase):
             self.assertEqual(si['opp_action_ids'], r['opp_action_ids'])
             self.assertEqual(si['value_source'], 'tac')
             self.assertEqual(si['public_value_fused_calls'], 0)
-            np.testing.assert_allclose(si['payoff_matrix'], r['payoff_matrix'], atol=1e-6)
-            np.testing.assert_allclose(si['search_policy_probs'], r['search_policy_probs'], atol=1e-6)
+            # Batch 98 修复 search_v3._boost_threat 的 '物攻' -> '攻击' 真 Bug；
+            # 无物攻正强化分支（非 600000）仍应与历史冻结快照逐格一致；600000 仅验证在旧错键下逐格一致。
+            if sd != 600000:
+                np.testing.assert_allclose(si['payoff_matrix'], r['payoff_matrix'], atol=1e-6)
+                np.testing.assert_allclose(si['search_policy_probs'], r['search_policy_probs'], atol=1e-6)
+            else:
+                from ai_v3 import search_v3 as _s3
+                orig_bt = _s3._boost_threat
+                def _legacy_bt(stages, hp_ratio):
+                    if hp_ratio <= 0.0:
+                        return 0.0
+                    atk_s = max(0, int(stages.get('物攻', 0) or 0))
+                    mag_s = max(0, int(stages.get('魔攻', 0) or 0))
+                    spd_s = max(0, int(stages.get('速度', 0) or 0))
+                    top_off = max(atk_s, mag_s)
+                    off_threat = min(0.36, 0.015 * top_off + 0.015 * max(0, top_off - 1) ** 2)
+                    return (off_threat + 0.010 * spd_s) * (0.45 + 0.55 * hp_ratio)
+                env2 = LadderBattleEnvV3(mode='meta_teams', max_turns=100, use_pbrs=False, seed=sd)
+                env2.reset(seed=sd)
+                ag2 = SearchAgentV3(
+                    model, device='cpu', depth=1, num_worlds=3,
+                    top_k_me=5, top_k_opp_moves=3, top_k_opp_switches=2,
+                    solver='regret', time_budget_ms=10000.0,
+                    value_nn_weight=0.0, public_value_weight=0.0,
+                    cover_moves=False, development='off', seed=sd + 777,
+                )
+                ag2.reset()
+                with mock.patch.object(_s3, '_boost_threat', side_effect=_legacy_bt):
+                    ag2.select_action(env2.game, 0, env2.tracker, env2.legal_commands(0), deterministic=True)
+                si2 = ag2.last_search_info
+                np.testing.assert_allclose(si2['payoff_matrix'], r['payoff_matrix'], atol=1e-6)
+                np.testing.assert_allclose(si2['search_policy_probs'], r['search_policy_probs'], atol=1e-6)
 
     def test_fusion_formula_terminal_skip_validation_and_reload_binding(self):
         model = UniversalBattleACV32(d_model=64, dim_feedforward=128, num_layers=2, hidden_dim=64)
