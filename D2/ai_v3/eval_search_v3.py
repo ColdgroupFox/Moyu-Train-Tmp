@@ -142,6 +142,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             opp_prior_smooth=bool(cfg.get('opp_prior_smooth', False)),
             opp_style_adapt=bool(cfg.get('opp_style_adapt', False)),
             pp_tactics=bool(cfg.get('pp_tactics', False)),
+            selective_ply2=bool(cfg.get('selective_ply2', False)),
             seed=subj_seed,
         )
         search_agent.reset()
@@ -176,6 +177,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
             opp_prior_smooth=bool(cfg.get('opp_opp_prior_smooth', False)),
             opp_style_adapt=bool(cfg.get('opp_opp_style_adapt', False)),
             pp_tactics=bool(cfg.get('opp_pp_tactics', False)),
+            selective_ply2=bool(cfg.get('opp_selective_ply2', False)),
             seed=opp_seed,
         )
         opp_search_agent.reset()
@@ -201,6 +203,7 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
     subj_worlds_done_sum = subj_search_calls = 0
     opp_worlds_done_sum = opp_search_calls = 0
     subj_fused_calls = opp_fused_calls = 0
+    subj_sp2_used = subj_sp2_aborted = 0
     subj_nonterm_leaves = subj_terminal_leaves = 0
     subj_val_sources: Counter = Counter()
     opp_val_sources: Counter = Counter()
@@ -239,6 +242,8 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
                 if s_info.get('wall_over_budget'):
                     subj_wall_over_budget += 1
                 subj_fused_calls += int(s_info.get('public_value_fused_calls', 0))
+                subj_sp2_used += int(bool(s_info.get('selective_ply2_used', False)))
+                subj_sp2_aborted += int(bool(s_info.get('selective_ply2_aborted', False)))
                 subj_nonterm_leaves += int(s_info.get('public_value_nonterm_leaves', 0))
                 subj_terminal_leaves += int(s_info.get('public_value_terminal_leaves', 0))
                 if s_info.get('value_source'):
@@ -380,6 +385,8 @@ def _run_one_game(args: tuple[str, int, bool, int]) -> dict:
         'opp_search_calls': opp_search_calls,
         'subj_fused_calls': subj_fused_calls,
         'opp_fused_calls': opp_fused_calls,
+        'subj_sp2_used': subj_sp2_used,
+        'subj_sp2_aborted': subj_sp2_aborted,
         'subj_nonterm_leaves': subj_nonterm_leaves,
         'subj_terminal_leaves': subj_terminal_leaves,
         'subj_value_sources': dict(subj_val_sources),
@@ -545,6 +552,7 @@ def _summarize(rows: list[dict]) -> dict:
         'guard_no_visible_gain_rate': guard_counts['no_visible_gain'] / max(1, act_steps),
         'repeat_noop_guard_rate': round(noop_g / max(1, act_steps), 4),
         'avg_search_ms': round(float(np.mean(all_ms)), 2) if s_cnt else 0.0,
+        'median_search_ms': round(float(np.median(all_ms)), 2) if s_cnt else 0.0,
         'p95_search_ms': round(float(np.percentile(all_ms, 95)), 2) if s_cnt else 0.0,
         'subj_sim_errs': sum(r.get('subj_sim_errs', 0) for r in rows),
         'opp_sim_errs': sum(r.get('opp_sim_errs', 0) for r in rows),
@@ -565,6 +573,8 @@ def _summarize(rows: list[dict]) -> dict:
         'opp_worlds_hist': dict(sorted(opp_wh.items())),
         'subj_fused_calls': sum(r.get('subj_fused_calls', 0) for r in rows),
         'opp_fused_calls': sum(r.get('opp_fused_calls', 0) for r in rows),
+        'subj_sp2_used': sum(r.get('subj_sp2_used', 0) for r in rows),
+        'subj_sp2_aborted': sum(r.get('subj_sp2_aborted', 0) for r in rows),
         'subj_nonterm_leaves': sum(r.get('subj_nonterm_leaves', 0) for r in rows),
         'subj_terminal_leaves': sum(r.get('subj_terminal_leaves', 0) for r in rows),
         'subj_value_sources': dict(subj_val_src),
@@ -638,6 +648,8 @@ def _base_cfg(args, *, record_log: bool = False) -> dict:
         'opp_opp_style_adapt': bool(getattr(args, 'opp_opp_style_adapt', False)),
         'pp_tactics': bool(getattr(args, 'pp_tactics', False)),
         'opp_pp_tactics': bool(getattr(args, 'opp_pp_tactics', False)),
+        'selective_ply2': bool(getattr(args, 'selective_ply2', False)),
+        'opp_selective_ply2': bool(getattr(args, 'opp_selective_ply2', False)),
         'record_log': record_log,
     }
 
@@ -659,6 +671,8 @@ def _ablation_suffix(cfg):
         + ('_opp_osa' if cfg.get('opp_opp_style_adapt', False) else '')
         + ('_ppt' if cfg.get('pp_tactics', False) else '')
         + ('_opp_ppt' if cfg.get('opp_pp_tactics', False) else '')
+        + ('_sp2' if cfg.get('selective_ply2', False) else '')
+        + ('_opp_sp2' if cfg.get('opp_selective_ply2', False) else '')
         + ('_pvmid' if (float(cfg.get('public_value_weight', 0.0) or 0.0) > 0.0 and cfg.get('public_value_worlds', 'all') == 'mid') else '')
         + ('_opp_pvmid' if (float(cfg.get('opp_public_value_weight', 0.0) or 0.0) > 0.0 and cfg.get('opp_public_value_worlds', 'all') == 'mid') else '')
     )
@@ -828,6 +842,8 @@ def parse_args(argv=None):
     p.add_argument('--opp-opp-style-adapt', action='store_true', default=False, help='对手方启用零泄漏局内对手风格自适应（默认关闭）')
     p.add_argument('--pp-tactics', action='store_true', default=False, help='主方启用 Batch 104 对称 PP 归零封锁价值与前排枯竭滞留惩罚（默认关闭）')
     p.add_argument('--opp-pp-tactics', action='store_true', default=False, help='对手方启用 Batch 104 对称 PP 归零封锁价值与前排枯竭滞留惩罚（默认关闭）')
+    p.add_argument('--selective-ply2', action='store_true', default=False, help='主方启用 Batch 105 选择性对称纯引擎 2-ply 续演（默认关闭）')
+    p.add_argument('--opp-selective-ply2', action='store_true', default=False, help='对手方启用 Batch 105 选择性对称纯引擎 2-ply 续演（默认关闭）')
     p.add_argument('--time-budget-ms', type=float, default=250.0)
     p.add_argument('--workers', type=int, default=6)
     p.add_argument('--max-turns', type=int, default=100)

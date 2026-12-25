@@ -847,6 +847,222 @@ def _smart_switch_score(
     return score
 
 
+def _cond_switch_probs(own_probs: np.ndarray, cmds: list[str]) -> dict[str, float]:
+    """零前向成本还原条件换宠头概率 P_sw(s_k | switch)，绕开塌缩的 gate_head。"""
+    sw_cmds = [c for c in cmds if c.startswith('s')]
+    if not sw_cmds:
+        return {}
+    raw = [max(0.0, float(own_probs[action_to_idx(c)])) for c in sw_cmds]
+    total = float(sum(raw))
+    if total > 1e-30:
+        return {c: v / total for c, v in zip(sw_cmds, raw)}
+    u = 1.0 / len(sw_cmds)
+    return {c: u for c in sw_cmds}
+
+
+def _rank_ply2_own_moves(
+    game,
+    side: int,
+    legal_cmds: list[str],
+    *,
+    top_k: int = 3,
+    pp_tactics: bool = False,
+) -> list[str]:
+    """纯公开信息 2-ply 己方留场动作初排（零神经网络前向、零泄漏、严格镜像对称）。"""
+    stay_cmds = [c for c in legal_cmds if c.startswith('m') and len(c) == 2 and c[1].isdigit()]
+    if not stay_cmds:
+        return sorted(legal_cmds)[:max(1, top_k)]
+    opp = 1 - side
+    own_team = game.battle.teams[side]
+    opp_team = game.battle.teams[opp]
+    own_front = own_team.front
+    opp_front = opp_team.front
+    own_pet = game.spec[side][own_team.active]
+    opp_pet = game.spec[opp][opp_team.active]
+    opp_types = tuple(opp_pet.types[:2]) if opp_pet.types else ()
+    own_hp_r = max(0.0, own_front.hp) / max(1, own_front.maximum)
+    opp_off_boost = max(
+        int(opp_front.stages.get('攻击', 0) or 0),
+        int(opp_front.stages.get('魔攻', 0) or 0),
+    )
+    opp_pos_total = sum(max(0, int(v or 0)) for v in opp_front.stages.values())
+    m_own = read_realtime_mechanisms(game, side, own_team.active, 0)
+    is_imm = bool(m_own.get('is_immune_now'))
+    opp_has_low_pp = any(0 < int(x) <= 5 for x in game.pp[opp][opp_team.active][:4])
+
+    scored = []
+    for c in stay_cmds:
+        k = int(c[1])
+        score = 0.85
+        if k < len(own_pet.skills):
+            sk = own_pet.skills[k]
+            sid = int(sk.sid)
+            pw = int(getattr(sk, 'power', 0) or 0)
+            sem = get_skill_semantic(sid, sk)
+            if pw > 0:
+                if getattr(sk, 'fixed_formula', False):
+                    rel = 1.0
+                else:
+                    try:
+                        rel = float(type_relation(getattr(sk, 'element', None) or '普通', opp_types))
+                    except Exception:
+                        rel = 1.0
+                prio = int(getattr(sk, 'priority', 8) or 8)
+                score = 1.0 + (pw / 100.0) * rel * 1.4 + (0.30 if prio >= 11 else 0.0)
+            if (opp_off_boost >= 2 or opp_pos_total >= 3) and is_clear_boost_skill(sid):
+                score += 2.6
+            if (not is_imm) and is_guard_skill(sid):
+                score += 1.4
+            if own_hp_r <= 0.65 and len(sem) > 16 and sem[16] > 0.5:
+                score += 1.5
+            if pp_tactics and opp_has_low_pp and len(sem) > 13 and sem[13] > 0.5:
+                score += 1.35
+            if pw <= 0 and ((len(sem) > 11 and sem[11] > 0.5) or (len(sem) > 17 and sem[17] > 0.5)):
+                score = max(score, 1.05)
+        scored.append((round(float(score), 9), c))
+    scored.sort(reverse=True)
+    return [c for _, c in scored[:max(1, top_k)]]
+
+
+def _should_trigger_selective_ply2(
+    game,
+    side: int,
+    a_me: list[str],
+    ev_me: np.ndarray,
+) -> tuple[bool, str]:
+    """纯公开条件触发门控（严格零泄漏、镜像对称）。"""
+    stay_idxs = [i for i, c in enumerate(a_me) if not c.startswith('s')]
+    sw_idxs = [i for i, c in enumerate(a_me) if c.startswith('s')]
+    if not sw_idxs or not stay_idxs:
+        return False, 'no_choice'
+    opp = 1 - side
+    own_team = game.battle.teams[side]
+    opp_team = game.battle.teams[opp]
+    own_front = own_team.front
+    opp_front = opp_team.front
+    own_pet = game.spec[side][own_team.active]
+    opp_pet = game.spec[opp][opp_team.active]
+    own_hp_r = max(0.0, own_front.hp) / max(1, own_front.maximum)
+    own_off_boost = max(
+        int(own_front.stages.get('攻击', 0) or 0),
+        int(own_front.stages.get('魔攻', 0) or 0),
+    )
+    opp_off_boost = max(
+        int(opp_front.stages.get('攻击', 0) or 0),
+        int(opp_front.stages.get('魔攻', 0) or 0),
+    )
+    front_pp_sum = sum(max(0, int(x)) for x in game.pp[side][own_team.active][:4])
+    if own_off_boost >= 3 and own_hp_r > 0.50 and front_pp_sum > 2 and opp_off_boost < 3:
+        return False, 'own_boost_sweep'
+
+    own_types = tuple(own_pet.types[:2]) if own_pet.types else ()
+    opp_types = tuple(opp_pet.types[:2]) if opp_pet.types else ()
+    own_eff = _max_skill_eff(own_pet, game.pp[side][own_team.active], opp_types) * 4.0
+    opp_eff = _max_skill_eff(opp_pet, game.pp[opp][opp_team.active], own_types) * 4.0
+    own_cost = int(getattr(own_pet, 'cost', 0) or 0)
+    best_stay_ev = max(float(ev_me[i]) for i in stay_idxs)
+    best_sw_ev = max(float(ev_me[i]) for i in sw_idxs)
+
+    if (best_stay_ev - best_sw_ev) < 0.04:
+        return True, 'close_stay_sw'
+    if opp_off_boost >= 3:
+        return True, 'high_opp_boost'
+    if (opp_eff >= 2.0 and own_eff <= 1.0) or (opp_eff >= 1.5 and own_eff <= 0.5):
+        return True, 'bad_matchup'
+    if own_hp_r <= 0.35 or (own_cost >= 3 and own_hp_r <= 0.50):
+        return True, 'core_low_hp'
+    if front_pp_sum <= 2:
+        return True, 'front_pp_low'
+    return False, 'calm_skip'
+
+
+def _ply2_own_options(
+    state2,
+    side: int,
+    legal_cmds: list[str],
+    *,
+    is_after_stay: bool,
+    pp_tactics: bool = False,
+) -> list[str]:
+    """Turn t+1 己方对称 2 动作选项：为受压留场分支保留换走退路，避免不对称留场折价。"""
+    ranked = _rank_ply2_own_moves(state2, side, legal_cmds, top_k=2, pp_tactics=pp_tactics)
+    if not ranked:
+        return sorted(legal_cmds)[:2]
+    m_best = ranked[0]
+    options = [m_best]
+
+    opp = 1 - side
+    own_team = state2.battle.teams[side]
+    opp_team = state2.battle.teams[opp]
+    own_front = own_team.front
+    opp_front = opp_team.front
+    own_pet = state2.spec[side][own_team.active]
+    opp_pet = state2.spec[opp][opp_team.active]
+    hp_r = max(0.0, own_front.hp) / max(1, own_front.maximum)
+    opp_off_boost = max(
+        int(opp_front.stages.get('攻击', 0) or 0),
+        int(opp_front.stages.get('魔攻', 0) or 0),
+    )
+    front_pp_sum = sum(max(0, int(x)) for x in state2.pp[side][own_team.active][:4])
+    own_types = tuple(own_pet.types[:2]) if own_pet.types else ()
+    opp_types = tuple(opp_pet.types[:2]) if opp_pet.types else ()
+    own_eff = _max_skill_eff(own_pet, state2.pp[side][own_team.active], opp_types) * 4.0
+    opp_eff = _max_skill_eff(opp_pet, state2.pp[opp][opp_team.active], own_types) * 4.0
+    under_pressure = (
+        hp_r <= 0.45
+        or opp_off_boost >= 3
+        or front_pp_sum <= 2
+        or (opp_eff >= 2.0 and own_eff <= 1.0)
+    )
+
+    sw_legal = [c for c in legal_cmds if c.startswith('s')]
+    if is_after_stay and under_pressure and sw_legal:
+        sw_best = _best_ply2_replacement(state2, side, pp_tactics=pp_tactics)
+        if sw_best not in options:
+            options.append(sw_best)
+            return options
+
+    # 否则优先选互补的防控/回复/清强留场技
+    stay_rest = [c for c in legal_cmds if c.startswith('m') and c != m_best and c[1:].isdigit()]
+    defensive = []
+    for c in stay_rest:
+        k = int(c[1])
+        if k < len(own_pet.skills):
+            sk = own_pet.skills[k]
+            sid = int(sk.sid)
+            sem = get_skill_semantic(sid, sk)
+            if is_guard_skill(sid) or is_clear_boost_skill(sid) or (len(sem) > 16 and sem[16] > 0.5):
+                defensive.append(c)
+    if defensive:
+        defensive.sort()
+        options.append(defensive[0])
+    elif len(ranked) >= 2:
+        options.append(ranked[1])
+    return options[:2]
+
+
+def _best_ply2_replacement(game, p_side: int, *, pp_tactics: bool = False) -> str:
+    """阵亡补位单步公开最优替补（同分按命令名打破平局，严格镜像对称）。"""
+    legal = _legal_cmds_for(game, p_side)
+    if not legal:
+        return 'wait'
+    if len(legal) == 1:
+        return legal[0]
+    foe = 1 - p_side
+    foe_pet = game.spec[foe][game.battle.teams[foe].active]
+    foe_pps = game.pp[foe][game.battle.teams[foe].active]
+    foe_types = tuple(foe_pet.types[:2]) if foe_pet.types else ()
+
+    def _key(c: str):
+        if c.startswith('s') and c[1:].isdigit():
+            sl = int(c[1:])
+            pp_ok = 1 if (not pp_tactics or sum(max(0, int(x)) for x in game.pp[p_side][sl][:4]) > 0) else 0
+            return (pp_ok, round(float(_smart_switch_score(game, p_side, sl, foe_pet, foe_pps, foe_types)), 9), c)
+        return (0, -999.0, c)
+
+    return max(legal, key=_key)
+
+
 def _select_own_candidates(
     game,
     side: int,
@@ -858,6 +1074,7 @@ def _select_own_candidates(
     full_cover_threshold: int = 6,
     smart_switch_candidates: bool = False,
     pp_tactics: bool = False,
+    selective_ply2: bool = False,
 ) -> tuple[list[str], np.ndarray]:
     """裁剪己方候选动作：
     - 阵亡补位、关键残局（任一方存活 <=2）、或合法动作数 <= full_cover_threshold 时全量覆盖；
@@ -927,7 +1144,22 @@ def _select_own_candidates(
             sl = int(cmd[1:])
             return 1 if sum(max(0, int(x)) for x in game.pp[side][sl][:4]) > 0 else 0
 
-        if smart_switch_candidates:
+        if selective_ply2:
+            cond_sw = _cond_switch_probs(own_probs, sw_cmds)
+            sw_ranked = sorted(
+                sw_cmds,
+                key=lambda c: (
+                    _bench_pp_ok(c),
+                    round(
+                        2.5 * float(cond_sw.get(c, 0.0))
+                        + _smart_switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types),
+                        9,
+                    ),
+                    c,
+                ),
+                reverse=True,
+            )
+        elif smart_switch_candidates:
             sw_ranked = sorted(
                 sw_cmds,
                 key=lambda c: (
@@ -1177,6 +1409,7 @@ class SearchAgentV3:
         opp_prior_smooth: bool = False,
         opp_style_adapt: bool = False,
         pp_tactics: bool = False,
+        selective_ply2: bool = False,
     ):
         self.model = model
         self.device = torch.device(device)
@@ -1240,6 +1473,7 @@ class SearchAgentV3:
         self.opp_prior_smooth = bool(opp_prior_smooth)
         self.opp_style_adapt = bool(opp_style_adapt)
         self.pp_tactics = bool(pp_tactics)
+        self.selective_ply2 = bool(selective_ply2)
         self.opp_style_tracker = OpponentStyleTracker()
         self.store_leaf_components = bool(store_leaf_components)
         self.has_opp_head = hasattr(model, 'act_with_opp_preds')
@@ -1553,6 +1787,213 @@ class SearchAgentV3:
         return out, 'tac', meta
 
     @torch.no_grad()
+    def _apply_selective_ply2(
+        self,
+        game,
+        side: int,
+        leaves_w0: list,
+        a_me: list[str],
+        p_me: np.ndarray,
+        a_opp: list[str],
+        p_opp: np.ndarray,
+        own_probs: np.ndarray,
+        payoff: np.ndarray,
+        x_strat: np.ndarray,
+        y_strat: np.ndarray,
+        ev_me: np.ndarray,
+        *,
+        prior_bonus: np.ndarray | None,
+        develop: bool,
+        reverted: bool,
+        deadline: float,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict]:
+        """在中心世界对 Top-2 留场技能 + Top-2 主动换宠做纯引擎 2-ply 对称续演（零 NN 前向）。"""
+        m, n = len(a_me), len(a_opp)
+        info = {'enabled': True, 'used': False, 'aborted': False, 'steps': 0, 'expanded_me': [], 'reason': 'init'}
+        triggered, trig_reason = _should_trigger_selective_ply2(game, side, a_me, ev_me)
+        info['reason'] = trig_reason
+        if not triggered:
+            return payoff, x_strat, y_strat, ev_me, info
+        if time.perf_counter() + 0.020 >= deadline:
+            info['aborted'] = True
+            info['reason'] = 'budget_skip'
+            return payoff, x_strat, y_strat, ev_me, info
+
+        cond_sw = _cond_switch_probs(own_probs, a_me)
+        stay_idxs = [i for i, c in enumerate(a_me) if not c.startswith('s')]
+        sw_idxs = [i for i, c in enumerate(a_me) if c.startswith('s')]
+        stay_idxs.sort(key=lambda i: (round(float(ev_me[i]), 9), a_me[i]), reverse=True)
+        sw_idxs.sort(
+            key=lambda i: (round(float(ev_me[i]) + 0.08 * float(cond_sw.get(a_me[i], 0.0)), 9), a_me[i]),
+            reverse=True,
+        )
+        exp_stay = stay_idxs[:2]
+        exp_sw = sw_idxs[:2]
+        exp_me = exp_stay + exp_sw
+        if not exp_me:
+            return payoff, x_strat, y_strat, ev_me, info
+        info['expanded_me'] = [a_me[i] for i in exp_me]
+
+        opp_idxs = list(range(n))
+        opp_idxs.sort(
+            key=lambda j: (round(0.5 * float(p_opp[j]) + 0.5 * float(y_strat[j]), 9), a_opp[j]),
+            reverse=True,
+        )
+        exp_opp = opp_idxs[:2]
+        if not exp_opp:
+            return payoff, x_strat, y_strat, ev_me, info
+
+        root_dev_pair = dev96.pair(game, side) if (develop and not reverted) else None
+
+        def eval_leaf_fn(leaf_g) -> float:
+            v = evaluate_state_v3(leaf_g, side, pp_tactics=self.pp_tactics)
+            if root_dev_pair is not None and not self._is_terminal_leaf(leaf_g):
+                extra = dev96.adjustment(root_dev_pair, dev96.pair(leaf_g, side))
+                v = max(-0.92, min(0.92, v + extra))
+            return float(v)
+
+        ply2_base_seed = self.seed + side * 131 + game.turn * 7001
+        delta_2: dict[tuple[int, int], float] = {}
+        steps = 0
+
+        for i in exp_me:
+            for j in exp_opp:
+                if time.perf_counter() >= deadline:
+                    info['aborted'] = True
+                    info['steps'] = steps
+                    return payoff, x_strat, y_strat, ev_me, info
+                leaf1 = leaves_w0[i * n + j]
+                if leaf1 is None:
+                    info['aborted'] = True
+                    info['steps'] = steps
+                    return payoff, x_strat, y_strat, ev_me, info
+                if self._is_terminal_leaf(leaf1):
+                    delta_2[(i, j)] = 0.0
+                    continue
+
+                v1_w0 = eval_leaf_fn(leaf1)
+                pend1 = _pending_sides(leaf1)
+                if pend1:
+                    state2 = _fast_copy_game_shell(leaf1)
+                    state2.rng = random.Random(ply2_base_seed + (i + 1) * 193 + (j + 1) * 53 + 1)
+                    c0 = _best_ply2_replacement(state2, 0, pp_tactics=self.pp_tactics) if 0 in pend1 else 'wait'
+                    c1 = _best_ply2_replacement(state2, 1, pp_tactics=self.pp_tactics) if 1 in pend1 else 'wait'
+                    try:
+                        _step_sim_with_tracker(state2, None, c0, c1)
+                        steps += 1
+                    except Exception:
+                        info['aborted'] = True
+                        info['steps'] = steps
+                        return payoff, x_strat, y_strat, ev_me, info
+                    if self._is_terminal_leaf(state2):
+                        delta_2[(i, j)] = max(-0.35, min(0.35, eval_leaf_fn(state2) - v1_w0))
+                        continue
+                else:
+                    state2 = leaf1
+
+                me2_legal = _legal_cmds_for(state2, side)
+                opp2_legal = _legal_cmds_for(state2, 1 - side)
+                if not me2_legal or not opp2_legal:
+                    delta_2[(i, j)] = max(-0.35, min(0.35, eval_leaf_fn(state2) - v1_w0))
+                    continue
+
+                me2 = _ply2_own_options(
+                    state2, side, me2_legal,
+                    is_after_stay=(not a_me[i].startswith('s')),
+                    pp_tactics=self.pp_tactics,
+                )
+                opp2_probs_all = _heuristic_opp_action_probs(state2, 1 - side, opp2_legal)
+                opp2_ranked = sorted(
+                    opp2_legal,
+                    key=lambda c: (round(float(opp2_probs_all[action_to_idx(c)]), 9), c),
+                    reverse=True,
+                )
+                opp2 = opp2_ranked[:2]
+                mat2 = np.zeros((len(me2), len(opp2)), dtype=np.float64)
+
+                for ci, cm2 in enumerate(me2):
+                    for cj, co2 in enumerate(opp2):
+                        if time.perf_counter() >= deadline:
+                            info['aborted'] = True
+                            info['steps'] = steps
+                            return payoff, x_strat, y_strat, ev_me, info
+                        child = _fast_copy_game_shell(state2)
+                        child.rng = random.Random(
+                            ply2_base_seed + (i + 1) * 193 + (j + 1) * 53 + (ci + 1) * 17 + (cj + 1) * 7
+                        )
+                        c0, c1 = (cm2, co2) if side == 0 else (co2, cm2)
+                        try:
+                            _step_sim_with_tracker(child, None, c0, c1)
+                            mat2[ci, cj] = eval_leaf_fn(child)
+                            steps += 1
+                        except Exception:
+                            info['aborted'] = True
+                            info['steps'] = steps
+                            return payoff, x_strat, y_strat, ev_me, info
+
+                p_me2 = np.ones(len(me2), dtype=np.float64) / len(me2)
+                p_opp2 = np.array([max(1e-6, float(opp2_probs_all[action_to_idx(c)])) for c in opp2], dtype=np.float64)
+                p_opp2 /= max(1e-12, float(p_opp2.sum()))
+                x2, _, ev2 = solve_simultaneous_game(mat2, p_me2, p_opp2, solver=self.solver, iters=15)
+                v2 = float(x2 @ ev2)
+                delta_2[(i, j)] = max(-0.35, min(0.35, v2 - v1_w0))
+
+        beta = 0.18
+        payoff2 = payoff.copy()
+        exp_me_set = set(exp_me)
+        exp_opp_set = set(exp_opp)
+        exp_opp_stay = [j for j in exp_opp if not a_opp[j].startswith('s')]
+
+        # 1) 已展开格
+        for i in exp_me:
+            for j in exp_opp:
+                payoff2[i, j] = max(-0.98, min(0.98, float(payoff2[i, j]) + beta * delta_2[(i, j)]))
+
+        # 2) 未展开的敌方留场列防伪逃逸（阻尼均值 0.5*beta）
+        if exp_opp_stay:
+            for i in exp_me:
+                avg_d = float(np.mean([delta_2[(i, k)] for k in exp_opp_stay]))
+                for j in range(n):
+                    if j not in exp_opp_set and not a_opp[j].startswith('s'):
+                        payoff2[i, j] = max(-0.98, min(0.98, float(payoff2[i, j]) + 0.5 * beta * avg_d))
+
+        # 3) 未展开己方行负漂移守卫
+        for i in range(m):
+            if i in exp_me_set:
+                continue
+            peer_rows = exp_sw if a_me[i].startswith('s') else exp_stay
+            if not peer_rows:
+                continue
+            for j in exp_opp:
+                drift = min(0.0, float(np.mean([delta_2[(r, j)] for r in peer_rows])))
+                if drift:
+                    payoff2[i, j] = max(-0.98, min(0.98, float(payoff2[i, j]) + beta * drift))
+            if exp_opp_stay:
+                drift_s = min(0.0, float(np.mean([delta_2[(r, k)] for r in peer_rows for k in exp_opp_stay])))
+                if drift_s:
+                    for j in range(n):
+                        if j not in exp_opp_set and not a_opp[j].startswith('s'):
+                            payoff2[i, j] = max(-0.98, min(0.98, float(payoff2[i, j]) + 0.5 * beta * drift_s))
+
+        x2_fin, y2_fin, ev2_fin = solve_simultaneous_game(
+            payoff2, p_me, p_opp, solver=self.solver, iters=self.regret_iters,
+            prior_bonus=prior_bonus,
+        )
+        old_best = max(range(m), key=lambda i: (round(float(x_strat[i]), 6), float(ev_me[i]), float(p_me[i])))
+        new_best = max(range(m), key=lambda i: (round(float(x2_fin[i]), 6), float(ev2_fin[i]), float(p_me[i])))
+        if new_best != old_best:
+            both_stay = (not a_me[old_best].startswith('s')) and (not a_me[new_best].startswith('s'))
+            min_margin = 0.025 if both_stay else 0.005
+            if float(ev2_fin[new_best] - ev2_fin[old_best]) < min_margin:
+                info['steps'] = steps
+                info['reason'] = 'reverted_noise_stay' if both_stay else 'reverted_noise_sw'
+                return payoff, x_strat, y_strat, ev_me, info
+
+        info['used'] = True
+        info['steps'] = steps
+        return payoff2, x2_fin, y2_fin, ev2_fin, info
+
+    @torch.no_grad()
     def _expand_depth2_branch(
         self,
         sim_g,
@@ -1700,6 +2141,11 @@ class SearchAgentV3:
                 'timed_out': False,
                 'did_depth2': False,
                 'depth2_fallback_to_ply1': False,
+                'selective_ply2_enabled': self.selective_ply2,
+                'selective_ply2_used': False,
+                'selective_ply2_aborted': False,
+                'selective_ply2_steps': 0,
+                'selective_ply2_expanded_me': [],
             }
             return aid
 
@@ -1710,6 +2156,7 @@ class SearchAgentV3:
             full_cover_threshold=self.full_cover_threshold,
             smart_switch_candidates=self.smart_switch_candidates,
             pp_tactics=self.pp_tactics,
+            selective_ply2=self.selective_ply2,
         )
         if self.cover_moves and not pending:
             # Append only. Common matrix rows must keep their original RNG streams.
@@ -1941,6 +2388,42 @@ class SearchAgentV3:
                 payoff, world_mats = base_matrix, base_worlds
                 x_strat, y_strat, ev_me = bx, by, bev
 
+        sp2_info = {
+            'enabled': self.selective_ply2,
+            'used': False,
+            'aborted': False,
+            'steps': 0,
+            'expanded_me': [],
+            'reason': 'disabled' if not self.selective_ply2 else 'skipped',
+        }
+        if (
+            self.selective_ply2
+            and self.depth == 1
+            and not pending
+            and n_worlds_done > 0
+            and not timed_out
+            and not sim_errs
+            and m >= 2
+        ):
+            payoff, x_strat, y_strat, ev_me, sp2_info = self._apply_selective_ply2(
+                game,
+                side,
+                world_leaves[0],
+                a_me,
+                p_me,
+                a_opp,
+                p_opp,
+                own_probs,
+                payoff,
+                x_strat,
+                y_strat,
+                ev_me,
+                prior_bonus=prior_bonus,
+                develop=develop,
+                reverted=reverted,
+                deadline=t0 + self.time_budget_ms / 1000.0,
+            )
+
         if deterministic:
             best_i = best_index(x_strat, ev_me)
         else:
@@ -2046,6 +2529,12 @@ class SearchAgentV3:
             'worlds_done': n_worlds_done,
             'did_depth2': did_depth2,
             'depth2_fallback_to_ply1': depth2_fallback,
+            'selective_ply2_enabled': bool(sp2_info['enabled']),
+            'selective_ply2_used': bool(sp2_info['used']),
+            'selective_ply2_aborted': bool(sp2_info['aborted']),
+            'selective_ply2_steps': int(sp2_info['steps']),
+            'selective_ply2_expanded_me': list(sp2_info['expanded_me']),
+            'selective_ply2_reason': str(sp2_info.get('reason', '')),
             'timed_out': timed_out,
             'budget_aborted': bool(timed_out),
             'wall_over_budget': wall_over_budget,
