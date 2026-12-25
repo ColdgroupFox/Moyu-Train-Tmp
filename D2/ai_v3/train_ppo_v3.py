@@ -226,6 +226,101 @@ ADAPTER_PREFIXES = ('mech_adapter.',)
 GATE_PREFIXES = ('gate_head.',)
 HEAD_PREFIXES = ('gate_head.', 'skill_scorer.', 'switch_scorer.', 'opp_switch_head.', 'opp_action_head.')
 CRITIC_PREFIXES = ('value_head.',)
+# Batch 111: 严格仅解冻策略头 + 纯策略下游 mech_adapter（隔离上游编码器以锁定 feat 与 opp_*_head 输出误差==0.0）
+POLICY_TRAINABLE_PREFIXES = (
+    'gate_head.',
+    'skill_scorer.',
+    'switch_scorer.',
+    'mech_adapter.action_encoder.',
+    'mech_adapter.skill_delta.',
+    'mech_adapter.gate_delta.',
+    'mech_adapter.switch_delta.',
+)
+FREEZE_TRUNK_AND_OPP_TRAINABLE_PREFIXES = POLICY_TRAINABLE_PREFIXES + CRITIC_PREFIXES
+
+
+def set_frozen_modules_eval(model: nn.Module) -> None:
+    """强制所有参数全冻结的子模块处于 eval()（防止 Transformer Dropout 在训练期扰动冻结主干输出）。"""
+    for name, mod in model.named_modules():
+        if not name:
+            continue
+        params = list(mod.parameters(recurse=True))
+        if params and all(not p.requires_grad for p in params):
+            mod.eval()
+
+
+def apply_freeze_trunk_and_opp(model: nn.Module) -> dict:
+    """冻结主干/Transformer/GRU/opp_*_head 与 mech_adapter 上游，仅解冻策略头/策略机制下游与 value_head。"""
+    trainable_names: list[str] = []
+    frozen_names: list[str] = []
+    trainable_params = 0
+    frozen_params = 0
+    by_prefix = {
+        'gate_head': {'tensors': 0, 'params': 0},
+        'skill_scorer': {'tensors': 0, 'params': 0},
+        'switch_scorer': {'tensors': 0, 'params': 0},
+        'mech_adapter_policy': {'tensors': 0, 'params': 0},
+        'value_head': {'tensors': 0, 'params': 0},
+    }
+    for name, p in model.named_parameters():
+        keep = name.startswith(FREEZE_TRUNK_AND_OPP_TRAINABLE_PREFIXES)
+        p.requires_grad_(keep)
+        cnt = int(p.numel())
+        if keep:
+            trainable_names.append(name)
+            trainable_params += cnt
+            if name.startswith('gate_head.'):
+                bucket = 'gate_head'
+            elif name.startswith('skill_scorer.'):
+                bucket = 'skill_scorer'
+            elif name.startswith('switch_scorer.'):
+                bucket = 'switch_scorer'
+            elif name.startswith('mech_adapter.'):
+                bucket = 'mech_adapter_policy'
+            else:
+                bucket = 'value_head'
+            by_prefix[bucket]['tensors'] += 1
+            by_prefix[bucket]['params'] += cnt
+        else:
+            frozen_names.append(name)
+            frozen_params += cnt
+    set_frozen_modules_eval(model)
+    return {
+        'trainable_tensors': len(trainable_names),
+        'trainable_params': trainable_params,
+        'frozen_tensors': len(frozen_names),
+        'frozen_params': frozen_params,
+        'trainable_names': trainable_names,
+        'frozen_names': frozen_names,
+        'trainable_by_prefix': by_prefix,
+    }
+
+
+def capture_frozen_snapshot(model: nn.Module) -> dict[str, torch.Tensor]:
+    """记录全部冻结张量的初始 CPU 副本，供保存前逐比特一致性硬断言使用。"""
+    return {
+        name: p.detach().cpu().clone()
+        for name, p in model.named_parameters()
+        if not p.requires_grad
+    }
+
+
+def assert_frozen_tensors_unchanged(
+    model: nn.Module,
+    frozen_snapshot: dict[str, torch.Tensor],
+    *,
+    context: str = '',
+) -> int:
+    """逐比特校验所有冻结张量未发生任何漂移。"""
+    cur_sd = dict(model.named_parameters())
+    checked = 0
+    for k, ref_t in frozen_snapshot.items():
+        if k not in cur_sd:
+            raise RuntimeError(f'冻结张量缺失 ({context}): {k}')
+        if not torch.equal(cur_sd[k].detach().cpu(), ref_t):
+            raise RuntimeError(f'冻结张量发生漂移 ({context}): {k}')
+        checked += 1
+    return checked
 
 
 def _safe_torch_save(obj, path: Path, *, retries: int = 3, delay_s: float = 1.0) -> None:
@@ -1185,13 +1280,18 @@ def load_init_critic_into_model(model: nn.Module, path: str | Path, device: torc
 
 
 def build_ppo_optimizer(model: nn.Module, args):
-    """未指定分组 LR 时保持单组 Adam(args.lr)；指定任意分组 LR（含 gate_lr）时按组构建 Adam。"""
+    """未指定分组 LR 时保持单组 Adam(args.lr)；指定任意分组 LR（含 gate_lr）时按组构建 Adam。
+    严格仅接收 p.requires_grad == True 的参数，严禁把冻结参数放入优化器。
+    """
     has_grouped = any(
         getattr(args, k, None) is not None
         for k in ('adapter_lr', 'critic_lr', 'heads_lr', 'backbone_lr', 'gate_lr')
     )
     if not has_grouped:
-        return torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5), False
+        trainable = [p for p in model.parameters() if p.requires_grad]
+        if not trainable:
+            raise RuntimeError('build_ppo_optimizer: 没有任何 requires_grad=True 的可训练参数')
+        return torch.optim.Adam(trainable, lr=args.lr, eps=1e-5), False
 
     base_lr = float(args.lr)
     ad_lr = float(args.adapter_lr) if args.adapter_lr is not None else base_lr
@@ -1202,6 +1302,8 @@ def build_ppo_optimizer(model: nn.Module, args):
 
     ad_p, cr_p, hd_p, bb_p, gt_p = [], [], [], [], []
     for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
         if name.startswith(ADAPTER_PREFIXES):
             ad_p.append(p)
         elif name.startswith(CRITIC_PREFIXES):
@@ -1223,6 +1325,8 @@ def build_ppo_optimizer(model: nn.Module, args):
         groups.append({'params': hd_p, 'lr': hd_lr, 'name': 'heads'})
     if bb_p:
         groups.append({'params': bb_p, 'lr': bb_lr, 'name': 'backbone'})
+    if not groups:
+        raise RuntimeError('build_ppo_optimizer: 没有任何 requires_grad=True 的可训练参数组')
     return torch.optim.Adam(groups, eps=1e-5), True
 
 
@@ -1375,7 +1479,36 @@ def train(args):
         if args.init_critic:
             load_init_critic_into_model(model, args.init_critic, device)
 
+    freeze_trunk_and_opp = bool(getattr(args, 'freeze_trunk_and_opp', False))
+    frozen_snapshot: dict[str, torch.Tensor] = {}
+    eff_opp_pred_coef = float(args.opp_pred_coef)
+    eff_opp_aux_sw_coef = float(args.opp_aux_sw_coef)
+    eff_opp_aux_act_coef = float(args.opp_aux_act_coef)
+    if freeze_trunk_and_opp:
+        if eff_opp_pred_coef > 0.0 or eff_opp_aux_sw_coef > 0.0 or eff_opp_aux_act_coef > 0.0:
+            print(
+                f'[FreezeTrunkAndOpp] 自动跳过 opp_pred/opp_aux 反传 '
+                f'(opp_pred={eff_opp_pred_coef}->0, aux_sw={eff_opp_aux_sw_coef}->0, aux_act={eff_opp_aux_act_coef}->0)，保留只读 val 评估',
+                flush=True,
+            )
+        eff_opp_pred_coef = 0.0
+        eff_opp_aux_sw_coef = 0.0
+        eff_opp_aux_act_coef = 0.0
+        freeze_info = apply_freeze_trunk_and_opp(model)
+        frozen_snapshot = capture_frozen_snapshot(model)
+        print(
+            f"[FreezeTrunkAndOpp] trainable={freeze_info['trainable_tensors']}t/{freeze_info['trainable_params']}p "
+            f"frozen={freeze_info['frozen_tensors']}t/{freeze_info['frozen_params']}p "
+            f"by_prefix={freeze_info['trainable_by_prefix']}",
+            flush=True,
+        )
+
     optimizer, use_grouped_lr = build_ppo_optimizer(model, args)
+    if freeze_trunk_and_opp:
+        for grp in optimizer.param_groups:
+            for p in grp['params']:
+                if not p.requires_grad:
+                    raise RuntimeError('优化器中混入了 requires_grad=False 的冻结参数！')
     if resumed and 'optimizer' in ckpt:
         try:
             optimizer.load_state_dict(ckpt['optimizer'])
@@ -1565,8 +1698,17 @@ def train(args):
             is_warmup = (update <= args.critic_warmup_updates)
             if is_warmup != prev_warmup:
                 for name, p in model.named_parameters():
-                    p.requires_grad_(name.startswith(CRITIC_PREFIXES) if is_warmup else True)
+                    if is_warmup:
+                        p.requires_grad_(name.startswith(CRITIC_PREFIXES))
+                    elif freeze_trunk_and_opp:
+                        p.requires_grad_(name.startswith(FREEZE_TRUNK_AND_OPP_TRAINABLE_PREFIXES))
+                    else:
+                        p.requires_grad_(True)
+                if freeze_trunk_and_opp:
+                    set_frozen_modules_eval(model)
                 prev_warmup = is_warmup
+            if freeze_trunk_and_opp:
+                set_frozen_modules_eval(model)
 
             frac = 1.0 - (update - 1) / max(1, args.total_updates)
             ent_coef = args.ent_end + (args.ent_start - args.ent_end) * max(0.0, frac)
@@ -1763,9 +1905,9 @@ def train(args):
                             h0_start[:, idx],
                             return_cond_logits=True,
                         )
-                        if args.opp_pred_coef <= 0.0:
+                        if eff_opp_pred_coef <= 0.0:
                             feat_seq = None
-                    elif is_v32 and args.opp_pred_coef > 0.0:
+                    elif is_v32 and eff_opp_pred_coef > 0.0:
                         new_lp, ent, new_val, feat_seq = model.evaluate_sequences(
                             slice_public_obs_v3(obs_seq, idx),
                             priv_buf[:, idx],
@@ -1808,7 +1950,7 @@ def train(args):
 
                     if feat_seq is not None:
                         op_loss = model.compute_opp_pred_loss(feat_seq, opp_act_buf[:, idx])
-                        loss = loss + args.opp_pred_coef * op_loss
+                        loss = loss + eff_opp_pred_coef * op_loss
                         opp_losses.append(float(op_loss.item()))
 
                     if bc_aux_cur > 0.0 and bc_n > 0:
@@ -1817,7 +1959,7 @@ def train(args):
                         if is_v32:
                             aux_loss, _ = model.compute_bc_loss(
                                 obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing,
-                                opp_actions=opp_b, opp_pred_coef=args.opp_pred_coef, episode_ids=ep_b,
+                                opp_actions=opp_b, opp_pred_coef=eff_opp_pred_coef, episode_ids=ep_b,
                                 gate_pos_weight=args.bc_gate_pos_weight,
                             )
                         else:
@@ -1830,14 +1972,15 @@ def train(args):
 
                     optimizer.zero_grad(set_to_none=True)
                     loss.backward()
-                    nn.utils.clip_grad_norm_(model.parameters(), 0.5)
+                    grad_params = [p for p in model.parameters() if p.requires_grad and p.grad is not None]
+                    nn.utils.clip_grad_norm_(grad_params, 0.5)
                     optimizer.step()
                     pg_losses.append(float(pg_loss.item()))
                     vf_losses.append(float(vf_loss.item()))
                     ent_vals.append(float(ent_loss.item()))
 
             opp_aux_res = None
-            if (not is_warmup) and selfplay_aux_ds is not None and (float(args.opp_aux_sw_coef) > 0.0 or float(args.opp_aux_act_coef) > 0.0):
+            if (not is_warmup) and selfplay_aux_ds is not None and (eff_opp_aux_sw_coef > 0.0 or eff_opp_aux_act_coef > 0.0):
                 opp_aux_res = run_selfplay_opp_aux_step(
                     model,
                     optimizer,
@@ -1845,8 +1988,8 @@ def train(args):
                     selfplay_aux_ds['obs_keys'],
                     device,
                     rng,
-                    sw_coef=args.opp_aux_sw_coef,
-                    act_coef=args.opp_aux_act_coef,
+                    sw_coef=eff_opp_aux_sw_coef,
+                    act_coef=eff_opp_aux_act_coef,
                     num_batches=args.opp_aux_batches,
                     seq_len=args.opp_aux_seq_len,
                     batch_eps=args.opp_aux_batch_eps,
@@ -1891,6 +2034,8 @@ def train(args):
                         _safe_append_jsonl(save_dir / 'ep_errs.log', {'update': update, **rep})
 
             if (not is_warmup) and update % args.pool_interval == 0:
+                if frozen_snapshot:
+                    assert_frozen_tensors_unchanged(model, frozen_snapshot, context=f'snap_u{update}')
                 snap_p = pool_dir / f'snap_{update:06d}.pt'
                 _safe_torch_save(model.state_dict(), snap_p)
                 pool_paths.append(snap_p)
@@ -1993,12 +2138,21 @@ def train(args):
                     log_row['best_u200_saved'] = save_ok
                     log_row['best_u200_gate_reason'] = gate_reason
                     if save_ok:
+                        if frozen_snapshot:
+                            assert_frozen_tensors_unchanged(model, frozen_snapshot, context=f'best_u200_u{update}')
                         best_u200 = float(ru200['win_rate'])
                         _save_best_ckpt(model, save_dir, 'best_u200', 'eval_vs_u200_wr', best_u200, update, obs_version=obs_version)
 
                 if r_heur['win_rate'] > best_heuristic:
+                    if frozen_snapshot:
+                        assert_frozen_tensors_unchanged(model, frozen_snapshot, context=f'best_heur_u{update}')
                     best_heuristic = r_heur['win_rate']
                     _save_best_heuristic(model, save_dir, best_heuristic, update, obs_version=obs_version)
+
+                if frozen_snapshot:
+                    n_verified = assert_frozen_tensors_unchanged(model, frozen_snapshot, context=f'latest_u{update}')
+                    log_row['frozen_tensors_verified'] = n_verified
+                    set_frozen_modules_eval(model)
 
                 _safe_torch_save({
                     'arch': args.arch,
@@ -2071,6 +2225,7 @@ def parse_args(argv=None):
     p.add_argument('--opp-aux-batch-eps', type=int, default=16, help='辅助监督每批并行轨迹数')
     p.add_argument('--best-u200-min-opp-auc', type=float, default=0.65, help='保存 actor_best_u200.pt 最低 opp_sw_auc 门槛')
     p.add_argument('--best-u200-max-opp-sw-pred', type=float, default=0.035, help='保存 actor_best_u200.pt 最高 mean_pred_opp_sw 门槛')
+    p.add_argument('--freeze-trunk-and-opp', action='store_true', default=False, help='冻结主干/GRU/对手头及机制上游，仅训练策略头/策略机制下游与 Critic')
     p.add_argument('--num-minibatches', type=int, default=4)
     p.add_argument('--ppo-epochs', type=int, default=3)
     p.add_argument('--gamma', type=float, default=0.995)
