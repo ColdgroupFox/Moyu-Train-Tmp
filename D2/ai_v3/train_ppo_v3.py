@@ -4,6 +4,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import copy
 import json
 import math
+import os
 from pathlib import Path
 import random
 import sys
@@ -30,6 +31,7 @@ from ai_v3.model_v3 import (
     UniversalBattleACV32,
     build_model_v3,
     collate_public_obs_v3,
+    compute_anchor_kl_v3,
     load_actor_bundle_v3,
     slice_public_obs_v3,
     stack_public_obs_seq_v3,
@@ -37,8 +39,80 @@ from ai_v3.model_v3 import (
 from ai_v3.obs_v3 import ACTION_DIM, PRIVILEGED_OBS_DIM
 
 ADAPTER_PREFIXES = ('mech_adapter.',)
+GATE_PREFIXES = ('gate_head.',)
 HEAD_PREFIXES = ('gate_head.', 'skill_scorer.', 'switch_scorer.', 'opp_switch_head.', 'opp_action_head.')
 CRITIC_PREFIXES = ('value_head.',)
+
+
+def _safe_torch_save(obj, path: Path, *, retries: int = 3, delay_s: float = 1.0) -> None:
+    """Colab Drive FUSE 防断连原子写盘：重试前确保父目录存在，临时文件原子替换。"""
+    p = Path(path)
+    last_exc: Exception | None = None
+    for attempt in range(max(1, int(retries))):
+        tmp_p = p.with_name(f'.{p.name}.tmp')
+        try:
+            os.makedirs(p.parent, exist_ok=True)
+            torch.save(obj, str(tmp_p))
+            os.replace(str(tmp_p), str(p))
+            if hasattr(os, 'sync'):
+                try:
+                    os.sync()
+                except OSError:
+                    pass
+            return
+        except (OSError, RuntimeError) as exc:
+            last_exc = exc
+            try:
+                if tmp_p.exists():
+                    tmp_p.unlink()
+            except OSError:
+                pass
+            if attempt + 1 < retries:
+                time.sleep(delay_s * (attempt + 1))
+    assert last_exc is not None
+    raise last_exc
+
+
+def _safe_append_jsonl(path: Path, row: dict, *, retries: int = 3, delay_s: float = 1.0) -> None:
+    """Colab Drive FUSE 防断连追加 JSONL：每次重试前重建目录，flush + fsync。"""
+    p = Path(path)
+    line = json.dumps(row, ensure_ascii=False) + '\n'
+    last_exc: Exception | None = None
+    for attempt in range(max(1, int(retries))):
+        try:
+            os.makedirs(p.parent, exist_ok=True)
+            with open(p, 'a', encoding='utf-8') as fh:
+                fh.write(line)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            return
+        except OSError as exc:
+            last_exc = exc
+            if attempt + 1 < retries:
+                time.sleep(delay_s * (attempt + 1))
+    assert last_exc is not None
+    raise last_exc
+
+
+def _safe_write_text(path: Path, text: str, *, retries: int = 3, delay_s: float = 1.0) -> None:
+    p = Path(path)
+    last_exc: Exception | None = None
+    for attempt in range(max(1, int(retries))):
+        try:
+            os.makedirs(p.parent, exist_ok=True)
+            with open(p, 'w', encoding='utf-8') as fh:
+                fh.write(text)
+                fh.flush()
+            return
+        except OSError as exc:
+            last_exc = exc
+            if attempt + 1 < retries:
+                time.sleep(delay_s * (attempt + 1))
+    assert last_exc is not None
+    raise last_exc
 
 
 def _tensor_dtype_for_obs(name: str):
@@ -50,11 +124,26 @@ def _tensor_dtype_for_obs(name: str):
 
 
 def _export_actor_compat(model, path: Path, obs_version: str = 'legacy') -> None:
+    p = Path(path)
     arch = getattr(model, 'arch', 'v3_1')
+    state = {
+        k: v.detach().cpu()
+        for k, v in model.state_dict().items()
+        if not k.startswith('value_head.') and not k.startswith('public_value_head.')
+    }
     if arch in ('v3_2', 'v4'):
-        model.export_actor_bundle(path, obs_version=obs_version)
+        payload = {
+            'arch': arch,
+            'obs_version': obs_version,
+            'schema_hash': B99_SCHEMA_HASH if obs_version == 'b99' else getattr(model, 'schema_hash', ''),
+            'mechanism_vocab_hash': MECHANISM_VOCAB_HASH if arch == 'v4' else getattr(model, 'mechanism_vocab_hash', ''),
+            'base_checkpoint_sha256': getattr(model, 'base_checkpoint_sha256', ''),
+            'actor_state_dict': state,
+            'config': dict(model.config),
+        }
     else:
-        model.export_actor_bundle(path)
+        payload = {'arch': arch, 'actor_state_dict': state, 'config': dict(model.config)}
+    _safe_torch_save(payload, p)
 
 
 def fixed_eval_seeds(games: int, base_seed: int = 10000) -> list[int]:
@@ -142,8 +231,9 @@ def evaluate_vs_bot_v3(
                     draws += 1
                 elif record and exported < max_loss_reports:
                     exported += 1
-                    (loss_report_dir / f'{tag}_loss_{exported:02d}.md').write_text(
-                        env.format_battle_report_md(), encoding='utf-8',
+                    _safe_write_text(
+                        loss_report_dir / f'{tag}_loss_{exported:02d}.md',
+                        env.format_battle_report_md(),
                     )
             except Exception as exc:
                 report = {
@@ -151,9 +241,7 @@ def evaluate_vs_bot_v3(
                     'error': f'{type(exc).__name__}: {exc}', 'traceback': traceback.format_exc(),
                 }
                 if err_log_path is not None:
-                    err_log_path.parent.mkdir(parents=True, exist_ok=True)
-                    with err_log_path.open('a', encoding='utf-8') as efh:
-                        efh.write(json.dumps(report, ensure_ascii=False) + '\n')
+                    _safe_append_jsonl(err_log_path, report)
                 print(f'[EvalWarn] {tag} game={g_idx} skipped: {type(exc).__name__}: {exc}', flush=True)
     finally:
         actor.train()
@@ -662,6 +750,7 @@ def run_bc_pretrain_v3(
     label_smoothing: float = 0.05,
     weight_decay: float = 1e-4,
     opp_pred_coef: float = 0.10,
+    gate_pos_weight: float = 1.0,
     seed: int = 42,
 ) -> dict:
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
@@ -684,11 +773,12 @@ def run_bc_pretrain_v3(
                 loss, acc = model.compute_bc_loss(
                     obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing,
                     opp_actions=opp_b, opp_pred_coef=opp_pred_coef, episode_ids=ep_b,
+                    gate_pos_weight=gate_pos_weight,
                 )
             else:
                 loss, acc = model.compute_bc_loss(
                     obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing,
-                    episode_ids=ep_b,
+                    episode_ids=ep_b, gate_pos_weight=gate_pos_weight,
                 )
             opt.zero_grad()
             loss.backward()
@@ -736,8 +826,84 @@ def _sample_pfsp_snapshot(pool_paths: list[Path], pool_stats: dict, rng: random.
     return rng.choices(cands, weights=weights, k=1)[0]
 
 
+def run_gate_warmup_v3(
+    model,
+    train_split: dict,
+    val_split: dict | None,
+    *,
+    epochs: int = 2,
+    batch_size: int = 256,
+    lr: float = 1e-4,
+    label_smoothing: float = 0.05,
+    gate_pos_weight: float = 3.0,
+    seed: int = 42,
+) -> dict:
+    """极温和门控温启：冻结其余全部参数，仅以低学习率微调 gate_head.*。"""
+    gate_params = []
+    for name, p in model.named_parameters():
+        is_gate = name.startswith(GATE_PREFIXES)
+        p.requires_grad_(is_gate)
+        if is_gate:
+            gate_params.append(p)
+    if not gate_params:
+        for p in model.parameters():
+            p.requires_grad_(True)
+        return {'gate_warmup_epochs': 0, 'gate_warmup_skipped': True}
+
+    before = evaluate_bc_metrics_v3(model, val_split)
+    opt = torch.optim.Adam(gate_params, lr=float(lr), eps=1e-5)
+    ep_rng = random.Random(seed + 106)
+    is_v32 = getattr(model, 'arch', 'v3_1') in ('v3_2', 'v4')
+    last_loss = 0.0
+    try:
+        model.train()
+        for ep in range(1, epochs + 1):
+            batches = _iter_episode_batches(train_split['episode_id'], max_batch_steps=batch_size, rng=ep_rng)
+            ep_loss = 0.0
+            cnt = 0
+            for idx in batches:
+                obs_b, mask_b, act_b, _, w_b, ep_b, sup_b = _slice_bc_batch(train_split, idx)
+                if is_v32:
+                    loss, _ = model.compute_bc_loss(
+                        obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing,
+                        opp_actions=None, opp_pred_coef=0.0, episode_ids=ep_b,
+                        gate_pos_weight=gate_pos_weight,
+                    )
+                else:
+                    loss, _ = model.compute_bc_loss(
+                        obs_b, mask_b, act_b, weights=w_b, label_smoothing=label_smoothing,
+                        episode_ids=ep_b, gate_pos_weight=gate_pos_weight,
+                    )
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                nn.utils.clip_grad_norm_(gate_params, 1.0)
+                opt.step()
+                bs = int(sup_b.sum().item()) or 1
+                ep_loss += float(loss.item()) * bs
+                cnt += bs
+            last_loss = ep_loss / max(1, cnt)
+    finally:
+        for p in model.parameters():
+            p.requires_grad_(True)
+
+    after = evaluate_bc_metrics_v3(model, val_split)
+    res = {
+        'gate_warmup_epochs': int(epochs),
+        'gate_warmup_lr': float(lr),
+        'gate_pos_weight': float(gate_pos_weight),
+        'gate_warmup_loss': round(last_loss, 4),
+        'before_own_switch_prob': round(before['own_switch_prob'], 4) if before.get('own_switch_prob') is not None else None,
+        'after_own_switch_prob': round(after['own_switch_prob'], 4) if after.get('own_switch_prob') is not None else None,
+        'before_human_switch_top1': round(before['human_switch_top1'], 4) if before.get('human_switch_top1') is not None else None,
+        'after_human_switch_top1': round(after['human_switch_top1'], 4) if after.get('human_switch_top1') is not None else None,
+        'after_human_top1': round(after['human_top1'], 4) if after.get('human_top1') is not None else None,
+    }
+    print(f'[GateWarmup] {res}', flush=True)
+    return res
+
+
 def _save_best_ckpt(model, save_dir: Path, prefix: str, score_key: str, score: float, update: int, obs_version: str = 'legacy') -> None:
-    torch.save({
+    _safe_torch_save({
         'arch': getattr(model, 'arch', 'v3_1'),
         'obs_version': obs_version,
         'schema_hash': B99_SCHEMA_HASH if obs_version == 'b99' else getattr(model, 'schema_hash', ''),
@@ -817,10 +983,10 @@ def load_init_critic_into_model(model: nn.Module, path: str | Path, device: torc
 
 
 def build_ppo_optimizer(model: nn.Module, args):
-    """未指定分组 LR 时保持单组 Adam(args.lr)；指定任意分组 LR 时按 4 组构建 Adam。"""
+    """未指定分组 LR 时保持单组 Adam(args.lr)；指定任意分组 LR（含 gate_lr）时按组构建 Adam。"""
     has_grouped = any(
         getattr(args, k, None) is not None
-        for k in ('adapter_lr', 'critic_lr', 'heads_lr', 'backbone_lr')
+        for k in ('adapter_lr', 'critic_lr', 'heads_lr', 'backbone_lr', 'gate_lr')
     )
     if not has_grouped:
         return torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5), False
@@ -830,13 +996,16 @@ def build_ppo_optimizer(model: nn.Module, args):
     cr_lr = float(args.critic_lr) if args.critic_lr is not None else base_lr
     hd_lr = float(args.heads_lr) if args.heads_lr is not None else base_lr
     bb_lr = float(args.backbone_lr) if args.backbone_lr is not None else base_lr
+    gt_lr = float(args.gate_lr) if args.gate_lr is not None else None
 
-    ad_p, cr_p, hd_p, bb_p = [], [], [], []
+    ad_p, cr_p, hd_p, bb_p, gt_p = [], [], [], [], []
     for name, p in model.named_parameters():
         if name.startswith(ADAPTER_PREFIXES):
             ad_p.append(p)
         elif name.startswith(CRITIC_PREFIXES):
             cr_p.append(p)
+        elif gt_lr is not None and name.startswith(GATE_PREFIXES):
+            gt_p.append(p)
         elif name.startswith(HEAD_PREFIXES):
             hd_p.append(p)
         else:
@@ -846,6 +1015,8 @@ def build_ppo_optimizer(model: nn.Module, args):
         groups.append({'params': ad_p, 'lr': ad_lr, 'name': 'adapter'})
     if cr_p:
         groups.append({'params': cr_p, 'lr': cr_lr, 'name': 'critic'})
+    if gt_p:
+        groups.append({'params': gt_p, 'lr': gt_lr, 'name': 'gate'})
     if hd_p:
         groups.append({'params': hd_p, 'lr': hd_lr, 'name': 'heads'})
     if bb_p:
@@ -878,6 +1049,8 @@ def _evaluate_sequences_with_logp_all(
     act_seq: torch.Tensor,
     done_seq: torch.Tensor,
     h0: torch.Tensor,
+    *,
+    return_cond_logits: bool = False,
 ):
     """单次序列前向返回 (log_probs, entropy, values, feat_seq, log_probs_all)，不改动 model_v3.py。"""
     T, B = act_seq.shape
@@ -904,7 +1077,7 @@ def _evaluate_sequences_with_logp_all(
             h = h * keep
 
     feat_seq = torch.stack(feats, dim=0)
-    log_probs_all = model._hierarchical_log_probs(
+    _, sk_logits, sw_logits, log_probs_all = model._policy_parts(
         feat_seq, own_tok_seq, obs_seq['active_skill_ids'], obs_seq['active_skill_feats'], mask_seq,
         mech_ctx=mech_ctx_seq,
     )
@@ -912,6 +1085,8 @@ def _evaluate_sequences_with_logp_all(
     log_probs = dist.log_prob(act_seq)
     entropy = dist.entropy()
     values = model.value_head(torch.cat([feat_seq, priv_seq], dim=-1)).squeeze(-1)
+    if return_cond_logits:
+        return log_probs, entropy, values, feat_seq, log_probs_all, sk_logits, sw_logits
     return log_probs, entropy, values, feat_seq, log_probs_all
 
 
@@ -990,9 +1165,10 @@ def train(args):
             model, bc_train, bc_val,
             epochs=args.bc_pretrain_epochs, batch_size=args.bc_batch_size,
             lr=args.bc_lr, label_smoothing=args.bc_label_smoothing,
-            weight_decay=args.bc_weight_decay, opp_pred_coef=args.opp_pred_coef, seed=args.seed,
+            weight_decay=args.bc_weight_decay, opp_pred_coef=args.opp_pred_coef,
+            gate_pos_weight=args.bc_gate_pos_weight, seed=args.seed,
         )
-        torch.save({'arch': args.arch, 'obs_version': obs_version, 'model': model.state_dict(), 'bc_meta': bc_meta, 'bc_res': bc_res}, save_dir / 'bc_init.pt')
+        _safe_torch_save({'arch': args.arch, 'obs_version': obs_version, 'model': model.state_dict(), 'bc_meta': bc_meta, 'bc_res': bc_res}, save_dir / 'bc_init.pt')
         if args.eval_games > 0:
             err_log = save_dir / 'ep_errs.log'
             r_rand = evaluate_vs_bot_v3(
@@ -1036,9 +1212,19 @@ def train(args):
             if r_heur['win_rate'] > best_heuristic:
                 best_heuristic = r_heur['win_rate']
                 _save_best_heuristic(model, save_dir, best_heuristic, 0, obs_version=obs_version)
-            with (save_dir / 'metrics.jsonl').open('a', encoding='utf-8') as fh:
-                fh.write(json.dumps(row, ensure_ascii=False) + '\n')
+            _safe_append_jsonl(save_dir / 'metrics.jsonl', row)
             print(row, flush=True)
+        optimizer, use_grouped_lr = build_ppo_optimizer(model, args)
+        lr_scheduler = _make_lr_scheduler(optimizer, args.lr_schedule, args.total_updates, args.critic_warmup_updates)
+
+    if bc_train is not None and start_update == 1 and args.gate_warmup_epochs > 0:
+        gw_res = run_gate_warmup_v3(
+            model, bc_train, bc_val,
+            epochs=args.gate_warmup_epochs, batch_size=args.bc_batch_size,
+            lr=args.gate_warmup_lr, label_smoothing=args.bc_label_smoothing,
+            gate_pos_weight=args.bc_gate_pos_weight, seed=args.seed,
+        )
+        _safe_torch_save({'arch': args.arch, 'obs_version': obs_version, 'model': model.state_dict(), 'gw_res': gw_res}, save_dir / 'gate_warmup_init.pt')
         optimizer, use_grouped_lr = build_ppo_optimizer(model, args)
         lr_scheduler = _make_lr_scheduler(optimizer, args.lr_schedule, args.total_updates, args.critic_warmup_updates)
 
@@ -1094,9 +1280,19 @@ def train(args):
         }
         print(f"[FixedOpp] fixed_u480 prob={args.u480_opp_prob} obs={fixed_opps['fixed_u480']['obs_version']}", flush=True)
 
+    non_self_prob = (
+        float(args.coach_prob)
+        + float(args.tactical_prob)
+        + float(args.rotation_prob)
+        + sum(f['prob'] for f in fixed_opps.values())
+        + float(args.pfsp_prob)
+    )
+    if non_self_prob > 1.0 + 1e-6:
+        raise ValueError(f'对手采样概率总和超过 1.0: {non_self_prob:.4f}')
+
     rng = random.Random(args.seed)
     bc_n = int(bc_train['action'].shape[0]) if bc_train is not None else 0
-    bc_aux_horizon = max(1, int(args.total_updates * 0.25))
+    bc_aux_horizon = int(args.bc_aux_horizon) if int(args.bc_aux_horizon) > 0 else max(1, int(args.total_updates * 0.25))
 
     init_mode = 'meta_teams' if args.pool_mode == 'curriculum' else args.pool_mode
     vec = SubprocLadderVecEnvV3(
@@ -1104,8 +1300,9 @@ def train(args):
         base_seed=args.seed,
         mode=init_mode,
         max_turns=args.max_turns,
-        use_pbrs=not args.no_pbrs,
+        use_pbrs=(not args.no_pbrs and float(args.pbrs_scale) > 0.0),
         pbrs_gamma=args.gamma,
+        pbrs_scale=float(args.pbrs_scale),
         jitter_pct=args.jitter_pct,
         shuffle_lead=args.shuffle_lead,
         obs_version=obs_version,
@@ -1154,6 +1351,9 @@ def train(args):
                 desired_opp_obs_ver = 'skip'
             elif r_opp < (cum := cum + args.tactical_prob):
                 opp_kind = 'tactical'
+                desired_opp_obs_ver = 'skip'
+            elif r_opp < (cum := cum + args.rotation_prob):
+                opp_kind = 'rotation'
                 desired_opp_obs_ver = 'skip'
             else:
                 picked_fixed = False
@@ -1217,6 +1417,8 @@ def train(args):
                     a1_list = [-1] * B
                 elif opp_kind == 'tactical':
                     a1_list = [-2] * B
+                elif opp_kind == 'rotation':
+                    a1_list = [-3] * B
                 else:
                     o1_t = collate_public_obs_v3(pub1_list, device=device)
                     m1_t = torch.from_numpy(mask1).to(device)
@@ -1309,8 +1511,10 @@ def train(args):
                         ent_vals.append(0.0)
                         continue
 
+                    sk_logits_mb = None
+                    sw_logits_mb = None
                     if ref_probs_buf is not None and is_v32:
-                        new_lp, ent, new_val, feat_seq, log_probs_all = _evaluate_sequences_with_logp_all(
+                        new_lp, ent, new_val, feat_seq, log_probs_all, sk_logits_mb, sw_logits_mb = _evaluate_sequences_with_logp_all(
                             model,
                             slice_public_obs_v3(obs_seq, idx),
                             priv_buf[:, idx],
@@ -1318,6 +1522,7 @@ def train(args):
                             act_buf[:, idx],
                             done_bool[:, idx],
                             h0_start[:, idx],
+                            return_cond_logits=True,
                         )
                         if args.opp_pred_coef <= 0.0:
                             feat_seq = None
@@ -1355,11 +1560,10 @@ def train(args):
 
                     if ref_probs_buf is not None and log_probs_all is not None and args.anchor_kl_coef > 0.0:
                         rp = ref_probs_buf[:, idx]
-                        valid_rp = (rp > 1e-8) & mask_buf[:, idx]
-                        safe_rp = torch.where(valid_rp, rp, torch.ones_like(rp))
-                        safe_lp = torch.where(valid_rp, log_probs_all, torch.zeros_like(log_probs_all))
-                        per_kl = torch.where(valid_rp, rp * (torch.log(safe_rp) - safe_lp), torch.zeros_like(rp)).sum(dim=-1)
-                        anc_kl = per_kl.mean()
+                        anc_kl = compute_anchor_kl_v3(
+                            args.anchor_kl_mode, log_probs_all, rp, mask_buf[:, idx],
+                            sk_logits=sk_logits_mb, sw_logits=sw_logits_mb,
+                        )
                         loss = loss + args.anchor_kl_coef * anc_kl
                         anc_kl_vals.append(float(anc_kl.item()))
 
@@ -1375,11 +1579,12 @@ def train(args):
                             aux_loss, _ = model.compute_bc_loss(
                                 obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing,
                                 opp_actions=opp_b, opp_pred_coef=args.opp_pred_coef, episode_ids=ep_b,
+                                gate_pos_weight=args.bc_gate_pos_weight,
                             )
                         else:
                             aux_loss, _ = model.compute_bc_loss(
                                 obs_b, mask_b, act_b, weights=w_b, label_smoothing=args.bc_label_smoothing,
-                                episode_ids=ep_b,
+                                episode_ids=ep_b, gate_pos_weight=args.bc_gate_pos_weight,
                             )
                         loss = loss + bc_aux_cur * aux_loss
                         bc_aux_vals.append(float(aux_loss.item()))
@@ -1413,6 +1618,7 @@ def train(args):
             }
             if anc_kl_vals:
                 log_row['anchor_kl'] = round(float(np.mean(anc_kl_vals)), 5)
+                log_row['anchor_kl_mode'] = args.anchor_kl_mode
             if opp_losses:
                 log_row['opp_pred_loss'] = round(float(np.mean(opp_losses)), 4)
             if bc_aux_vals:
@@ -1421,13 +1627,12 @@ def train(args):
             if ep_errs > 0:
                 err_reports = vec.get_error_reports()
                 if err_reports:
-                    with (save_dir / 'ep_errs.log').open('a', encoding='utf-8') as efh:
-                        for rep in err_reports:
-                            efh.write(json.dumps({'update': update, **rep}, ensure_ascii=False) + '\n')
+                    for rep in err_reports:
+                        _safe_append_jsonl(save_dir / 'ep_errs.log', {'update': update, **rep})
 
             if (not is_warmup) and update % args.pool_interval == 0:
                 snap_p = pool_dir / f'snap_{update:06d}.pt'
-                torch.save(model.state_dict(), snap_p)
+                _safe_torch_save(model.state_dict(), snap_p)
                 pool_paths.append(snap_p)
 
             if update % args.eval_interval == 0 or update == args.total_updates:
@@ -1496,7 +1701,7 @@ def train(args):
                     best_heuristic = r_heur['win_rate']
                     _save_best_heuristic(model, save_dir, best_heuristic, update, obs_version=obs_version)
 
-                torch.save({
+                _safe_torch_save({
                     'arch': args.arch,
                     'obs_version': obs_version,
                     'schema_hash': B99_SCHEMA_HASH if obs_version == 'b99' else '',
@@ -1512,8 +1717,7 @@ def train(args):
                 }, latest_path)
                 _export_actor_compat(model, save_dir / 'actor_latest.pt', obs_version=obs_version)
 
-            with (save_dir / 'metrics.jsonl').open('a', encoding='utf-8') as fh:
-                fh.write(json.dumps(log_row, ensure_ascii=False) + '\n')
+            _safe_append_jsonl(save_dir / 'metrics.jsonl', log_row)
             print(log_row, flush=True)
     finally:
         vec.close()
@@ -1529,9 +1733,11 @@ def parse_args(argv=None):
     p.add_argument('--adapter-lr', type=float, default=None)
     p.add_argument('--critic-lr', type=float, default=None)
     p.add_argument('--heads-lr', type=float, default=None)
+    p.add_argument('--gate-lr', type=float, default=None, help='可选单独为 gate_head.* 设置学习率')
     p.add_argument('--backbone-lr', type=float, default=None)
     p.add_argument('--lr-schedule', choices=('constant', 'linear', 'cosine'), default='constant')
     p.add_argument('--anchor-kl-coef', type=float, default=0.0)
+    p.add_argument('--anchor-kl-mode', choices=('coupled', 'decoupled'), default='coupled', help='decoupled 时仅锚定条件技能/换宠分布，释放 gate_head')
     p.add_argument('--ref-model', type=str, default='', help='独立冻结参考模型路径（留空则深拷贝热启动初始模型）')
     p.add_argument('--ref-obs-version', choices=('', 'legacy', 'b95', 'b99'), default='')
     p.add_argument('--run-g-opp', type=str, default='', help='固定 run_g 对手权重路径')
@@ -1548,6 +1754,7 @@ def parse_args(argv=None):
     p.add_argument('--meta-pool-ratio', type=float, default=0.20)
     p.add_argument('--coach-prob', type=float, default=0.15)
     p.add_argument('--tactical-prob', type=float, default=0.10)
+    p.add_argument('--rotation-prob', type=float, default=0.0, help='纯通用高频轮转对手 RotationBotV3 采样占比')
     p.add_argument('--pfsp-prob', type=float, default=0.45)
     p.add_argument('--num-envs', type=int, default=12)
     p.add_argument('--rollout-steps', type=int, default=128)
@@ -1564,6 +1771,7 @@ def parse_args(argv=None):
     p.add_argument('--ent-start', type=float, default=0.015)
     p.add_argument('--ent-end', type=float, default=0.005)
     p.add_argument('--no-pbrs', action='store_true')
+    p.add_argument('--pbrs-scale', type=float, default=0.10, help='PBRS 势函数塑形缩放系数（0.0 等价关闭）')
     p.add_argument('--jitter-pct', type=float, default=0.0)
     p.add_argument('--shuffle-lead', action='store_true')
     p.add_argument('--max-turns', type=int, default=100)
@@ -1579,6 +1787,10 @@ def parse_args(argv=None):
     p.add_argument('--bc-label-smoothing', type=float, default=0.05)
     p.add_argument('--bc-weight-decay', type=float, default=1e-4)
     p.add_argument('--bc-aux-coef', type=float, default=0.08)
+    p.add_argument('--bc-aux-horizon', type=int, default=0, help='BC 辅助监督线性退火截止 update（0 表示沿用 total_updates*0.25）')
+    p.add_argument('--bc-gate-pos-weight', type=float, default=1.0, help='自由换宠正例 BC 损失加权倍数')
+    p.add_argument('--gate-warmup-epochs', type=int, default=0, help='仅微调 gate_head.* 的温和温启轮数')
+    p.add_argument('--gate-warmup-lr', type=float, default=1e-4, help='门控温启学习率')
     p.add_argument('--v2-baseline', type=str, default='')
     p.add_argument('--v3-1-baseline', type=str, default='')
     p.add_argument('--save-dir', type=str, default='D2/ai_v3/checkpoints')

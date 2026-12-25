@@ -466,6 +466,7 @@ class UniversalBattleACV3(nn.Module):
         weights: torch.Tensor | None = None,
         label_smoothing: float = 0.05,
         episode_ids: torch.Tensor | None = None,
+        gate_pos_weight: float = 1.0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         emb, own_slots = self.encode_public_with_slots(obs_dict)
         feat = self._run_gru_by_episodes(emb, episode_ids)
@@ -492,6 +493,17 @@ class UniversalBattleACV3(nn.Module):
 
         if weights is not None:
             w = weights.float()
+        else:
+            w = torch.ones_like(per_ex_loss, dtype=torch.float32)
+        if float(gate_pos_weight) != 1.0:
+            is_free_sw_pos = (
+                mask[..., :4].any(dim=-1)
+                & mask[..., 4:10].any(dim=-1)
+                & (actions >= 4)
+                & (actions < 10)
+            )
+            w = torch.where(is_free_sw_pos, w * float(gate_pos_weight), w)
+        if weights is not None or float(gate_pos_weight) != 1.0:
             loss = (per_ex_loss * w).sum() / w.sum().clamp(min=1e-8)
             valid = w > 0.0
         else:
@@ -1120,6 +1132,7 @@ class UniversalBattleACV32(nn.Module):
         opp_actions: torch.Tensor | None = None,
         opp_pred_coef: float = 0.0,
         episode_ids: torch.Tensor | None = None,
+        gate_pos_weight: float = 1.0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         emb, own_tok = self.encode_public_with_tokens(obs_dict)
         mech_ctx = getattr(self, '_last_mech_ctx', None)
@@ -1143,6 +1156,17 @@ class UniversalBattleACV32(nn.Module):
 
         if weights is not None:
             w = weights.float()
+        else:
+            w = torch.ones_like(per_ex_loss, dtype=torch.float32)
+        if float(gate_pos_weight) != 1.0:
+            is_free_sw_pos = (
+                mask[..., :4].any(dim=-1)
+                & mask[..., 4:10].any(dim=-1)
+                & (actions >= 4)
+                & (actions < 10)
+            )
+            w = torch.where(is_free_sw_pos, w * float(gate_pos_weight), w)
+        if weights is not None or float(gate_pos_weight) != 1.0:
             loss = (per_ex_loss * w).sum() / w.sum().clamp(min=1e-8)
             valid = w > 0.0
         else:
@@ -1427,6 +1451,51 @@ class UniversalBattleACV4(UniversalBattleACV32):
         am_inv = torch.cat([am[:, 0:4].sum(dim=-1, keepdim=True), am[:, 4:]], dim=-1)
         cat = torch.cat([w_e, e_e, obs_dict['global_feats'], am_inv, hist_h, flat_h, pool_h], dim=-1)
         return self.res_block(self.fusion(cat)), own_tok
+
+
+def compute_anchor_kl_v3(
+    mode: str,
+    log_probs_all: torch.Tensor,
+    ref_probs: torch.Tensor,
+    mask: torch.Tensor,
+    *,
+    sk_logits: torch.Tensor | None = None,
+    sw_logits: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """计算 Anchor KL 惩罚：
+    - coupled（默认）：对完整联合分布 P(a) 计算 KL(ref || cur)，与历史口径逐位一致；
+    - decoupled：仅对条件技能分布 P(skill|stay) 与条件换宠分布 P(slot|switch) 施加 KL，
+      数学上完全脱离 gate_head / mech_adapter.gate_delta 的梯度路径。
+    """
+    if mode == 'coupled':
+        valid_rp = (ref_probs > 1e-8) & mask
+        safe_rp = torch.where(valid_rp, ref_probs, torch.ones_like(ref_probs))
+        safe_lp = torch.where(valid_rp, log_probs_all, torch.zeros_like(log_probs_all))
+        per_kl = torch.where(valid_rp, ref_probs * (torch.log(safe_rp) - safe_lp), torch.zeros_like(ref_probs)).sum(dim=-1)
+        return per_kl.mean()
+    if mode != 'decoupled':
+        raise ValueError(f'未知 anchor_kl_mode: {mode!r}，允许 ("coupled", "decoupled")')
+    if sk_logits is None or sw_logits is None:
+        raise ValueError('decoupled Anchor KL 需要提供 sk_logits 与 sw_logits')
+
+    sk_mask = mask[..., :4]
+    sw_mask = mask[..., 4:10]
+    sk_lp = UniversalBattleACV32._safe_masked_log_softmax(sk_logits, sk_mask)
+    sw_lp = UniversalBattleACV32._safe_masked_log_softmax(sw_logits, sw_mask)
+
+    def _cond_kl(r_slice: torch.Tensor, c_lp: torch.Tensor, c_mask: torch.Tensor, min_sum: float) -> torch.Tensor:
+        r_masked = torch.where(c_mask, r_slice.clamp(min=0.0), torch.zeros_like(r_slice))
+        r_sum = r_masked.sum(dim=-1, keepdim=True)
+        row_ok = (r_sum.squeeze(-1) > min_sum) & (c_mask.sum(dim=-1) >= 2)
+        r_norm = r_masked / r_sum.clamp(min=1e-30)
+        v = (r_norm > 1e-8) & c_mask & row_ok.unsqueeze(-1)
+        safe_r = torch.where(v, r_norm, torch.ones_like(r_norm))
+        safe_l = torch.where(v, c_lp, torch.zeros_like(c_lp))
+        return torch.where(v, r_norm * (torch.log(safe_r) - safe_l), torch.zeros_like(r_norm)).sum(dim=-1)
+
+    kl_sk = _cond_kl(ref_probs[..., :4], sk_lp, sk_mask, 1e-8)
+    kl_sw = _cond_kl(ref_probs[..., 4:10], sw_lp, sw_mask, 1e-18)
+    return (kl_sk + kl_sw).mean()
 
 
 def build_model_v3(arch: str = 'v3_2', **kwargs) -> nn.Module:

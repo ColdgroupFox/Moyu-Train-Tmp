@@ -3,7 +3,7 @@ import random
 
 from ai_v2.obs_v2 import action_to_idx
 from ai_v3.obs_v3 import _max_skill_eff
-from ai_v3.skill_meta_v3 import is_clear_boost_skill
+from ai_v3.skill_meta_v3 import get_skill_semantic, is_clear_boost_skill, is_guard_skill
 
 
 class SwitchPressBot:
@@ -102,3 +102,97 @@ class SwitchPressBot:
                 best_val = val
                 best_cmd = c
         return action_to_idx(best_cmd)
+
+
+class RotationBotV3(SwitchPressBot):
+    """纯通用零泄漏高频轮转对手（清强联防 + PP 枯竭轮转 + 防控/回复穿插），零单宠硬编码。"""
+
+    def select_action(self, game, side: int, legal_cmds: list[str]) -> int:
+        if not legal_cmds:
+            return action_to_idx('wait')
+        if len(legal_cmds) == 1:
+            return action_to_idx(legal_cmds[0])
+
+        opp = 1 - side
+        own_team = game.battle.teams[side]
+        opp_team = game.battle.teams[opp]
+        own_front = own_team.front
+        opp_front = opp_team.front
+        own_pet = game.spec[side][own_team.active]
+        opp_pet = game.spec[opp][opp_team.active]
+        own_pps = game.pp[side][own_team.active]
+        opp_pps = game.pp[opp][opp_team.active]
+        own_types = tuple(own_pet.types[:2]) if own_pet.types else ()
+        opp_types = tuple(opp_pet.types[:2]) if opp_pet.types else ()
+
+        skill_cmds = [c for c in legal_cmds if c.startswith('m')]
+        switch_cmds = [c for c in legal_cmds if c.startswith('s')]
+
+        if not skill_cmds and switch_cmds:
+            best_c = max(switch_cmds, key=lambda c: self._switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types))
+            return action_to_idx(best_c)
+
+        own_hp_r = max(0.0, own_front.hp) / max(1, own_front.maximum)
+        opp_hp_r = max(0.0, opp_front.hp) / max(1, opp_front.maximum)
+        opp_off_boost = max(
+            int(opp_front.stages.get('攻击', 0) or 0),
+            int(opp_front.stages.get('魔攻', 0) or 0),
+        )
+        front_pp_sum = sum(max(0, int(x)) for x in own_pps[:4])
+        front_has_pwr = any(
+            int(own_pps[k]) > 0 and int(getattr(sk, 'power', 0) or 0) > 0
+            for k, sk in enumerate(own_pet.skills)
+            if k < len(own_pps)
+        )
+        front_has_clear = any(
+            int(own_pps[k]) > 0 and is_clear_boost_skill(int(sk.sid))
+            for k, sk in enumerate(own_pet.skills)
+            if k < len(own_pps)
+        )
+
+        if switch_cmds:
+            healthy_sw = [
+                c for c in switch_cmds
+                if (
+                    max(0.0, own_team.members[int(c[1:])].hp) / max(1, own_team.members[int(c[1:])].maximum) >= 0.45
+                    and sum(max(0, int(x)) for x in game.pp[side][int(c[1:])][:4]) > 0
+                )
+            ]
+            # 1) 清强联防轮转：敌方高强化 >= +3，前排无清强，后排有健康清强位
+            if opp_off_boost >= 3 and (not front_has_clear) and healthy_sw:
+                clear_sw = [
+                    c for c in healthy_sw
+                    if any(
+                        int(game.pp[side][int(c[1:])][k]) > 0 and is_clear_boost_skill(int(sk.sid))
+                        for k, sk in enumerate(game.spec[side][int(c[1:])].skills)
+                        if k < len(game.pp[side][int(c[1:])])
+                    )
+                ]
+                if clear_sw:
+                    best_c = max(clear_sw, key=lambda c: self._switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types))
+                    return action_to_idx(best_c)
+
+            # 2) 前排 PP 枯竭轮转：前排总 PP <= 2，或可用威力技全空且对手血线仍健康
+            if (front_pp_sum <= 2 or ((not front_has_pwr) and opp_hp_r > 0.40)) and healthy_sw:
+                best_c = max(healthy_sw, key=lambda c: self._switch_score(game, side, int(c[1:]), opp_pet, opp_pps, opp_types))
+                return action_to_idx(best_c)
+
+        # 3) 留场：高强化清强 / 中低血适度穿插防控回复 / 继承 SwitchPressBot 基础出招
+        if skill_cmds and opp_off_boost >= 3 and front_has_clear:
+            clear_cmds = [c for c in skill_cmds if is_clear_boost_skill(int(own_pet.skills[int(c[1:])].sid))]
+            if clear_cmds:
+                return action_to_idx(clear_cmds[0])
+
+        if skill_cmds and own_hp_r <= 0.55 and not own_front.ticks and self.rng.random() < 0.35:
+            def_cmds = []
+            for c in skill_cmds:
+                k = int(c[1:])
+                if k < len(own_pet.skills):
+                    sk = own_pet.skills[k]
+                    sem = get_skill_semantic(int(sk.sid), sk)
+                    if is_guard_skill(int(sk.sid)) or (len(sem) > 16 and sem[16] > 0.5):
+                        def_cmds.append(c)
+            if def_cmds:
+                return action_to_idx(self.rng.choice(def_cmds))
+
+        return super().select_action(game, side, legal_cmds)
