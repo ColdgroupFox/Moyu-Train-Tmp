@@ -1623,11 +1623,298 @@ def train_public_value_head_generic(
     return offline
 
 
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    import os
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + '.tmp')
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + '\n'
+    try:
+        with open(tmp_path, 'w', encoding='utf-8') as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+        if hasattr(os, 'sync'):
+            os.sync()
+    except Exception:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+
+def _atomic_save_public_value_head(path: Path, head: PublicValueHeadV3, *, meta: dict[str, Any]) -> Path:
+    import os
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + '.tmp')
+    try:
+        save_public_value_head(tmp_path, head, meta=meta)
+        with open(tmp_path, 'r+b') as f:
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+        if hasattr(os, 'sync'):
+            os.sync()
+    except Exception:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+    return path
+
+
+def _roc_auc_binary(labels: np.ndarray, probs: np.ndarray) -> float | None:
+    """在决胜负样本（label != 0.5）上计算精确秩检验 AUROC。"""
+    y = np.asarray(labels, dtype=np.float64)
+    p = np.asarray(probs, dtype=np.float64)
+    decisive = (y == 0.0) | (y == 1.0)
+    if not decisive.any():
+        return None
+    yt = (y[decisive] > 0.5).astype(np.int64)
+    ys = p[decisive]
+    n_pos = int((yt == 1).sum())
+    n_neg = int((yt == 0).sum())
+    if n_pos == 0 or n_neg == 0:
+        return None
+    order = np.argsort(ys)
+    ranks = np.empty_like(order, dtype=np.float64)
+    ranks[order] = np.arange(1, len(ys) + 1, dtype=np.float64)
+    vals = ys[order]
+    i = 0
+    while i < len(vals):
+        j = i
+        while j + 1 < len(vals) and vals[j + 1] == vals[i]:
+            j += 1
+        if j > i:
+            ranks[order[i : j + 1]] = 0.5 * (i + j) + 1.0
+        i = j + 1
+    return float((float(ranks[yt == 1].sum()) - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg))
+
+
+def _evaluate_selfplay_pv_split(
+    probs: np.ndarray,
+    labels: np.ndarray,
+    weights: np.ndarray,
+    turn_idx: np.ndarray,
+) -> dict[str, Any]:
+    def _one(mask: np.ndarray) -> dict[str, Any] | None:
+        if not mask.any():
+            return None
+        m = _weighted_calibration_metrics(probs[mask], labels[mask], weights[mask])
+        auc = _roc_auc_binary(labels[mask], probs[mask])
+        m['auroc'] = round(auc, 5) if auc is not None else None
+        return m
+
+    t1 = np.asarray(turn_idx, dtype=np.int64) + 1  # turn_idx 为 0-based -> 1-based 回合号
+    return {
+        'overall': _one(np.ones(len(probs), dtype=bool)),
+        'turn_1_15': _one((t1 >= 1) & (t1 <= 15)),
+        'turn_16_35': _one((t1 >= 16) & (t1 <= 35)),
+        'turn_36_plus': _one(t1 >= 36),
+    }
+
+
+def train_public_value_from_selfplay_shards(
+    *,
+    run_dir: str | Path,
+    actor_path: str | Path,
+    data_dir: str | Path,
+    obs_version: str = 'b99',
+    root_value_aux_weight: float = 0.0,
+    seed: int = 42,
+    lr: float = 1e-3,
+    weight_decay: float = 1e-4,
+    batch_size: int = 512,
+    max_epochs: int = 20,
+    patience: int = 5,
+    hidden_dim: int = 128,
+    device: str = 'cpu',
+) -> dict[str, Any]:
+    """Batch 108a Track B: 直接从 Batch 107b 分片目录训练冻结 Actor 上的 PublicValueHeadV3。"""
+    from ai_v3.calibrate_opp_heads_v3 import extract_frozen_selfplay_features, validate_train_val_disjoint
+
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    rng = np.random.default_rng(seed)
+    aux_w = float(root_value_aux_weight)
+    if aux_w < 0.0:
+        raise ValueError(f'root_value_aux_weight 必须 >= 0: {aux_w}')
+
+    rd = Path(run_dir)
+    rd.mkdir(parents=True, exist_ok=True)
+    pub_obs_ver = public_obs_version_for(obs_version)
+    actor = load_actor_bundle_v3(actor_path, device=device)
+    actor.eval()
+    for p in actor.parameters():
+        p.requires_grad_(False)
+    actor_state_sha = compute_actor_state_sha256(actor)
+    actor_file_sha = compute_file_sha256(actor_path)
+    actor_before = {k: v.detach().cpu().clone() for k, v in actor.state_dict().items()}
+
+    print(f'[PubVal-B108a] Extracting frozen GRU features from {data_dir} ...', flush=True)
+    cache = extract_frozen_selfplay_features(data_dir, actor, device=device)
+    validate_train_val_disjoint(cache['game_id'], cache['is_val'], label='PubValSelfplayShards')
+
+    # 按每条 (game_id, side) 轨迹等权分配 0.5（每局双视角合计权重 1.0）
+    weights_all = np.zeros((len(cache['episode_id']),), dtype=np.float32)
+    ep_ids = cache['episode_id']
+    uniq_eps = np.unique(ep_ids)
+    for eid in uniq_eps:
+        m = ep_ids == eid
+        weights_all[m] = compute_view_step_weights(int(m.sum()), view_weight=0.5)
+
+    is_val = np.asarray(cache['is_val'], dtype=bool)
+    tr_m = ~is_val
+    va_m = is_val
+
+    in_dim = int(cache['feat'].shape[1])
+    assert in_dim == int(actor.hidden_dim), f'特征维度 {in_dim} != actor.hidden_dim {actor.hidden_dim}'
+    head = PublicValueHeadV3(in_dim=in_dim, hidden_dim=hidden_dim, obs_version=obs_version).to(device)
+    opt = torch.optim.AdamW(head.parameters(), lr=lr, weight_decay=weight_decay)
+    bce_fn = nn.BCEWithLogitsLoss(reduction='none')
+
+    x_tr = torch.from_numpy(cache['feat'][tr_m]).to(device)
+    y_tr = torch.from_numpy(cache['outcome'][tr_m].astype(np.float32)).to(device)
+    w_tr = torch.from_numpy(weights_all[tr_m]).to(device)
+    rv_tr = torch.from_numpy(np.clip(cache['search_root_value'][tr_m].astype(np.float32), -PUBLIC_VALUE_LEAF_SCALE, PUBLIC_VALUE_LEAF_SCALE)).to(device)
+
+    x_va = torch.from_numpy(cache['feat'][va_m]).to(device)
+    y_va_np = cache['outcome'][va_m].astype(np.float32)
+    w_va_np = weights_all[va_m]
+    t_va_np = cache['turn_idx'][va_m]
+
+    best_brier = 1e9
+    best_epoch = 0
+    best_state = copy.deepcopy(head.state_dict())
+    no_imp = 0
+    history = []
+
+    for ep in range(1, max_epochs + 1):
+        head.train()
+        order = rng.permutation(len(x_tr))
+        ep_loss = ep_w = 0.0
+        for st in range(0, len(order), batch_size):
+            idx = torch.from_numpy(order[st : st + batch_size]).to(device)
+            xb, yb, wb = x_tr[idx], y_tr[idx], w_tr[idx]
+            logits = head(xb)
+            w_sum = wb.sum().clamp(min=1e-12)
+            loss = (bce_fn(logits, yb) * wb).sum() / w_sum
+            if aux_w > 0.0:
+                v_leaf = PUBLIC_VALUE_LEAF_SCALE * (2.0 * torch.sigmoid(logits) - 1.0)
+                loss = loss + aux_w * ((v_leaf - rv_tr[idx]) ** 2 * wb).sum() / w_sum
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            bw = float(wb.sum().item())
+            ep_loss += float(loss.item()) * bw
+            ep_w += bw
+
+        head.eval()
+        with torch.no_grad():
+            p_va = torch.sigmoid(head(x_va)).cpu().numpy()
+        m_va = _weighted_calibration_metrics(p_va, y_va_np, w_va_np)
+        auc_va = _roc_auc_binary(y_va_np, p_va)
+        cur_brier = float(m_va['brier'])
+        rec = {
+            'epoch': ep,
+            'train_loss': round(ep_loss / max(1e-12, ep_w), 5),
+            'val_brier': cur_brier,
+            'val_bce': m_va['bce'],
+            'val_ece': m_va['ece_10bin'],
+            'val_auroc': round(auc_va, 5) if auc_va is not None else None,
+            'val_mean_pred': m_va['mean_pred'],
+        }
+        history.append(rec)
+        print(
+            f"[PubVal-B108a Ep {ep:02d}/{max_epochs:02d}] train_loss={rec['train_loss']:.5f} "
+            f"val_brier={cur_brier:.5f} val_bce={m_va['bce']:.5f} val_auroc={rec['val_auroc']} val_mean_pred={m_va['mean_pred']:.4f}",
+            flush=True,
+        )
+        if cur_brier < best_brier:
+            best_brier = cur_brier
+            best_epoch = ep
+            best_state = copy.deepcopy(head.state_dict())
+            no_imp = 0
+        else:
+            no_imp += 1
+            if no_imp >= patience:
+                break
+
+    head.load_state_dict(best_state)
+    head.eval()
+    for k, v in actor.state_dict().items():
+        if not torch.equal(v.detach().cpu(), actor_before[k]):
+            raise RuntimeError(f'冻结 Actor 参数意外改变: {k}')
+    assert compute_actor_state_sha256(actor) == actor_state_sha
+
+    with torch.no_grad():
+        p_tr = torch.sigmoid(head(x_tr)).cpu().numpy()
+        p_va = torch.sigmoid(head(x_va)).cpu().numpy()
+
+    tr_slices = _evaluate_selfplay_pv_split(p_tr, cache['outcome'][tr_m], weights_all[tr_m], cache['turn_idx'][tr_m])
+    va_slices = _evaluate_selfplay_pv_split(p_va, y_va_np, w_va_np, t_va_np)
+
+    head_path = rd / 'best_pv_b108a.pt'
+    _atomic_save_public_value_head(
+        head_path, head,
+        meta={
+            'actor_arch': actor.arch,
+            'actor_file_sha256': actor_file_sha,
+            'actor_state_sha256': actor_state_sha,
+            'obs_version': obs_version,
+            'public_obs_version': pub_obs_ver,
+            'outcome_mix_lambda': 1.0,
+            'split_summary': {
+                'train': {'games': len(set(int(x) for x in cache['game_id'][tr_m].tolist())), 'steps': int(tr_m.sum())},
+                'val': {'games': len(set(int(x) for x in cache['game_id'][va_m].tolist())), 'steps': int(va_m.sum())},
+            },
+            'train_config': {
+                'data_dir': str(data_dir), 'seed': seed, 'lr': lr, 'weight_decay': weight_decay,
+                'batch_size': batch_size, 'max_epochs': max_epochs, 'patience': patience,
+                'hidden_dim': hidden_dim, 'root_value_aux_weight': aux_w,
+            },
+            'metrics': {'best_epoch': best_epoch, 'val_brier': best_brier, 'val_auroc': va_slices['overall']['auroc']},
+        },
+    )
+    reloaded, _ = load_public_value_head(
+        head_path, expected_actor=actor, expected_actor_path=actor_path,
+        expected_obs_version=pub_obs_ver, device=device,
+    )
+    with torch.no_grad():
+        sx = x_va[:min(32, len(x_va))]
+        diff = float((head(sx) - reloaded(sx)).abs().max().item())
+    if diff > 1e-6:
+        raise RuntimeError(f'公开价值头重载复现误差超限: {diff}')
+
+    metrics = {
+        'best_epoch': best_epoch,
+        'best_val_brier': best_brier,
+        'obs_version': obs_version,
+        'public_obs_version': pub_obs_ver,
+        'root_value_aux_weight': aux_w,
+        'actor_file_sha256': actor_file_sha,
+        'actor_state_sha256': actor_state_sha,
+        'head_path': str(head_path),
+        'head_sha256': compute_file_sha256(head_path),
+        'reload_max_abs_diff': diff,
+        'train': tr_slices,
+        'val': va_slices,
+        'history': history,
+    }
+    _atomic_write_json(rd / 'metrics_pv.json', metrics)
+    return metrics
+
+
 def main(argv=None) -> None:
     import argparse
-    p = argparse.ArgumentParser(description='Batch 103 通用 V4 b99 公开价值头采集与训练 CLI')
+    p = argparse.ArgumentParser(description='Batch 103/108a 通用 V4 b99 公开价值头采集与训练 CLI')
     p.add_argument('--run-dir', required=True, type=str)
     p.add_argument('--actor-checkpoint', required=True, type=str)
+    p.add_argument('--data-dir', type=str, default='')
+    p.add_argument('--root-value-aux-weight', type=float, default=0.0)
     p.add_argument('--opp-checkpoint', type=str, default='')
     p.add_argument('--critic-checkpoint', type=str, default='')
     p.add_argument('--obs-version', choices=('legacy', 'b95', 'b99'), default='b99')
@@ -1647,6 +1934,22 @@ def main(argv=None) -> None:
     p.add_argument('--device', type=str, default='cpu')
     p.add_argument('--skip-collect', action='store_true', default=False)
     args = p.parse_args(argv)
+
+    if args.data_dir:
+        train_public_value_from_selfplay_shards(
+            run_dir=args.run_dir,
+            actor_path=args.actor_checkpoint,
+            data_dir=args.data_dir,
+            obs_version=args.obs_version,
+            root_value_aux_weight=args.root_value_aux_weight,
+            seed=args.seed,
+            lr=args.lr,
+            batch_size=args.batch_size,
+            max_epochs=args.epochs,
+            hidden_dim=args.hidden_dim,
+            device=args.device,
+        )
+        return
 
     opp_ckpt = args.opp_checkpoint or args.actor_checkpoint
     rd = Path(args.run_dir)
