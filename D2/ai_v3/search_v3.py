@@ -2086,7 +2086,10 @@ class SearchAgentV3:
     ) -> int:
         t0 = time.perf_counter()
         if not legal_cmds:
-            self.last_search_info = {'cmd': 'wait', 'elapsed_ms': 0.0, 'reason': 'no_legal', 'sim_errs': 0}
+            self.last_search_info = {
+                'cmd': 'wait', 'elapsed_ms': 0.0, 'reason': 'no_legal', 'sim_errs': 0,
+                'search_root_value': float('nan'),
+            }
             return action_to_idx('wait')
 
         # 统一 GRU 时钟：即使在对手补位或单一合法动作时也先推进隐状态 self.h
@@ -2100,6 +2103,7 @@ class SearchAgentV3:
                 'elapsed_ms': round((time.perf_counter() - t0) * 1000.0, 2),
                 'reason': 'opp_pending',
                 'sim_errs': 0,
+                'search_root_value': float('nan'),
             }
             return action_to_idx('wait')
 
@@ -2126,6 +2130,7 @@ class SearchAgentV3:
                 'opp_legal_mask': [False] * ACTION_DIM,
                 'opp_searched_mask': [False] * ACTION_DIM,
                 'search_policy_probs': probs11,
+                'search_root_value': float('nan'),
                 'raw_policy_probs': probs11,
                 'opp_prior_probs': [0.0] * ACTION_DIM,
                 'opp_nash_probs': [0.0] * ACTION_DIM,
@@ -2564,6 +2569,7 @@ class SearchAgentV3:
             'opp_legal_mask': opp_lm,
             'opp_searched_mask': opp_searched_mask,
             'search_policy_probs': search_policy_probs,
+            'search_root_value': float(x_strat @ ev_me),
             'raw_policy_probs': raw_policy_probs,
             'opp_prior_probs': opp_prior_probs,
             'opp_nash_probs': opp_nash_probs,
