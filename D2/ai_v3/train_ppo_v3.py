@@ -37,6 +37,190 @@ from ai_v3.model_v3 import (
     stack_public_obs_seq_v3,
 )
 from ai_v3.obs_v3 import ACTION_DIM, PRIVILEGED_OBS_DIM
+from ai_v3.train_distill_search_v3 import (
+    collate_episode_chunk,
+    compute_opp_calibration_losses,
+    evaluate_distill_val,
+    forward_trajectory_chunk,
+    load_selfplay_trajectories,
+)
+
+BLIND_EVAL_SEED_FLOOR = 700000
+
+
+def validate_eval_u200_seed(eval_u200_seed: int, eval_u200_games: int = 0) -> None:
+    """硬断言 eval_u200_seed 及其全部派生种子严格 < 700000，严禁侵入盲测种子区。"""
+    base = int(eval_u200_seed)
+    if base >= BLIND_EVAL_SEED_FLOOR:
+        raise ValueError(f'eval_u200_seed ({base}) 必须 < {BLIND_EVAL_SEED_FLOOR}，严禁侵入盲测种子区')
+    games = int(eval_u200_games)
+    if games < 0:
+        raise ValueError(f'eval_u200_games ({games}) 不能为负数')
+    if games > 0:
+        if games < 2 or games % 2 != 0:
+            raise ValueError(f'eval_u200_games ({games}) 必须为 >= 2 的偶数（耦合换边成对评测）')
+        num_seeds = games // 2
+        max_seed = base + (num_seeds - 1) * 37
+        if max_seed >= BLIND_EVAL_SEED_FLOOR:
+            raise ValueError(
+                f'eval_u200 派生最大种子 ({max_seed}) >= {BLIND_EVAL_SEED_FLOOR}，严禁侵入盲测种子区'
+            )
+
+
+def compute_effective_opp_probs(args, fixed_probs: dict[str, float], anchor_prob: float) -> dict[str, float]:
+    """按 anchor_prob 等比缩放重归一化原对手池概率，总和严格为 1.0。"""
+    ap = float(anchor_prob)
+    if ap < 0.0 or ap > 1.0:
+        raise ValueError(f'anchor_opp_prob ({ap}) 必须在 [0.0, 1.0] 内')
+    base_non_self = (
+        float(args.coach_prob)
+        + float(args.tactical_prob)
+        + float(args.rotation_prob)
+        + sum(float(v) for v in fixed_probs.values())
+        + float(args.pfsp_prob)
+    )
+    if base_non_self > 1.0 + 1e-6:
+        raise ValueError(f'对手采样概率总和超过 1.0: {base_non_self:.4f}')
+    rem = 1.0 - ap
+    eff = {
+        'anchor_u200': ap,
+        'coach': float(args.coach_prob) * rem,
+        'tactical': float(args.tactical_prob) * rem,
+        'rotation': float(args.rotation_prob) * rem,
+        'pfsp': float(args.pfsp_prob) * rem,
+        'fixed': {k: float(v) * rem for k, v in fixed_probs.items()},
+        'self': max(0.0, (1.0 - base_non_self) * rem),
+    }
+    return eff
+
+
+def should_save_best_u200(
+    *,
+    eval_vs_u200_wr: float | None,
+    best_vs_u200_wr: float,
+    require_opp_gate: bool,
+    sp_val_opp_sw_auc: float | None,
+    sp_val_opp_sw_mean_pred: float | None,
+    min_opp_auc: float = 0.65,
+    max_opp_sw_pred: float = 0.035,
+    is_warmup: bool = False,
+) -> tuple[bool, str]:
+    """联合门控判定：刷新 eval_vs_u200_wr 且（如启用辅助监督）满足对手头 AUC 与校准均值门槛。"""
+    if is_warmup or eval_vs_u200_wr is None:
+        return False, 'warmup_or_no_eval'
+    if float(eval_vs_u200_wr) <= float(best_vs_u200_wr):
+        return False, 'wr_not_improved'
+    if require_opp_gate:
+        if sp_val_opp_sw_auc is None or float(sp_val_opp_sw_auc) < float(min_opp_auc):
+            return False, 'opp_auc_below_threshold'
+        if sp_val_opp_sw_mean_pred is None or float(sp_val_opp_sw_mean_pred) > float(max_opp_sw_pred):
+            return False, 'opp_sw_pred_above_threshold'
+    return True, 'ok'
+
+
+def run_selfplay_opp_aux_step(
+    model: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    train_episodes: list[dict],
+    obs_keys: list[str],
+    device: torch.device,
+    rng: random.Random,
+    *,
+    sw_coef: float,
+    act_coef: float,
+    num_batches: int = 2,
+    seq_len: int = 64,
+    batch_eps: int = 16,
+    grad_clip: float = 0.5,
+) -> dict:
+    """紧接 PPO 更新后，在 Batch 107b train 轨迹上做截断 BPTT 无加权 opp_switch/opp_action 辅助更新。"""
+    sw_c = float(sw_coef)
+    act_c = float(act_coef)
+    if (sw_c <= 0.0 and act_c <= 0.0) or int(num_batches) <= 0 or not train_episodes:
+        return {'opp_aux_loss': None, 'opp_aux_sw_ce': None, 'opp_aux_act_ce': None, 'opp_aux_chunks': 0}
+
+    sum_loss = sum_sw = sum_act = 0.0
+    n_chunks = 0
+    k = min(max(1, int(batch_eps)), len(train_episodes))
+    for _ in range(int(num_batches)):
+        cur_eps = rng.sample(train_episodes, k=k)
+        h = model.init_hidden(len(cur_eps), device=device)
+        pos = 0
+        while cur_eps:
+            active_idx, obs_t, batch_t, L, B = collate_episode_chunk(cur_eps, obs_keys, pos, int(seq_len), device)
+            if not active_idx:
+                break
+            if len(active_idx) != len(cur_eps):
+                cur_eps = [cur_eps[i] for i in active_idx]
+                h = h[:, active_idx, :]
+            h = h.detach()
+            out = forward_trajectory_chunk(model, obs_t, batch_t['mask'], h, L, B)
+            h = out['next_h']
+            pos += L
+
+            loss_sw, loss_act, sw_m, act_m = compute_opp_calibration_losses(
+                out['opp_sw_logits'], out['opp_act_logits'], batch_t
+            )
+            has_sw = (sw_c > 0.0) and bool(sw_m.any().item())
+            has_act = (act_c > 0.0) and bool(act_m.any().item())
+            if not (has_sw or has_act):
+                continue
+
+            loss = out['opp_sw_logits'].sum() * 0.0
+            if has_sw:
+                loss = loss + sw_c * loss_sw
+            if has_act:
+                loss = loss + act_c * loss_act
+            if not bool(torch.isfinite(loss).item()):
+                raise RuntimeError(f'对手头辅助损失出现非有限值: {loss.item()}')
+
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), max_norm=float(grad_clip))
+            optimizer.step()
+
+            sum_loss += float(loss.item())
+            sum_sw += float(loss_sw.item()) if has_sw else 0.0
+            sum_act += float(loss_act.item()) if has_act else 0.0
+            n_chunks += 1
+
+    if n_chunks == 0:
+        return {'opp_aux_loss': 0.0, 'opp_aux_sw_ce': 0.0, 'opp_aux_act_ce': 0.0, 'opp_aux_chunks': 0}
+    return {
+        'opp_aux_loss': round(sum_loss / n_chunks, 6),
+        'opp_aux_sw_ce': round(sum_sw / n_chunks, 6),
+        'opp_aux_act_ce': round(sum_act / n_chunks, 6),
+        'opp_aux_chunks': n_chunks,
+    }
+
+
+@torch.no_grad()
+def evaluate_selfplay_opp_val(
+    model: nn.Module,
+    val_episodes: list[dict],
+    obs_keys: list[str],
+    device: str | torch.device,
+    *,
+    seq_len: int = 64,
+    batch_episodes: int = 32,
+) -> dict:
+    """在 Batch 107b val 轨迹上评估对手头校准指标，严格恢复 model.training 状态。"""
+    was_training = model.training
+    try:
+        vm = evaluate_distill_val(
+            model, val_episodes, obs_keys, device,
+            seq_len=seq_len, batch_episodes=batch_episodes,
+        )
+        return {
+            'sp_val_opp_sw_auc': vm.get('opp_sw_auc'),
+            'sp_val_opp_sw_nll': vm.get('opp_sw_nll'),
+            'sp_val_opp_sw_mean_pred': vm.get('mean_pred_opp_sw_prob'),
+            'sp_val_opp_act_top1': vm.get('opp_act_top1'),
+            'sp_val_opp_act_nll': vm.get('opp_act_nll'),
+        }
+    finally:
+        if was_training:
+            model.train()
 
 ADAPTER_PREFIXES = ('mech_adapter.',)
 GATE_PREFIXES = ('gate_head.',)
@@ -516,6 +700,21 @@ def evaluate_vs_v3_baseline(
     act_sw = sum(r['active_sw'] for r in rows)
     noop_g = sum(r['noop_guard'] for r in rows)
     act_steps = sum(r['action_steps'] for r in rows)
+    w_pairs = t_pairs = l_pairs = 0
+    if swapped_sides:
+        by_seed: dict[int, list[dict]] = {}
+        for r in rows:
+            by_seed.setdefault(int(r['seed']), []).append(r)
+        for pr in by_seed.values():
+            if len(pr) != 2:
+                continue
+            sc = sum(1.0 if r['result'] == 1 else (0.5 if r['result'] == 0 else 0.0) for r in pr)
+            if sc > 1.0:
+                w_pairs += 1
+            elif sc < 1.0:
+                l_pairs += 1
+            else:
+                t_pairs += 1
     return {
         'games': n,
         'wins': wins,
@@ -526,6 +725,9 @@ def evaluate_vs_v3_baseline(
         'draw_rate': draws / n,
         'seat0_wr': (sum(1 for r in s0 if r['result'] == 1) / max(1, len(s0))),
         'seat1_wr': (sum(1 for r in s1 if r['result'] == 1) / len(s1)) if s1 else None,
+        'w_pairs': w_pairs,
+        't_pairs': t_pairs,
+        'l_pairs': l_pairs,
         'avg_turns': sum(r['turn'] for r in rows) / n,
         'active_switch_rate': act_sw / max(1, free_sw),
         'repeat_noop_guard_rate': noop_g / max(1, act_steps),
@@ -1091,6 +1293,10 @@ def _evaluate_sequences_with_logp_all(
 
 
 def train(args):
+    validate_eval_u200_seed(args.eval_u200_seed, args.eval_u200_games)
+    if float(args.anchor_opp_prob) > 0.0 and not args.anchor_opp_ckpt:
+        raise ValueError('启用 --anchor-opp-prob > 0 时必须显式提供 --anchor-opp-ckpt')
+
     device = torch.device(args.device if (args.device == 'cpu' or torch.cuda.is_available()) else 'cpu')
     save_dir = Path(args.save_dir)
     pool_dir = save_dir / 'pool'
@@ -1128,10 +1334,26 @@ def train(args):
         print(f'[Warn] u480_baseline 未找到，跳过对抗评估: {u480_base_path}', flush=True)
         u480_base_path = None
 
+    anchor_opp_path = Path(args.anchor_opp_ckpt) if args.anchor_opp_ckpt else None
+    if anchor_opp_path is not None and not anchor_opp_path.exists():
+        raise FileNotFoundError(f'找不到 anchor_opp_ckpt 权重: {anchor_opp_path}')
+
+    selfplay_aux_ds = None
+    if args.selfplay_aux_dir:
+        selfplay_aux_ds = load_selfplay_trajectories(args.selfplay_aux_dir)
+        print(
+            f'[SelfPlayAux] Loaded {args.selfplay_aux_dir}: '
+            f'train={selfplay_aux_ds["train_games"]}g/{len(selfplay_aux_ds["train_episodes"])}ep/{selfplay_aux_ds["train_steps"]}s '
+            f'val={selfplay_aux_ds["val_games"]}g/{len(selfplay_aux_ds["val_episodes"])}ep/{selfplay_aux_ds["val_steps"]}s '
+            f'sw_coef={args.opp_aux_sw_coef} act_coef={args.opp_aux_act_coef}',
+            flush=True,
+        )
+
     start_update = 1
     best_heuristic = -1.0
     best_v3_1 = -1.0
     best_run_g = -1.0
+    best_u200 = -1.0
     pool_paths: list[Path] = sorted(pool_dir.glob('snap_*.pt'))
     pool_stats: dict[str, dict[str, float]] = {}
     latest_path = save_dir / 'latest.pt'
@@ -1144,8 +1366,9 @@ def train(args):
         best_heuristic = float(ckpt.get('best_heuristic', -1.0))
         best_v3_1 = float(ckpt.get('best_v3_1', -1.0))
         best_run_g = float(ckpt.get('best_run_g', -1.0))
+        best_u200 = float(ckpt.get('best_u200', -1.0))
         resumed = True
-        print(f'[Resume-{args.arch}] Loaded {latest_path} at update {start_update - 1} (best_heur={best_heuristic:.3f}, best_v3_1={best_v3_1:.3f}, best_run_g={best_run_g:.3f})', flush=True)
+        print(f'[Resume-{args.arch}] Loaded {latest_path} at update {start_update - 1} (best_heur={best_heuristic:.3f}, best_v3_1={best_v3_1:.3f}, best_run_g={best_run_g:.3f}, best_u200={best_u200:.3f})', flush=True)
     else:
         if args.init_actor:
             load_init_actor_into_model(model, args.init_actor, device)
@@ -1280,15 +1503,27 @@ def train(args):
         }
         print(f"[FixedOpp] fixed_u480 prob={args.u480_opp_prob} obs={fixed_opps['fixed_u480']['obs_version']}", flush=True)
 
-    non_self_prob = (
-        float(args.coach_prob)
-        + float(args.tactical_prob)
-        + float(args.rotation_prob)
-        + sum(f['prob'] for f in fixed_opps.values())
-        + float(args.pfsp_prob)
+    anchor_opp_model = None
+    anchor_opp_obs_ver = obs_version
+    if anchor_opp_path is not None:
+        anchor_opp_model = load_actor_bundle_v3(anchor_opp_path, device=device)
+        anchor_opp_model.eval()
+        for p in anchor_opp_model.parameters():
+            p.requires_grad_(False)
+        anchor_opp_obs_ver = getattr(anchor_opp_model, 'obs_version', obs_version)
+        print(
+            f'[AnchorOpp] path={anchor_opp_path} prob={args.anchor_opp_prob} '
+            f'obs={anchor_opp_obs_ver} eval_games={args.eval_u200_games} eval_seed={args.eval_u200_seed}',
+            flush=True,
+        )
+
+    eff_probs = compute_effective_opp_probs(
+        args,
+        {fk: fobj['prob'] for fk, fobj in fixed_opps.items()},
+        float(args.anchor_opp_prob) if anchor_opp_model is not None else 0.0,
     )
-    if non_self_prob > 1.0 + 1e-6:
-        raise ValueError(f'对手采样概率总和超过 1.0: {non_self_prob:.4f}')
+    if eff_probs['anchor_u200'] > 0.0:
+        print(f'[OppPoolRenorm] {eff_probs}', flush=True)
 
     rng = random.Random(args.seed)
     bc_n = int(bc_train['action'].shape[0]) if bc_train is not None else 0
@@ -1338,7 +1573,7 @@ def train(args):
             cur_mode = _pick_mode(args.pool_mode, rng, args.meta_pool_ratio)
             vec.set_mode(cur_mode)
 
-            # 对手采样（支持 coach / tactical / fixed_run_g / fixed_u480 / pfsp / self）
+            # 对手采样（支持 anchor_u200 / coach / tactical / rotation / fixed_run_g / fixed_u480 / pfsp / self）
             r_opp = rng.random()
             cum = 0.0
             selected_snap: Path | None = None
@@ -1346,26 +1581,30 @@ def train(args):
             desired_opp_obs_ver = obs_version
             opp_kind = 'self'
 
-            if r_opp < (cum := cum + args.coach_prob):
+            if eff_probs['anchor_u200'] > 0.0 and r_opp < (cum := cum + eff_probs['anchor_u200']):
+                opp_kind = 'anchor_u200'
+                active_opp_model = anchor_opp_model
+                desired_opp_obs_ver = anchor_opp_obs_ver
+            elif r_opp < (cum := cum + eff_probs['coach']):
                 opp_kind = 'coach'
                 desired_opp_obs_ver = 'skip'
-            elif r_opp < (cum := cum + args.tactical_prob):
+            elif r_opp < (cum := cum + eff_probs['tactical']):
                 opp_kind = 'tactical'
                 desired_opp_obs_ver = 'skip'
-            elif r_opp < (cum := cum + args.rotation_prob):
+            elif r_opp < (cum := cum + eff_probs['rotation']):
                 opp_kind = 'rotation'
                 desired_opp_obs_ver = 'skip'
             else:
                 picked_fixed = False
                 for fk, fobj in fixed_opps.items():
-                    if r_opp < (cum := cum + fobj['prob']):
+                    if r_opp < (cum := cum + eff_probs['fixed'][fk]):
                         opp_kind = fk
                         active_opp_model = fobj['model']
                         desired_opp_obs_ver = fobj['obs_version']
                         picked_fixed = True
                         break
                 if not picked_fixed:
-                    if pool_paths and r_opp < cum + args.pfsp_prob:
+                    if pool_paths and r_opp < cum + eff_probs['pfsp']:
                         opp_kind = 'pfsp'
                         selected_snap = _sample_pfsp_snapshot(pool_paths, pool_stats, rng)
                         opp_model.load_state_dict(torch.load(selected_snap, map_location=device, weights_only=False))
@@ -1597,6 +1836,23 @@ def train(args):
                     vf_losses.append(float(vf_loss.item()))
                     ent_vals.append(float(ent_loss.item()))
 
+            opp_aux_res = None
+            if (not is_warmup) and selfplay_aux_ds is not None and (float(args.opp_aux_sw_coef) > 0.0 or float(args.opp_aux_act_coef) > 0.0):
+                opp_aux_res = run_selfplay_opp_aux_step(
+                    model,
+                    optimizer,
+                    selfplay_aux_ds['train_episodes'],
+                    selfplay_aux_ds['obs_keys'],
+                    device,
+                    rng,
+                    sw_coef=args.opp_aux_sw_coef,
+                    act_coef=args.opp_aux_act_coef,
+                    num_batches=args.opp_aux_batches,
+                    seq_len=args.opp_aux_seq_len,
+                    batch_eps=args.opp_aux_batch_eps,
+                    grad_clip=0.5,
+                )
+
             if lr_scheduler is not None and not is_warmup:
                 lr_scheduler.step()
 
@@ -1616,6 +1872,10 @@ def train(args):
                 'ep_cnt': ep_cnt, 'ep_errs': ep_errs,
                 'avg_turn': round(ep_turns / max(1, ep_cnt), 1),
             }
+            if opp_aux_res is not None and opp_aux_res['opp_aux_loss'] is not None:
+                log_row['opp_aux_loss'] = opp_aux_res['opp_aux_loss']
+                log_row['opp_aux_sw_ce'] = opp_aux_res['opp_aux_sw_ce']
+                log_row['opp_aux_act_ce'] = opp_aux_res['opp_aux_act_ce']
             if anc_kl_vals:
                 log_row['anchor_kl'] = round(float(np.mean(anc_kl_vals)), 5)
                 log_row['anchor_kl_mode'] = args.anchor_kl_mode
@@ -1697,6 +1957,45 @@ def train(args):
                     log_row['vs_u480_raw'] = round(ru4['score_rate'], 4)
                     log_row['vs_u480_active_sw'] = round(ru4['active_switch_rate'], 4)
 
+                sp_val_metrics = None
+                if selfplay_aux_ds is not None:
+                    sp_val_metrics = evaluate_selfplay_opp_val(
+                        model,
+                        selfplay_aux_ds['val_episodes'],
+                        selfplay_aux_ds['obs_keys'],
+                        device,
+                        seq_len=args.opp_aux_seq_len,
+                        batch_episodes=max(16, int(args.opp_aux_batch_eps)),
+                    )
+                    for k_sp in ('sp_val_opp_sw_auc', 'sp_val_opp_sw_nll', 'sp_val_opp_sw_mean_pred', 'sp_val_opp_act_top1'):
+                        log_row[k_sp] = sp_val_metrics.get(k_sp)
+
+                if anchor_opp_path is not None and int(args.eval_u200_games) > 0:
+                    ru200 = evaluate_vs_v3_baseline(
+                        model, anchor_opp_path, games=int(args.eval_u200_games) // 2, mode='meta_teams',
+                        max_turns=args.max_turns, device=str(device), eval_base_seed=int(args.eval_u200_seed),
+                        obs_version=obs_version, opp_obs_version=anchor_opp_obs_ver,
+                        swapped_sides=True, workers=args.eval_workers,
+                    )
+                    log_row['eval_vs_u200_wr'] = round(ru200['win_rate'], 4)
+                    log_row['eval_vs_u200_pairs'] = {'w': ru200['w_pairs'], 't': ru200['t_pairs'], 'l': ru200['l_pairs']}
+                    log_row['eval_vs_u200_active_sw_rate'] = round(ru200['active_switch_rate'], 4)
+                    save_ok, gate_reason = should_save_best_u200(
+                        eval_vs_u200_wr=ru200['win_rate'],
+                        best_vs_u200_wr=best_u200,
+                        require_opp_gate=(selfplay_aux_ds is not None),
+                        sp_val_opp_sw_auc=sp_val_metrics.get('sp_val_opp_sw_auc') if sp_val_metrics else None,
+                        sp_val_opp_sw_mean_pred=sp_val_metrics.get('sp_val_opp_sw_mean_pred') if sp_val_metrics else None,
+                        min_opp_auc=args.best_u200_min_opp_auc,
+                        max_opp_sw_pred=args.best_u200_max_opp_sw_pred,
+                        is_warmup=is_warmup,
+                    )
+                    log_row['best_u200_saved'] = save_ok
+                    log_row['best_u200_gate_reason'] = gate_reason
+                    if save_ok:
+                        best_u200 = float(ru200['win_rate'])
+                        _save_best_ckpt(model, save_dir, 'best_u200', 'eval_vs_u200_wr', best_u200, update, obs_version=obs_version)
+
                 if r_heur['win_rate'] > best_heuristic:
                     best_heuristic = r_heur['win_rate']
                     _save_best_heuristic(model, save_dir, best_heuristic, update, obs_version=obs_version)
@@ -1713,6 +2012,7 @@ def train(args):
                     'best_heuristic': best_heuristic,
                     'best_v3_1': best_v3_1,
                     'best_run_g': best_run_g,
+                    'best_u200': best_u200,
                     'args': vars(args),
                 }, latest_path)
                 _export_actor_compat(model, save_dir / 'actor_latest.pt', obs_version=obs_version)
@@ -1758,7 +2058,19 @@ def parse_args(argv=None):
     p.add_argument('--pfsp-prob', type=float, default=0.45)
     p.add_argument('--num-envs', type=int, default=12)
     p.add_argument('--rollout-steps', type=int, default=128)
-    p.add_argument('--total-updates', type=int, default=500)
+    p.add_argument('--total-updates', '--updates', dest='total_updates', type=int, default=500)
+    p.add_argument('--anchor-opp-ckpt', type=str, default='', help='冻结的 u200 对手权重路径（未传关闭）')
+    p.add_argument('--anchor-opp-prob', type=float, default=0.0, help='rollout 对阵冻结 u200 的采样占比（默认 0.0）')
+    p.add_argument('--eval-u200-games', type=int, default=0, help='耦合换边 vs u200 Raw 评测局数（偶数，0 关闭）')
+    p.add_argument('--eval-u200-seed', type=int, default=650000, help='vs u200 评测起始种子（硬断言 < 700000）')
+    p.add_argument('--selfplay-aux-dir', type=str, default='', help='Batch 107b 分片目录（未传关闭对手头辅助监督）')
+    p.add_argument('--opp-aux-sw-coef', type=float, default=0.0, help='对手主动换宠无加权 CE 辅助系数（默认 0.0）')
+    p.add_argument('--opp-aux-act-coef', type=float, default=0.0, help='对手动作 CE 辅助系数（默认 0.0）')
+    p.add_argument('--opp-aux-batches', type=int, default=2, help='每次 update 抽取的截断 BPTT 辅助批数')
+    p.add_argument('--opp-aux-seq-len', type=int, default=64, help='辅助监督截断 BPTT 长度')
+    p.add_argument('--opp-aux-batch-eps', type=int, default=16, help='辅助监督每批并行轨迹数')
+    p.add_argument('--best-u200-min-opp-auc', type=float, default=0.65, help='保存 actor_best_u200.pt 最低 opp_sw_auc 门槛')
+    p.add_argument('--best-u200-max-opp-sw-pred', type=float, default=0.035, help='保存 actor_best_u200.pt 最高 mean_pred_opp_sw 门槛')
     p.add_argument('--num-minibatches', type=int, default=4)
     p.add_argument('--ppo-epochs', type=int, default=3)
     p.add_argument('--gamma', type=float, default=0.995)
